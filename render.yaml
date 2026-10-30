@@ -34,5 +34,8 @@ envVarGroups:
       # The Postgres connection string (Neon or Render Postgres), shared too.
       - key: DATABASE_URL
         sync: false
+      # Neon's direct (not -pooler) address, used for migrations only.
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
       - key: TIKTOK_ADAPTER
         value: playwright

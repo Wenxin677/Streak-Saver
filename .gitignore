@@ -10,3 +10,5 @@ staticfiles/
 tiktok-session*.json
 snapshot.html
 snapshot.png
+.neon
+node_modules/
