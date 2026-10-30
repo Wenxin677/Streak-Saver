@@ -1,0 +1,11 @@
+{% extends "layouts/auth.html" %}
+{% block title %}Sign up - Streak Saver{% endblock %}
+{% block heading %}Create your account{% endblock %}
+{% block form %}
+  <form method="post" class="form">
+    {% csrf_token %}
+    {{ form.as_div }}
+    <p><button type="submit" class="btn lg block">Sign up</button></p>
+  </form>
+  <p class="muted">Already have an account? <a href="{% url 'login' %}">Log in</a></p>
+{% endblock %}

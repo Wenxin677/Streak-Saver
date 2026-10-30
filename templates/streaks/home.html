@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Streaks - Streak Saver{% endblock %}
+{% block content %}
+  <section class="intro">
+    <p class="kicker">Your TikTok streaks</p>
+    <h1>{% if rows %}{{ rows|length }} chat{{ rows|length|pluralize }} with a streak{% else %}No streaks found yet{% endif %}</h1>
+    <p class="lead">
+      {% if not account.is_connected %}
+        <a href="{% url 'inbox:connection' %}">Connect TikTok</a> to find them.
+      {% elif schedule.enabled %}
+        Auto-reply is <b>on</b>: a {{ schedule.get_kind_display|lower }} goes out every day at <b>{{ schedule.send_time|time:"H:i" }}</b> ({{ schedule.timezone }}).
+      {% else %}
+        Auto-reply is <b>off</b>. <a href="{% url 'streaks:schedule' %}">Set a time</a> and it sends for you.
+      {% endif %}
+    </p>
+  </section>
+
+  <div class="narrow stack">
+    {% if account.last_error %}
+      <p class="alert alert-error" role="alert">{{ account.last_error }}</p>
+    {% endif %}
+    <section class="card pad" aria-label="Chats with a streak">
+      {% for row in rows %}
+        <div class="row">
+          <span class="t">&#128293; {{ row.chat.streak_days }} &middot; {{ row.chat.name }}</span>
+          <span class="v">{% if row.sent_today %}Sent today{% else %}Not sent today{% endif %}</span>
+        </div>
+      {% empty %}
+        <div class="empty">
+          <b>Nothing to save</b>
+          <p>{% if account.checked_at %}The last check ({{ account.checked_at|timesince }} ago) found no chat with a streak.{% else %}The inbox hasn't been checked yet. The worker checks it at your set time.{% endif %}</p>
+        </div>
+      {% endfor %}
+    </section>
+
+    {% if recent %}
+      <section class="card pad" aria-label="Recent sends">
+        <div class="card-head"><h2>Recent sends</h2></div>
+        {% for send in recent %}
+          <div class="row">
+            <span class="t">{{ send.conversation.name }}</span>
+            <span class="v">{{ send.get_status_display }}</span>
+            <span class="m"><span>{{ send.day }}{% if send.streak_days %} &middot; streak {{ send.streak_days }}{% endif %}</span><span>{{ send.error }}</span></span>
+          </div>
+        {% endfor %}
+      </section>
+    {% endif %}
+  </div>
+{% endblock %}

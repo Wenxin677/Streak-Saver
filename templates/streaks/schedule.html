@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Auto-reply - Streak Saver{% endblock %}
+{% block content %}
+  <section class="intro">
+    <p class="kicker">Auto-reply</p>
+    <h1>Send the streak message for me</h1>
+    <p class="lead">Every day at the time you set, the worker checks your TikTok inbox and sends one sticker to each chat that has a streak.</p>
+  </section>
+  <div class="narrow stack">
+    {% if not account.is_connected %}
+      <p class="alert alert-warn">TikTok isn't connected yet, so nothing can be sent. <a href="{% url 'inbox:connection' %}">Connect it</a>.</p>
+    {% endif %}
+    <form method="post" class="card pad form">
+      {% csrf_token %}
+      {{ form.as_div }}
+      <p class="help">Stickers depend on TikTok's page. If one can't be sent and the fallback is on, the emoji goes out instead and the log says so.</p>
+      <div class="form-actions"><button type="submit" class="btn lg">Save</button></div>
+    </form>
+  </div>
+{% endblock %}
