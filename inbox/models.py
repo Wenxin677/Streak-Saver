@@ -1,0 +1,56 @@
+from django.conf import settings
+from django.db import models
+
+
+class TikTokAccount(models.Model):
+    """The one TikTok account a user connects."""
+
+    owner = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="tiktok"
+    )
+    # Fernet-encrypted browser session (Playwright storage state). Only
+    # inbox/adapters/ decrypts it; it is never rendered or logged.
+    session = models.TextField(blank=True)
+    connected_at = models.DateTimeField(null=True, blank=True)
+    checked_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=300, blank=True)  # user-safe only
+
+    def __str__(self):
+        return f"TikTok of {self.owner}"
+
+    @property
+    def is_connected(self):
+        return bool(self.session)
+
+
+class Conversation(models.Model):
+    """One chat in the TikTok inbox."""
+
+    account = models.ForeignKey(
+        TikTokAccount, on_delete=models.CASCADE, related_name="conversations"
+    )
+    # How the chat is found again: the contact's @name when TikTok shows it,
+    # else the display name.
+    handle = models.CharField(max_length=200)
+    name = models.CharField(max_length=200)
+    preview = models.CharField(max_length=300, blank=True)
+    last_message_at = models.DateTimeField(null=True, blank=True)
+    unread = models.BooleanField(default=False)
+    # Days of the streak, 0 when the chat has none.
+    streak_days = models.PositiveIntegerField(default=0)
+    seen_at = models.DateTimeField()  # last check that listed this chat
+
+    class Meta:
+        ordering = ["-streak_days", "-last_message_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["account", "handle"], name="one_conversation_per_handle"
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def has_streak(self):
+        return self.streak_days > 0

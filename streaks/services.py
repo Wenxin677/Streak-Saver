@@ -1,0 +1,134 @@
+"""The daily send: who has a streak, who still needs today's message, and the loop.
+
+Rules (each is covered by a test):
+- Only chats a fresh check saw with a streak are sent to.
+- A chat gets at most one successful send per local day.
+- A chat that failed is tried again on the next round, up to MAX_TRIES a day.
+- Nothing is sent before the set time, and the check runs first so the list is
+  not stale.
+"""
+
+import logging
+import random
+import time
+import zoneinfo
+from datetime import timedelta
+
+from django.utils import timezone
+
+from core.limits import one_at_a_time
+from inbox import services as inbox_services
+from inbox.adapters import TikTokError, connector_for
+from inbox.adapters.base import EMOJI, STICKER
+from inbox.models import Conversation, TikTokAccount
+from streaks.models import Schedule, Send
+
+log = logging.getLogger(__name__)
+
+MAX_TRIES = 3  # failed attempts per chat per day
+FRESH = timedelta(minutes=10)  # how old a check may be when we send
+RETRY_AFTER = timedelta(minutes=5)  # after a failed check, wait before the next
+PAUSE_SECONDS = (4.0, 9.0)  # between two sends, so it doesn't look like a bot
+RUN_LOCK_SECONDS = 30 * 60
+
+
+def local_now(schedule, now=None):
+    return (now or timezone.now()).astimezone(zoneinfo.ZoneInfo(schedule.timezone))
+
+
+def is_due(schedule, now=None):
+    return schedule.enabled and local_now(schedule, now).time() >= schedule.send_time
+
+
+def pending(account, day, now=None):
+    """Streak chats from a fresh check that still need the message for `day`."""
+    now = now or timezone.now()
+    chats = Conversation.objects.filter(
+        account=account, streak_days__gt=0, seen_at__gte=now - FRESH
+    )
+    todo = []
+    for chat in chats:
+        today = chat.sends.filter(day=day)
+        if today.exclude(status=Send.Status.FAILED).exists():
+            continue
+        if today.filter(status=Send.Status.FAILED).count() >= MAX_TRIES:
+            continue
+        todo.append(chat)
+    return todo
+
+
+def send_one(schedule, connector, chat, day):
+    """Send to one chat and log the result. Returns the Send row."""
+    kind, status, error = schedule.kind, Send.Status.SENT, ""
+    try:
+        try:
+            connector.send(chat.handle, kind, schedule.text)
+        except TikTokError as exc:
+            if kind != STICKER or not schedule.emoji_fallback:
+                raise
+            log.info("Sticker failed (%s); sending the emoji", exc.user_message)
+            connector.send(chat.handle, EMOJI, schedule.text)
+            status, error = Send.Status.SENT_EMOJI, exc.user_message
+    except TikTokError as exc:
+        status, error = Send.Status.FAILED, exc.user_message
+    return Send.objects.create(
+        conversation=chat,
+        day=day,
+        status=status,
+        error=error[:300],
+        streak_days=chat.streak_days,
+    )
+
+
+def run_account(account, now=None, connector=None, pause=None):
+    """Send today's message for one account if its time has come.
+
+    Returns the Send rows made (empty when nothing was due). `connector` and
+    `pause` exist for tests.
+    """
+    schedule = Schedule.objects.filter(account=account).first()
+    if schedule is None or not is_due(schedule, now):
+        return []
+    now = now or timezone.now()
+    day = local_now(schedule, now).date()
+    if schedule.last_done_day == day:
+        return []
+    if (
+        account.last_error
+        and account.checked_at
+        and now - account.checked_at < RETRY_AFTER
+    ):
+        return []
+    with one_at_a_time(f"streak-run:{account.pk}", RUN_LOCK_SECONDS) as got:
+        if not got:
+            return []
+        own = connector is None
+        pause = pause if pause is not None else _pause
+        made = []
+        try:
+            connector = connector or connector_for(account)
+            inbox_services.check(account, connector)
+            for chat in pending(account, day):
+                if made:
+                    pause()
+                made.append(send_one(schedule, connector, chat, day))
+            if not pending(account, day):
+                schedule.last_done_day = day
+                schedule.save(update_fields=["last_done_day"])
+        except TikTokError:
+            pass  # recorded on the account; a later round tries again
+        finally:
+            if own and connector is not None:
+                connector.close()
+        return made
+
+
+def _pause():
+    time.sleep(random.uniform(*PAUSE_SECONDS))  # noqa: S311 - not security
+
+
+def run_all(now=None):
+    made = []
+    for account in TikTokAccount.objects.exclude(session="").select_related("schedule"):
+        made += run_account(account, now)
+    return made
