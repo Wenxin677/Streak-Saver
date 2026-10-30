@@ -1,0 +1,54 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <link rel="apple-touch-icon" href="{% static 'img/apple-touch-icon.png' %}">
+  <title>{% block title %}Streak Saver{% endblock %}</title>
+  <script src="{% static 'js/app.js' %}" defer></script>
+</head>
+<body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+  {% if messages %}
+    <div class="toasts" aria-live="polite">
+      {% for message in messages %}
+        <div class="toast{% if message.level_tag == 'error' %} toast-error{% endif %}" role="{% if message.level_tag == 'error' %}alert{% else %}status{% endif %}" data-toast>
+          <span class="toast-dot" aria-hidden="true"></span><span class="toast-text">{{ message }}</span>
+          <button type="button" class="toast-close" data-toast-close aria-label="Dismiss">&times;</button>
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+  {% block body %}
+    {% if user.is_authenticated %}
+      <div class="wrap">
+        <header class="bar">
+          <a href="{% url 'home' %}" class="brand"><span class="logo" aria-hidden="true">&#128293;</span><span>Streak Saver</span></a>
+          <nav class="tabs" aria-label="Main">
+            {% for item in nav_items %}
+              <a href="{{ item.url }}"{% if nav_section == item.section %} aria-current="page"{% endif %}>{{ item.label }}</a>
+            {% endfor %}
+          </nav>
+          <form method="post" action="{% url 'logout' %}" class="me">
+            {% csrf_token %}
+            <span class="name">{{ user.username }}</span>
+            <button type="submit" class="btn sm line">Log out</button>
+          </form>
+        </header>
+      </div>
+    {% endif %}
+    <main class="main wrap" id="main">
+      {% block content %}{% endblock %}
+    </main>
+    {% if user.is_authenticated %}
+      <nav class="tabbar" aria-label="Main" data-n="{{ nav_items|length }}">
+        {% for item in nav_items %}
+          <a href="{{ item.url }}"{% if nav_section == item.section %} aria-current="page"{% endif %}>{{ item.label }}</a>
+        {% endfor %}
+      </nav>
+    {% endif %}
+  {% endblock %}
+</body>
+</html>

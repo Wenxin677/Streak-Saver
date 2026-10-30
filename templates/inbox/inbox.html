@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Inbox - Streak Saver{% endblock %}
+{% block content %}
+  <section class="intro">
+    <p class="kicker">TikTok</p>
+    <h1>Inbox</h1>
+    <p class="lead">{% if account.checked_at %}Last checked {{ account.checked_at|timesince }} ago.{% else %}Not checked yet.{% endif %}</p>
+  </section>
+  <div class="narrow stack">
+    {% if account.last_error %}<p class="alert alert-error" role="alert">{{ account.last_error }}</p>{% endif %}
+    <nav class="seg compact" aria-label="Filter">
+      <a href="{% url 'inbox:inbox' %}"{% if not only_streaks %} aria-current="page"{% endif %}>All chats</a>
+      <a href="?streaks=1"{% if only_streaks %} aria-current="page"{% endif %}>Streaks only</a>
+    </nav>
+    <section class="card pad list-card">
+      {% for chat in chats %}
+        <div class="convo{% if chat.unread %} unread{% endif %}">
+          <span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}</span>
+          <span class="convo-text"><b>{{ chat.name }}</b><small>{{ chat.preview }}</small></span>
+          <span class="convo-meta">{% if chat.has_streak %}<span class="tag">&#128293; {{ chat.streak_days }}</span>{% endif %}</span>
+        </div>
+      {% empty %}
+        <div class="empty"><b>No chats</b><p>{% if account.is_connected %}Nothing has been read yet. The worker reads your inbox at your set time.{% else %}<a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p></div>
+      {% endfor %}
+    </section>
+  </div>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% load static %}<!DOCTYPE html>
+{# Error pages stay standalone: only static files, so they render even when the rest is broken. #}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <title>{% block title %}{% endblock %} - Streak Saver</title>
+</head>
+<body>
+  <main class="error-page">
+    <section class="card error-card">
+      <p class="error-code" aria-hidden="true">{% block code %}{% endblock %}</p>
+      <h1>{% block heading %}{% endblock %}</h1>
+      <p class="lead">{% block message %}{% endblock %}</p>
+      <div class="error-actions"><a href="/" class="btn lg">Go to Streak Saver</a></div>
+    </section>
+  </main>
+</body>
+</html>

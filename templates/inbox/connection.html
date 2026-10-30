@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}TikTok - Streak Saver{% endblock %}
+{% block content %}
+  <section class="intro">
+    <p class="kicker">Connection</p>
+    <h1>{% if account.is_connected %}TikTok is connected{% else %}Connect TikTok{% endif %}</h1>
+    <p class="lead">One TikTok account per user. Streak Saver acts as a browser signed in to it.</p>
+  </section>
+  <div class="narrow stack">
+    {% if account.is_connected %}
+      <section class="card pad">
+        <p>Connected {{ account.connected_at|timesince }} ago.{% if account.checked_at %} Last check {{ account.checked_at|timesince }} ago.{% endif %}</p>
+        {% if account.last_error %}<p class="alert alert-error" role="alert">{{ account.last_error }}</p>{% endif %}
+        <form method="post" action="{% url 'inbox:disconnect' %}">
+          {% csrf_token %}
+          <button type="submit" class="btn line">Disconnect and delete the saved session</button>
+        </form>
+      </section>
+    {% endif %}
+    <section class="card pad">
+      <div class="card-head"><h2>{% if account.is_connected %}Replace the session{% else %}Sign in once{% endif %}</h2></div>
+      <ol>
+        <li>On your own computer, run <code>uv run python manage.py tiktok_login</code>. A browser window opens.</li>
+        <li>Sign in to TikTok in that window. It closes by itself and writes <code>tiktok-session.json</code>.</li>
+        <li>Upload that file here, then delete it from your computer.</li>
+      </ol>
+      <p class="help">The file works like your TikTok password. It is stored encrypted, only to read your inbox and send the streak message, and "Disconnect" deletes it. TikTok's terms don't allow automated use, so your account could be limited; keep the schedule to once a day.</p>
+      <form method="post" enctype="multipart/form-data" class="form">
+        {% csrf_token %}
+        {{ form.as_div }}
+        <div class="form-actions"><button type="submit" class="btn lg">Upload</button></div>
+      </form>
+    </section>
+  </div>
+{% endblock %}
