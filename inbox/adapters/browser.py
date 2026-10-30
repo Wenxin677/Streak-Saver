@@ -1,0 +1,206 @@
+"""The real TikTok connector: a headless Chromium signed in with a saved session.
+
+Playwright's sync API is used, so this runs in the runner and management
+commands, never inside a web request. Selectors live in selectors.py.
+"""
+
+import json
+import logging
+from datetime import UTC, datetime
+
+from inbox.adapters import selectors as sel
+from inbox.adapters.base import EMOJI, STICKER, Chat, Connector, TikTokError
+
+log = logging.getLogger(__name__)
+
+PAGE_WAIT_MS = 20_000
+STEP_WAIT_MS = 6_000
+MAX_CHATS = 200
+
+# Runs in the page. For each chat row it returns the name, @name, last message
+# and the text of the streak badge. The badge is a small element of its own that
+# holds only a flame and a number; the name and the last message are excluded,
+# so a contact typing "🔥 99" cannot fake a streak (inbox/streak.py).
+_READ_ROWS = """
+([rowSel, nameSel, handleSel, previewSel, limit]) => {
+  const text = (el) => (el ? el.textContent.trim() : "");
+  const flame = /^\\s*(\\u{1F525}\\s*\\d{1,4}|\\d{1,4}\\s*\\u{1F525})\\s*$/u;
+  return [...document.querySelectorAll(rowSel)].slice(0, limit).map((row) => {
+    const skip = new Set(row.querySelectorAll(
+      `${nameSel}, ${handleSel}, ${previewSel}`));
+    let badge = "";
+    for (const el of row.querySelectorAll("*")) {
+      if (el.children.length) continue;
+      let inside = false;
+      for (const s of skip) if (s.contains(el)) { inside = true; break; }
+      if (inside) continue;
+      const own = el.tagName === "IMG" ? (el.alt || "") : text(el);
+      if (flame.test(own)) { badge = own.trim(); break; }
+    }
+    return {
+      name: text(row.querySelector(nameSel)),
+      handle: text(row.querySelector(handleSel)),
+      preview: text(row.querySelector(previewSel)),
+      unread: !!row.querySelector('[class*="nread"], [data-e2e*="unread"]'),
+      badge,
+    };
+  });
+}
+"""
+
+
+def session_is_valid(raw):
+    """Parse an uploaded or stored session; return the dict, or raise ValueError.
+
+    Accepts only what Playwright's storage_state holds and requires a TikTok
+    `sessionid` cookie, so a wrong file is refused at upload, not at 3 a.m.
+    """
+    try:
+        state = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("That file isn't a saved session.") from exc
+    cookies = state.get("cookies") if isinstance(state, dict) else None
+    if not isinstance(cookies, list):
+        raise ValueError("That file isn't a saved session.")
+    signed_in = any(
+        isinstance(c, dict)
+        and c.get("name") == sel.SESSION_COOKIE
+        and str(c.get("domain", "")).lstrip(".").endswith("tiktok.com")
+        for c in cookies
+    )
+    if not signed_in:
+        raise ValueError("That session isn't signed in to TikTok.")
+    return {"cookies": cookies, "origins": state.get("origins") or []}
+
+
+class BrowserConnector(Connector):
+    def __init__(self, state, headless=True):
+        self._state = state
+        self._headless = headless
+        self._pw = self._browser = self._page = None
+
+    # ---- browser ---------------------------------------------------------
+
+    def _open(self):
+        if self._page is not None:
+            return self._page
+        from playwright.sync_api import sync_playwright
+
+        self._pw = sync_playwright().start()
+        try:
+            self._browser = self._pw.chromium.launch(headless=self._headless)
+            context = self._browser.new_context(
+                storage_state=self._state,
+                locale="en-US",
+                viewport={"width": 1280, "height": 900},
+            )
+            self._page = context.new_page()
+        except Exception as exc:
+            self.close()
+            log.warning("Browser start failed: %s", type(exc).__name__)
+            raise TikTokError("The browser couldn't start.") from exc
+        return self._page
+
+    def close(self):
+        try:
+            if self._browser is not None:
+                self._browser.close()
+        except Exception:  # noqa: BLE001, S110 - closing must never raise
+            pass
+        try:
+            if self._pw is not None:
+                self._pw.stop()
+        except Exception:  # noqa: BLE001, S110
+            pass
+        self._pw = self._browser = self._page = None
+
+    def _messages_page(self):
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+        page = self._open()
+        try:
+            page.goto(
+                sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=PAGE_WAIT_MS
+            )
+            page.wait_for_selector(sel.CHAT_ROW, timeout=PAGE_WAIT_MS)
+        except PlaywrightTimeout as exc:
+            if "login" in page.url:
+                raise TikTokError(
+                    "TikTok signed you out. Connect your account again."
+                ) from exc
+            raise TikTokError(
+                "The TikTok inbox didn't load. TikTok may have changed its page."
+            ) from exc
+        return page
+
+    # ---- the two calls ---------------------------------------------------
+
+    def inbox(self):
+        page = self._messages_page()
+        rows = page.evaluate(
+            _READ_ROWS,
+            [sel.CHAT_ROW, sel.CHAT_NAME, sel.CHAT_HANDLE, sel.CHAT_PREVIEW, MAX_CHATS],
+        )
+        now = datetime.now(UTC)
+        chats = []
+        for row in rows:
+            name = row["name"][:200]
+            handle = (row["handle"] or name)[:200]
+            if not handle:
+                continue
+            chats.append(
+                Chat(
+                    handle,
+                    name or handle,
+                    row["preview"][:300],
+                    now,
+                    row["unread"],
+                    row["badge"],
+                )
+            )
+        return chats
+
+    def _open_chat(self, page, handle):
+        for row in page.query_selector_all(sel.CHAT_ROW):
+            name = row.query_selector(sel.CHAT_NAME)
+            at = row.query_selector(sel.CHAT_HANDLE)
+            shown = {
+                (at.inner_text() if at else "").strip(),
+                (name.inner_text() if name else "").strip(),
+            }
+            if handle in shown:
+                row.click()
+                return
+        raise TikTokError("That chat isn't in your TikTok inbox any more.")
+
+    def send(self, handle, kind, text):
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+        page = self._messages_page()
+        self._open_chat(page, handle)
+        try:
+            box = page.wait_for_selector(sel.MESSAGE_INPUT, timeout=STEP_WAIT_MS)
+            if kind == STICKER:
+                page.click(sel.STICKER_BUTTON, timeout=STEP_WAIT_MS)
+                page.click(sel.STICKER_ITEM, timeout=STEP_WAIT_MS)
+                return
+            if kind != EMOJI:
+                raise TikTokError("Unknown message kind.")
+            box.click()
+            page.keyboard.insert_text(text)
+            page.keyboard.press("Enter")
+            page.wait_for_timeout(1_000)
+            if box.inner_text().strip():
+                raise TikTokError("TikTok didn't send the message.")
+        except PlaywrightTimeout as exc:
+            what = "sticker panel" if kind == STICKER else "message box"
+            raise TikTokError(f"The {what} didn't open.") from exc
+
+    # ---- for tiktok_snapshot --------------------------------------------
+
+    def snapshot(self):
+        """(html, png bytes) of the Messages page, for fixing selectors."""
+        page = self._open()
+        page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=PAGE_WAIT_MS)
+        page.wait_for_timeout(5_000)
+        return page.content(), page.screenshot(full_page=True)

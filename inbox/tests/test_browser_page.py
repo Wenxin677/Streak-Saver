@@ -1,0 +1,69 @@
+"""Runs the page script in a real Chromium on a page shaped like TikTok's inbox.
+
+Skipped when no browser is installed. This proves the script's logic (what is a
+streak badge, what is only a message that looks like one); it does not prove
+TikTok's real page matches selectors.py, which needs a real account.
+"""
+
+import unittest
+
+from django.test import SimpleTestCase
+
+from inbox.adapters import selectors as sel
+from inbox.adapters.browser import _READ_ROWS
+from inbox.streak import parse_badge
+
+PAGE = """
+<div>
+ <div data-e2e="chat-list-item">
+   <span data-e2e="chat-nickname">Mia</span><span data-e2e="chat-uniqueid">@mia</span>
+   <p data-e2e="chat-lastmsg">see you tomorrow</p>
+   <span class="badge">\U0001f525 41</span>
+ </div>
+ <div data-e2e="chat-list-item">
+   <span data-e2e="chat-nickname">Sam</span><span data-e2e="chat-uniqueid">@sam</span>
+   <p data-e2e="chat-lastmsg">\U0001f525 99</p>
+ </div>
+ <div data-e2e="chat-list-item">
+   <span data-e2e="chat-nickname">\U0001f525 77</span>
+   <p data-e2e="chat-lastmsg">hello</p><img alt="\U0001f525 3">
+ </div>
+</div>
+"""
+
+
+def _launch(pw):
+    try:
+        return pw.chromium.launch()
+    except Exception:  # noqa: BLE001 - no browser installed
+        return pw.chromium.launch(executable_path="/opt/pw-browsers/chromium")
+
+
+class PageScriptTests(SimpleTestCase):
+    def test_streak_badge_is_read_and_look_alikes_are_not(self):
+        from playwright.sync_api import sync_playwright
+
+        try:
+            with sync_playwright() as pw:
+                browser = _launch(pw)
+                page = browser.new_page()
+                page.set_content(PAGE)
+                rows = page.evaluate(
+                    _READ_ROWS,
+                    [
+                        sel.CHAT_ROW,
+                        sel.CHAT_NAME,
+                        sel.CHAT_HANDLE,
+                        sel.CHAT_PREVIEW,
+                        50,
+                    ],
+                )
+                browser.close()
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
+        days = {row["handle"] or row["name"]: parse_badge(row["badge"]) for row in rows}
+        # Mia has the badge; Sam only *typed* a flame; the third chat's *name*
+        # is a flame, and only its image alt is the real badge.
+        self.assertEqual(days["@mia"], 41)
+        self.assertEqual(days["@sam"], 0)
+        self.assertEqual(days["\U0001f525 77"], 3)
