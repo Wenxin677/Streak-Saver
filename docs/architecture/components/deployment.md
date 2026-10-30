@@ -5,7 +5,7 @@
 ## Steps
 
 1. Create a Postgres database (Neon free, or Render Postgres) and copy its connection string.
-2. In Render: New, Blueprint, pick this repo.
+2. In Render: New, Blueprint, pick this repo and the branch named in `render.yaml` (`claude/focused-hamilton-raz7cr`). Both services have `branch:` set to it, so they deploy from there; after merging, change it to the default branch.
 3. In the `streak-saver` environment group set `DATABASE_URL` and `FIELD_ENCRYPTION_KEY` (generate once, see `.env.example`). `SECRET_KEY` is generated.
 4. Open the web URL and sign up: the first account is allowed, later ones are closed unless `SIGNUP_OPEN=true`.
 5. On your own computer run `manage.py tiktok_login`, then upload `tiktok-session.json` on the TikTok page.

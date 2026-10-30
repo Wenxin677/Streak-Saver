@@ -1,10 +1,12 @@
-# Render Blueprint: a web service (the pages) and a worker (the auto-reply).
+# Render Blueprint (both services deploy from the branch named below; change it
+# to the default branch once this work is merged): a web service (the pages) and a worker (the auto-reply).
 # The worker must run all day, so it is a paid instance; the web service can
 # stay on the free plan because nothing time-critical runs in it.
 services:
   - type: web
     name: streak-saver
     runtime: docker
+    branch: claude/focused-hamilton-raz7cr
     plan: free
     healthCheckPath: /login/
     envVars:
@@ -12,6 +14,7 @@ services:
   - type: worker
     name: streak-saver-worker
     runtime: docker
+    branch: claude/focused-hamilton-raz7cr
     # Chromium needs memory: if the worker is killed (out of memory), pick a
     # bigger plan.
     plan: starter
