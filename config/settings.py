@@ -111,6 +111,10 @@ DATABASES = {
         default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
         conn_max_age=60,
         conn_health_checks=True,
+        # Neon's pooled address (host ends in -pooler) is PgBouncer in
+        # transaction mode, which can't keep server-side cursors. Migrations
+        # use DATABASE_URL_UNPOOLED instead (the Dockerfile's start command).
+        disable_server_side_cursors=True,
     )
 }
 
