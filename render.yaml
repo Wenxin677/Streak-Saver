@@ -1,0 +1,35 @@
+# Render Blueprint: a web service (the pages) and a worker (the auto-reply).
+# The worker must run all day, so it is a paid instance; the web service can
+# stay on the free plan because nothing time-critical runs in it.
+services:
+  - type: web
+    name: streak-saver
+    runtime: docker
+    plan: free
+    healthCheckPath: /login/
+    envVars:
+      - fromGroup: streak-saver
+  - type: worker
+    name: streak-saver-worker
+    runtime: docker
+    # Chromium needs memory: if the worker is killed (out of memory), pick a
+    # bigger plan.
+    plan: starter
+    dockerCommand: python manage.py streak_run
+    envVars:
+      - fromGroup: streak-saver
+
+envVarGroups:
+  - name: streak-saver
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      # Same value in both services, or the worker can't read the saved
+      # session. Generate once: see .env.example.
+      - key: FIELD_ENCRYPTION_KEY
+        sync: false
+      # The Postgres connection string (Neon or Render Postgres), shared too.
+      - key: DATABASE_URL
+        sync: false
+      - key: TIKTOK_ADAPTER
+        value: playwright
