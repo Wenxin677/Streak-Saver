@@ -22,7 +22,7 @@ MAX_CHATS = 200
 # holds only a flame and a number; the name and the last message are excluded,
 # so a contact typing "🔥 99" cannot fake a streak (inbox/streak.py).
 _READ_ROWS = """
-([rowSel, nameSel, handleSel, previewSel, limit]) => {
+([rowSel, nameSel, handleSel, previewSel, limit, linkSel = 'a[href*="/@"]']) => {
   const text = (el) => (el ? el.textContent.trim() : "");
   const flame = /^\\s*(\\u{1F525}\\s*\\d{1,4}|\\d{1,4}\\s*\\u{1F525})\\s*$/u;
   return [...document.querySelectorAll(rowSel)].slice(0, limit).map((row) => {
@@ -37,8 +37,11 @@ _READ_ROWS = """
       const own = el.tagName === "IMG" ? (el.alt || "") : text(el);
       if (flame.test(own)) { badge = own.trim(); break; }
     }
+    const a = row.querySelector(linkSel);
+    const m = /@([A-Za-z0-9._-]+)/.exec(a ? a.getAttribute("href") || "" : "");
     return {
       name: text(row.querySelector(nameSel)),
+      link: m ? m[1] : "",
       handle: text(row.querySelector(handleSel)),
       preview: text(row.querySelector(previewSel)),
       unread: !!row.querySelector('[class*="nread"], [data-e2e*="unread"]'),
@@ -144,17 +147,31 @@ class BrowserConnector(Connector):
 
     def inbox(self):
         page = self._messages_page()
+        self._load_all_rows(page)
         rows = page.evaluate(
             _READ_ROWS,
-            [sel.CHAT_ROW, sel.CHAT_NAME, sel.CHAT_HANDLE, sel.CHAT_PREVIEW, MAX_CHATS],
+            [
+                sel.CHAT_ROW,
+                sel.CHAT_NAME,
+                sel.CHAT_HANDLE,
+                sel.CHAT_PREVIEW,
+                MAX_CHATS,
+                sel.CHAT_PROFILE_LINK,
+            ],
         )
         now = datetime.now(UTC)
         chats = []
+        seen = set()
+        dropped = 0
         for row in rows:
             name = row["name"][:200]
-            handle = (row["handle"] or name)[:200]
+            handle = self._chat_key(row.get("link", ""), row["handle"], name)
             if not handle:
                 continue
+            if handle in seen:
+                dropped += 1
+                continue
+            seen.add(handle)
             chats.append(
                 Chat(
                     handle,
@@ -165,19 +182,67 @@ class BrowserConnector(Connector):
                     row["badge"],
                 )
             )
+        if dropped:
+            log.info("Dropped %d chat rows that repeat an earlier chat.", dropped)
         return chats
 
-    def _open_chat(self, page, handle):
+    @staticmethod
+    def _chat_key(link, at, name):
+        """The key of a chat: its profile link, else its @name, else its name."""
+        return (f"@{link}" if link else at or name)[:200]
+
+    def _pause(self, page):
+        page.wait_for_timeout(800)
+
+    def _load_all_rows(self, page):
+        """Scroll the chat list until it stops growing (or MAX_CHATS rows)."""
+        count = page.locator(sel.CHAT_ROW).count()
+        still = 0
+        for _ in range(30):
+            if count >= MAX_CHATS or still >= 2:
+                break
+            page.evaluate(
+                """([rowSel, listSel]) => {
+                  const rows = document.querySelectorAll(rowSel);
+                  if (rows.length) rows[rows.length - 1].scrollIntoView();
+                  const list = document.querySelector(listSel);
+                  if (list) list.scrollTop = list.scrollHeight;
+                }""",
+                [sel.CHAT_ROW, sel.CHAT_LIST],
+            )
+            self._pause(page)
+            grown = page.locator(sel.CHAT_ROW).count()
+            still = 0 if grown > count else still + 1
+            count = grown
+
+    def _find_row(self, page, handle):
+        import re
+
         for row in page.query_selector_all(sel.CHAT_ROW):
             name = row.query_selector(sel.CHAT_NAME)
             at = row.query_selector(sel.CHAT_HANDLE)
+            a = row.query_selector(sel.CHAT_PROFILE_LINK)
             shown = {
                 (at.inner_text() if at else "").strip(),
                 (name.inner_text() if name else "").strip(),
             }
+            found = re.search(
+                r"@([A-Za-z0-9._-]+)", (a.get_attribute("href") if a else "") or ""
+            )
+            if found:
+                shown.add("@" + found.group(1))
             if handle in shown:
-                row.click()
-                return
+                return row
+        return None
+
+    def _open_chat(self, page, handle):
+        row = self._find_row(page, handle)
+        if row is None:
+            self._load_all_rows(page)
+            row = self._find_row(page, handle)
+        if row is not None:
+            row.click()
+            return
         raise TikTokError("That chat isn't in your TikTok inbox any more.")
 
     def send(self, handle, kind, text):
