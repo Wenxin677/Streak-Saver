@@ -1,0 +1,36 @@
+<section class="card pad send-panel" id="send-panel" aria-label="Send now"{% if run.is_running %} hx-get="{% url 'streaks:send_status' %}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <div class="card-head">
+    <h2>Send now</h2>
+    {% if account.is_connected %}
+      {% if run.is_running %}
+        <button type="button" class="btn lg" disabled>Sending&hellip;</button>
+      {% else %}
+        <form method="post" action="{% url 'streaks:send_now' %}" hx-post="{% url 'streaks:send_now' %}" hx-target="#send-panel" hx-swap="outerHTML">
+          {% csrf_token %}
+          <button type="submit" class="btn lg">Send now</button>
+        </form>
+      {% endif %}
+    {% endif %}
+  </div>
+  <p class="sub">Checks your inbox, then sends today's message to every chat with a streak that hasn't had one yet.</p>
+  {% if not account.is_connected %}
+    <p class="alert alert-warn">TikTok isn't connected yet, so nothing can be sent. <a href="{% url 'inbox:connection' %}">Connect it on the TikTok tab</a>.</p>
+  {% elif run.is_running %}
+    <p class="send-status" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span> Sending&hellip; this takes a minute or more. You can leave this page open or come back.</p>
+  {% elif run %}
+    <p class="alert {% if run.status == 'failed' %}alert-error{% else %}send-done{% endif %}" role="status">
+      {% if run.status == 'failed' %}Couldn't finish: {{ run.summary }}{% else %}Done: {{ run.summary }}{% endif %}
+    </p>
+  {% endif %}
+  {% if run_rows %}
+    <ul class="send-results" aria-label="Result per chat">
+      {% for row in run_rows %}
+        <li class="row send-{{ row.state }}">
+          <span class="t">{{ row.name }}{% if row.streak %} <span class="muted">&#128293; {{ row.streak }}</span>{% endif %}</span>
+          <span class="v">{{ row.label }}</span>
+          {% if row.detail %}<span class="m"><span>{{ row.detail }}</span></span>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</section>

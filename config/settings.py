@@ -118,6 +118,14 @@ DATABASES = {
     )
 }
 
+if DATABASES["default"]["ENGINE"].endswith("sqlite3"):
+    # Send now writes from a background thread while the request writes the
+    # session. Without this, SQLite fails at once ("database is locked") when a
+    # read-then-write transaction collides; IMMEDIATE waits for the lock instead.
+    DATABASES["default"].setdefault("OPTIONS", {}).update(
+        {"transaction_mode": "IMMEDIATE", "timeout": 20}
+    )
+
 AUTH_USER_MODEL = "accounts.User"
 # Locks a username after 10 failed log-ins in 15 minutes (accounts/throttle.py).
 AUTHENTICATION_BACKENDS = ["accounts.throttle.ThrottledModelBackend"]
@@ -166,6 +174,11 @@ if TIKTOK_ADAPTER not in {"playwright", "fake"}:
 # Sign-up is open only for the first account (the owner) unless this is true:
 # every account can store a TikTok session and uses the browser worker.
 SIGNUP_OPEN = env_bool("SIGNUP_OPEN", False)
+
+# Automatic daily sending needs the always-on worker (`manage.py streak_run`).
+# While false the Auto-reply page shows "Coming soon", the schedule cannot be
+# saved, and Send now is the way to send. Set true together with a worker.
+SCHEDULE_ENABLED = env_bool("SCHEDULE_ENABLED", False)
 
 SESSION_COOKIE_AGE = 24 * 60 * 60
 SESSION_SAVE_EVERY_REQUEST = True

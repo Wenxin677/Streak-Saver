@@ -1037,3 +1037,18 @@ a.setup-text:hover b { color: var(--views); }
 .quick-row .chip.suggested { background: var(--ink); color: var(--on-ink); }
 .quick-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; font-size: 14.5px; }
 .quick-pick select { width: auto; max-width: 100%; }
+
+/* Send now card and the "Coming soon" schedule */
+.send-status { display: flex; align-items: center; gap: 10px; color: var(--ink-2); }
+.spinner { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--ink); animation: spin .8s linear infinite; }
+.send-done { background: var(--ok-soft); color: var(--ok); }
+.send-results { list-style: none; margin: 14px 0 0; padding: 0; }
+.send-results .v { font-weight: 600; }
+.send-sent .v, .send-sent_emoji .v { color: var(--ok); }
+.send-failed .v { color: var(--bad); }
+.send-skipped .v { color: var(--ink-3); }
+.coming-soon { position: relative; }
+.coming-soon-body[inert] { filter: blur(5px); opacity: .7; pointer-events: none; user-select: none; }
+.coming-soon-badge { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; max-width: 420px; max-height: 150px; margin: auto; padding: 20px 24px; border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: var(--shadow-up); border: 1px solid var(--line); text-align: center; }
+.coming-soon-badge b { font-size: 22px; }
+.coming-soon-badge p { margin: 0; color: var(--ink-2); font-size: 15px; }

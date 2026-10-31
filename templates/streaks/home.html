@@ -7,10 +7,10 @@
     <p class="lead">
       {% if not account.is_connected %}
         <a href="{% url 'inbox:connection' %}">Connect TikTok</a> to find them.
-      {% elif schedule.enabled %}
+      {% elif schedule_enabled and schedule.enabled %}
         Auto-reply is <b>on</b>: a {{ schedule.get_kind_display|lower }} goes out every day at <b>{{ schedule.send_time|time:"H:i" }}</b> ({{ schedule.timezone }}).
       {% else %}
-        Auto-reply is <b>off</b>. <a href="{% url 'streaks:schedule' %}">Set a time</a> and it sends for you.
+        {% if schedule_enabled %}Auto-reply is <b>off</b>. <a href="{% url 'streaks:schedule' %}">Set a time</a> and it sends for you.{% else %}Press <b>Send now</b> to keep today's streaks alive. Automatic sending is coming soon.{% endif %}
       {% endif %}
     </p>
   </section>
@@ -19,6 +19,18 @@
     {% if account.last_error %}
       <p class="alert alert-error" role="alert">{{ account.last_error }}</p>
     {% endif %}
+    {% include "streaks/_send_panel.html" %}
+
+    <section class="card pad" aria-label="What to send">
+      <div class="card-head"><h2>What to send</h2></div>
+      <form method="post" action="{% url 'streaks:send_settings' %}" class="form">
+        {% csrf_token %}
+        {{ settings_form.as_div }}
+        <p class="help">Stickers depend on TikTok's page. If one can't be sent and the fallback is on, the emoji goes out instead and the log says so.</p>
+        <div class="form-actions"><button type="submit" class="btn">Save</button></div>
+      </form>
+    </section>
+
     <section class="card pad" aria-label="Chats with a streak">
       {% for row in rows %}
         <div class="row">
@@ -28,7 +40,7 @@
       {% empty %}
         <div class="empty">
           <b>Nothing to save</b>
-          <p>{% if account.checked_at %}The last check ({{ account.checked_at|timesince }} ago) found no chat with a streak.{% else %}The inbox hasn't been checked yet. The worker checks it at your set time.{% endif %}</p>
+          <p>{% if account.checked_at %}The last check ({{ account.checked_at|timesince }} ago) found no chat with a streak.{% else %}The inbox hasn't been checked yet. Press Send now and it is checked first.{% endif %}</p>
         </div>
       {% endfor %}
     </section>
