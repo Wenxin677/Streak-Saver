@@ -102,6 +102,11 @@ def _store(account, chats):
                 "seen_at": now,
             },
         )
+    if chats:
+        # A streak chat missing from a non-empty check has ended or left the list.
+        Conversation.objects.filter(account=account, streak_days__gt=0).exclude(
+            handle__in=[chat.handle for chat in chats]
+        ).update(streak_days=0)
     account.last_error = ""
     account.checked_at = now
     account.save(update_fields=["last_error", "checked_at"])
