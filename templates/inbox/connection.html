@@ -1,35 +1,41 @@
 {% extends "base.html" %}
-{% block title %}TikTok - Streak Saver{% endblock %}
+{% block title %}Settings - Streak Saver{% endblock %}
 {% block content %}
   <section class="intro">
-    <p class="kicker">Connection</p>
-    <h1>{% if account.is_connected %}TikTok is connected{% else %}Connect TikTok{% endif %}</h1>
+    <p class="kicker">Settings</p>
+    <h1>{% if account.is_connected %}Your TikTok account{% else %}Connect TikTok{% endif %}</h1>
     <p class="lead">One TikTok account per user. Streak Saver acts as a browser signed in to it.</p>
   </section>
   <div class="narrow stack">
-    {% if account.is_connected %}
-      <section class="card pad">
-        <p>Connected {{ account.connected_at|timesince }} ago.{% if account.checked_at %} Last check {{ account.checked_at|timesince }} ago.{% endif %}</p>
-        {% if account.last_error %}<p class="alert alert-error" role="alert">{{ account.last_error }}</p>{% endif %}
-        <form method="post" action="{% url 'inbox:disconnect' %}">
-          {% csrf_token %}
-          <button type="submit" class="btn line">Disconnect and delete the saved session</button>
-        </form>
-      </section>
-    {% endif %}
-    <section class="card pad">
-      <div class="card-head"><h2>{% if account.is_connected %}Replace the session{% else %}Sign in once{% endif %}</h2></div>
-      <ol>
-        <li>On your own computer, run <code>uv run python manage.py tiktok_login</code>. A browser window opens.</li>
-        <li>Sign in to TikTok in that window. It closes by itself and writes <code>tiktok-session.json</code>.</li>
-        <li>Upload that file here, then delete it from your computer.</li>
+    {% include "inbox/_account_card.html" %}
+
+    <section class="card pad" id="{% if account.is_connected %}replace{% else %}connect{% endif %}">
+      <div class="card-head"><h2>{% if account.is_connected %}Replace the connection{% else %}Connect your TikTok{% endif %}</h2></div>
+      <p class="help why">Why a cookie? TikTok's official "Log in with TikTok" cannot read messages or streaks, so this app cannot use it. Instead you copy one login cookie from your own browser and paste it here. It works like your password: it is stored encrypted, only used to read your inbox and send the streak message, and Disconnect deletes it. Never paste it anywhere else.</p>
+      <ol class="cookie-steps">
+        <li><b>Sign in.</b> Open <code>tiktok.com</code> in a normal browser tab and sign in to the account you want to keep alive.</li>
+        <li><b>Open the developer tools.</b> Press <kbd>F12</kbd> (Chrome, Edge, Firefox on Windows or Linux), <kbd>Cmd</kbd>+<kbd>Option</kbd>+<kbd>I</kbd> (Chrome, Edge, Firefox on Mac), or in Safari first turn on Settings &gt; Advanced &gt; Show features for web developers, then <kbd>Cmd</kbd>+<kbd>Option</kbd>+<kbd>I</kbd>. Chrome and Edge: open <b>Application</b> &gt; <b>Cookies</b> &gt; <code>https://www.tiktok.com</code>. Firefox and Safari: open <b>Storage</b> &gt; <b>Cookies</b> &gt; <code>https://www.tiktok.com</code>.</li>
+        <li><b>Copy the cookie.</b> Double-click the <b>Value</b> of the row named <code>sessionid</code> and copy it. Or, in the Network tab, click any request to tiktok.com and copy the whole <code>Cookie</code> request header.</li>
+        <li><b>Paste and connect.</b> Paste it in the box below and press <b>Connect</b>.</li>
       </ol>
-      <p class="help">The file works like your TikTok password. It is stored encrypted, only to read your inbox and send the streak message, and "Disconnect" deletes it. TikTok's terms don't allow automated use, so your account could be limited; keep the schedule to once a day.</p>
-      <form method="post" enctype="multipart/form-data" class="form">
+      <form method="post" class="form paste-form" autocomplete="off">
         {% csrf_token %}
-        {{ form.as_div }}
-        <div class="form-actions"><button type="submit" class="btn lg">Upload</button></div>
+        {{ paste.cookie.label_tag }}
+        {{ paste.cookie }}
+        {{ paste.cookie.errors }}
+        <p class="help">Accepted: just the <code>sessionid</code> value, a cookie string like <code>sessionid=...; tt_chain_token=...</code>, or the saved session JSON. The box is emptied after every try.</p>
+        <div class="form-actions"><button type="submit" class="btn lg">Connect</button></div>
       </form>
+      <p class="alert alert-warn honest">Not yet tested against the real TikTok. If TikTok ties a session to more than <code>sessionid</code>, a check or a send can fail even though this step succeeds. If so, use the fallback below (<code>manage.py tiktok_login</code> on your own computer). TikTok's terms don't allow automated use, so your account could be limited; keep to one send a day.</p>
+      <details class="advanced">
+        <summary>Advanced: upload a saved session file</summary>
+        <p class="help">On your own computer run <code>uv run python manage.py tiktok_login</code>, sign in in the window that opens, then upload the <code>tiktok-session.json</code> it writes, and delete the file afterwards.</p>
+        <form method="post" enctype="multipart/form-data" class="form">
+          {% csrf_token %}
+          {{ upload.as_div }}
+          <div class="form-actions"><button type="submit" class="btn line">Upload</button></div>
+        </form>
+      </details>
     </section>
   </div>
 {% endblock %}

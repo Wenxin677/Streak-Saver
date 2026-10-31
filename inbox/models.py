@@ -22,6 +22,11 @@ class TikTokAccount(models.Model):
     def is_connected(self):
         return bool(self.session)
 
+    @property
+    def needs_reconnect(self):
+        """The last check says TikTok signed the session out."""
+        return self.is_connected and "signed you out" in self.last_error
+
 
 class Conversation(models.Model):
     """One chat in the TikTok inbox."""

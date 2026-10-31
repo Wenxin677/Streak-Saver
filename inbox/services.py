@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from core import crypto
 from core.limits import one_at_a_time
-from inbox import streak
+from inbox import cookies, streak
 from inbox.adapters import TikTokError, connector_for
 from inbox.adapters.browser import session_is_valid
 from inbox.models import Conversation, TikTokAccount
@@ -16,6 +16,7 @@ from inbox.models import Conversation, TikTokAccount
 log = logging.getLogger(__name__)
 
 CHECK_LOCK_SECONDS = 10 * 60  # longer than the slowest check
+BUSY = "A check is already running."
 
 
 def account_for(user):
@@ -36,6 +37,21 @@ def connect(account, raw_session):
     account.save(update_fields=["session", "connected_at", "last_error"])
 
 
+def session_hint(account):
+    """'…a1b2' for a connected account, else ''. Never more than four characters
+    of the saved sessionid, and never an error: it only decorates the page."""
+    if not account.is_connected:
+        return ""
+    try:
+        state = json.loads(crypto.decrypt(account.session))
+        found = [
+            c.get("value") for c in state["cookies"] if c.get("name") == "sessionid"
+        ]
+        return cookies.mask(found[0]) if found else ""
+    except crypto.KeyStorageError, ValueError, KeyError, TypeError, AttributeError:
+        return ""
+
+
 def disconnect(account):
     account.session = ""
     account.connected_at = None
@@ -50,7 +66,7 @@ def check(account, connector=None):
     """
     with one_at_a_time(f"inbox-check:{account.pk}", CHECK_LOCK_SECONDS) as got:
         if not got:
-            raise TikTokError("A check is already running.")
+            raise TikTokError(BUSY)
         own = connector is None
         try:
             connector = connector or connector_for(account)

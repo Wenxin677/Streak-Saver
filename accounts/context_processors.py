@@ -5,7 +5,7 @@ NAV = (
     ("home", "Streaks", "home"),
     ("inbox", "Inbox", "inbox:inbox"),
     ("schedule", "Auto-reply", "streaks:schedule"),
-    ("connection", "TikTok", "inbox:connection"),
+    ("connection", "Settings", "inbox:connection"),
 )
 
 
