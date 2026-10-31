@@ -245,7 +245,7 @@ class SendNowViewTests(TestCase):
     def test_send_settings_save_without_the_schedule(self):
         response = self.client.post(
             reverse("streaks:send_settings"),
-            {"kind": "emoji", "text": "❤", "emoji_fallback": ""},
+            {"timezone": "UTC", "kind": "emoji", "text": "❤", "emoji_fallback": ""},
         )
         self.assertRedirects(response, reverse("home"))
         schedule = Schedule.objects.get(account=self.account)

@@ -21,9 +21,12 @@ class StreakViewTests(TestCase):
 
     def test_home_lists_only_streak_chats(self):
         self.client.login(username="ana", password=PASSWORD)
-        body = self.client.get(reverse("home")).content.decode()
+        response = self.client.get(reverse("home"))
+        body = response.content.decode()
+        names = [row["chat"].name for row in response.context["rows"]]
         self.assertIn("Mia", body)
-        self.assertNotIn("Sam", body)
+        self.assertIn("Mia", names)
+        self.assertNotIn("Sam", names)
 
     # Intentional change: saving needs SCHEDULE_ENABLED, off by default now.
     @override_settings(SCHEDULE_ENABLED=True)

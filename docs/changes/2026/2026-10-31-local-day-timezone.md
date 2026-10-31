@@ -10,13 +10,14 @@
 - Rejected: changing the model default (would need a migration and guess for existing rows); detecting the zone on the server.
 ## Files touched
 `streaks/forms.py`, `assets/js/app.js` (appended), `streaks/tests/test_send_timezone.py` (new), this doc.
+## Existing tests changed (intentional)
+- `streaks/tests/test_send_now.py::test_send_settings_save_without_the_schedule`: the POST data now includes `"timezone": "UTC"`, because the field is required. Nothing else changed.
+- `streaks/tests/test_views.py::test_home_lists_only_streak_chats`: the "no streak, not listed" check now reads the view's `rows` context instead of searching the page text, because the time zone select lists "Pacific/Samoa" and contains "Sam". The positive check on "Mia" is kept.
 ## Verification (commands run + results)
-- `DEBUG=true TIKTOK_ADAPTER=fake uv run python manage.py test`: the new tests pass; two existing tests fail for reasons outside the files this change owns (see Follow-ups).
+- `DEBUG=true TIKTOK_ADAPTER=fake uv run python manage.py test`: all tests pass (112).
 - `uv run ruff check .` and `uv run ruff format --check .`: clean. `makemigrations --check --dry-run`: no changes.
 - Not verified: the browser script in a real browser.
 ## Follow-ups
-- `streaks/tests/test_send_now.py::test_send_settings_save_without_the_schedule` posts no `timezone`, which is now required: add `"timezone": "UTC"` to its POST data.
-- `streaks/tests/test_views.py::test_home_lists_only_streak_chats` asserts "Sam" is not in the page, but the time zone select now lists "Pacific/Samoa" and "America/Samarra". That assertion needs a different contact name (for example one that is not a substring of a zone name).
 - `streaks/views.py` shows a generic "Pick an emoji." for any invalid send-settings form, so a bad time zone gets a misleading message.
 ## Docs to update after merge
 - `docs/architecture/**` (streaks): the time zone is part of the send settings (the "What to send" card), not only the schedule.
