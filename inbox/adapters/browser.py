@@ -194,14 +194,20 @@ class BrowserConnector(Connector):
                 page.click(sel.STICKER_BUTTON, timeout=STEP_WAIT_MS)
                 page.click(sel.STICKER_ITEM, timeout=STEP_WAIT_MS)
                 if not self._count_grew(page, before):
+                    if before == 0:
+                        raise TikTokError("Couldn't confirm the sticker was sent.")
                     raise TikTokError("TikTok didn't send the sticker.")
                 return
             box.click()
             page.keyboard.insert_text(text)
             page.keyboard.press("Enter")
             page.wait_for_timeout(1_000)
-            if box.inner_text().strip() or not self._count_grew(page, before):
+            if box.inner_text().strip():
                 raise TikTokError("TikTok didn't send the message.")
+            if not self._count_grew(page, before):
+                if before:
+                    raise TikTokError("TikTok didn't send the message.")
+                log.warning("Message selector matched nothing; send not verified")
         except PlaywrightTimeout as exc:
             what = "sticker panel" if kind == STICKER else "message box"
             raise TikTokError(f"The {what} didn't open.") from exc
