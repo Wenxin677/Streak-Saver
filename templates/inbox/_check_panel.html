@@ -1,0 +1,15 @@
+<div id="inbox-check"{% if running %} hx-get="{% url 'inbox:check_status' %}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% if running %}
+    <p class="send-status" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span> Checking your inbox&hellip; this can take half a minute.</p>
+  {% elif busy_note %}
+    <p class="alert alert-warn" role="status">{{ busy_note }}</p>
+  {% endif %}
+  {% if running %}
+    <button type="button" class="btn lg" disabled>Checking&hellip;</button>
+  {% else %}
+    <form method="post" action="{% url 'inbox:check' %}" hx-post="{% url 'inbox:check' %}" hx-target="#inbox-check" hx-swap="outerHTML">
+      {% csrf_token %}
+      <button type="submit" class="btn lg">Check inbox now</button>
+    </form>
+  {% endif %}
+</div>

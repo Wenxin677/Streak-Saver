@@ -26,6 +26,16 @@
     {% elif result %}
       <p class="alert alert-error" role="alert">{{ result.message }}</p>
     {% endif %}
+    {% if probe and result and result.ok %}
+      {% if probe.error %}
+        <p class="alert alert-error" role="alert">{{ probe.error }}</p>
+      {% else %}
+        <ul class="sub" aria-label="Dry run">
+          {% for label, ok in probe.steps %}<li>{{ label }}: {% if ok %}ok{% else %}not found{% endif %}</li>{% endfor %}
+        </ul>
+        <p class="sub">Nothing was sent.</p>
+      {% endif %}
+    {% endif %}
     <div class="acct-actions">
       {% if running %}
         <button type="button" class="btn lg" disabled>Checking&hellip;</button>
