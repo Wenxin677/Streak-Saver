@@ -20,7 +20,7 @@ CHROMIUM_PATH = "/opt/pw-browsers/chromium"
 # box and appends a message when `data-works` is "1".
 PAGE = """
 <div data-e2e="chat-list-item"><span data-e2e="chat-uniqueid">@mia</span></div>
-<div id="log"><div data-e2e="chat-item">old</div></div>
+<div id="log">%(old)s</div>
 <div data-e2e="message-input-area">
   <div id="box" contenteditable="true" data-works="%(works)s"></div>
 </div>
@@ -31,7 +31,7 @@ const works = "%(works)s" === "1";
 const log = document.getElementById("log");
 const add = () => {
   const m = document.createElement("div");
-  m.setAttribute("data-e2e", "chat-item");
+  m.setAttribute("data-e2e", "%(attr)s");
   log.appendChild(m);
 };
 document.querySelector('[data-e2e="sticker-item"]').onclick = () => works && add();
@@ -80,13 +80,17 @@ class SendCheckTests(SimpleTestCase):
         c._page = c._browser.new_page()
         return c._page
 
-    def _page(self, works):
+    def _page(self, works, selector_matches=True):
         try:
             page = self._launch_page()
         except Exception as exc:  # noqa: BLE001 - no browser installed
             self.connector.close()
             raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
-        page.set_content(PAGE % {"works": "1" if works else "0"})
+        old = '<div data-e2e="chat-item">old</div>' if selector_matches else ""
+        attr = "chat-item" if selector_matches else "unknown-markup"
+        page.set_content(
+            PAGE % {"works": "1" if works else "0", "old": old, "attr": attr}
+        )
         self.connector._messages_page = lambda: page
 
     def test_sticker_that_adds_a_message_is_sent(self):
@@ -106,3 +110,16 @@ class SendCheckTests(SimpleTestCase):
         self._page(works=False)
         with self.assertRaisesMessage(TikTokError, "TikTok didn't send the message."):
             self.connector.send("@mia", EMOJI, "\U0001f525")
+
+    def test_sticker_is_not_confirmed_when_selector_matches_nothing(self):
+        self._page(works=True, selector_matches=False)
+        with self.assertRaisesMessage(
+            TikTokError, "Couldn't confirm the sticker was sent."
+        ):
+            self.connector.send("@mia", STICKER, "")
+
+    def test_emoji_with_emptied_box_succeeds_when_selector_matches_nothing(self):
+        self._page(works=True, selector_matches=False)
+        with self.assertLogs("inbox.adapters.browser", "WARNING") as logs:
+            self.connector.send("@mia", EMOJI, "\U0001f525")
+        self.assertIn("send not verified", logs.output[0])
