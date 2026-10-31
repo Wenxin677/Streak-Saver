@@ -73,6 +73,11 @@ def session_is_valid(raw):
     return {"cookies": cookies, "origins": state.get("origins") or []}
 
 
+# Well-known safe Chromium flags for small hosts (Docker's /dev/shm is tiny;
+# there is no GPU). Not tested on Render.
+LOW_MEMORY_ARGS = ["--disable-dev-shm-usage", "--disable-gpu"]
+
+
 class BrowserConnector(Connector):
     def __init__(self, state, headless=True):
         self._state = state
@@ -88,7 +93,9 @@ class BrowserConnector(Connector):
 
         self._pw = sync_playwright().start()
         try:
-            self._browser = self._pw.chromium.launch(headless=self._headless)
+            self._browser = self._pw.chromium.launch(
+                headless=self._headless, args=LOW_MEMORY_ARGS
+            )
             context = self._browser.new_context(
                 storage_state=self._state,
                 locale="en-US",

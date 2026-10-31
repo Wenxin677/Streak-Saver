@@ -66,3 +66,40 @@ class Send(models.Model):
     @property
     def ok(self):
         return self.status != self.Status.FAILED
+
+
+class SendRun(models.Model):
+    """One press of Send now: its state lives here so a reload or another
+    gunicorn worker sees it. Only one may be running per account."""
+
+    class Status(models.TextChoices):
+        RUNNING = "running", "Running"
+        DONE = "done", "Done"
+        FAILED = "failed", "Failed"
+
+    account = models.ForeignKey(
+        TikTokAccount, on_delete=models.CASCADE, related_name="send_runs"
+    )
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.RUNNING
+    )
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    summary = models.CharField(max_length=300, blank=True)  # user-safe only
+
+    class Meta:
+        ordering = ["-started_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["account"],
+                condition=models.Q(status="running"),
+                name="one_running_send_per_account",
+            )
+        ]
+
+    def __str__(self):
+        return f"Send run {self.pk} ({self.status})"
+
+    @property
+    def is_running(self):
+        return self.status == self.Status.RUNNING

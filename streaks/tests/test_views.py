@@ -1,4 +1,4 @@
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from inbox import services as inbox_services
@@ -25,6 +25,8 @@ class StreakViewTests(TestCase):
         self.assertIn("Mia", body)
         self.assertNotIn("Sam", body)
 
+    # Intentional change: saving needs SCHEDULE_ENABLED, off by default now.
+    @override_settings(SCHEDULE_ENABLED=True)
     def test_save_schedule(self):
         self.client.login(username="ana", password=PASSWORD)
         response = self.client.post(
@@ -44,6 +46,7 @@ class StreakViewTests(TestCase):
         self.assertEqual(schedule.send_time.strftime("%H:%M"), "20:30")
         self.assertEqual(schedule.timezone, "Asia/Phnom_Penh")
 
+    @override_settings(SCHEDULE_ENABLED=True)
     def test_bad_time_zone_is_refused(self):
         self.client.login(username="ana", password=PASSWORD)
         response = self.client.post(
