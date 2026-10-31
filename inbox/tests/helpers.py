@@ -32,3 +32,16 @@ def chat(handle, streak=0, name=None):
         False,
         f"{FLAME} {streak}" if streak else "",
     )
+
+
+def chat_row(name, at="", link="", badge=""):
+    """HTML for one chat row of a TikTok-shaped inbox page (browser tests)."""
+    return (
+        '<div data-e2e="chat-list-item">'
+        + (f'<a href="https://www.tiktok.com/@{link}">x</a>' if link else "")
+        + f'<span data-e2e="chat-nickname">{name}</span>'
+        + (f'<span data-e2e="chat-uniqueid">{at}</span>' if at else "")
+        + '<p data-e2e="chat-lastmsg">hi</p>'
+        + (f'<span class="badge">{badge}</span>' if badge else "")
+        + "</div>"
+    )
