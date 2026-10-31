@@ -15,12 +15,14 @@ uv run python manage.py runserver
 
 ## Use it with TikTok
 
+On the **Settings** page press **Connect TikTok**: sign in at tiktok.com in your browser, copy the `sessionid` cookie value from the developer tools (the page lists the steps for Chrome, Edge, Firefox and Safari) and paste it. Press **Test connection**, then Send now on the Streaks page. This paste method is **not yet tested against the real TikTok**; if it fails, use the fallback, which signs in in a real browser window on your own computer:
+
 ```bash
 uv run playwright install chromium
-uv run python manage.py tiktok_login      # sign in once in the window; writes tiktok-session.json
+uv run python manage.py tiktok_login      # writes tiktok-session.json
 ```
 
-Upload that file on the site's TikTok page and press Send now on the Streaks page. Optional, with `SCHEDULE_ENABLED=true`: set the time on the Auto-reply page and keep the worker running:
+Upload that file under "Advanced" on the Settings page. Optional, with `SCHEDULE_ENABLED=true`: set the time on the Auto-reply page and keep the worker running:
 
 ```bash
 uv run python manage.py streak_run

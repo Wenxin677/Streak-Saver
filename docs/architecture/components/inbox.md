@@ -6,9 +6,18 @@ Built 2026-10-30. Code: `inbox/`.
 
 TikTok has no public API for messages, so the app acts as a signed-in browser ([ADR-0001](../../decisions/ADR-0001-tiktok-via-browser.md)).
 
-1. On the owner's computer: `manage.py tiktok_login` opens a real Chromium window; the owner signs in; `tiktok-session.json` (Playwright storage state) is written with mode 600.
-2. The owner uploads it on the TikTok page. `services.connect()` checks it is a Playwright session with a TikTok `sessionid` cookie, encrypts it with Fernet and stores it in `TikTokAccount.session`.
-3. "Disconnect" deletes the stored session.
+The Settings page (`inbox:connection`, "Settings" in the nav) shows a **Connected account** card: status chip (Not connected, Connected, Needs reconnect), "connected N ago", a masked hint (`sessionid ending …a1b2`, last four characters only), "last check N ago", the last error, and the buttons Test connection, Replace, Disconnect. Why a cookie: TikTok's official login cannot read messages or streaks ([ADR-0004](../../decisions/ADR-0004-paste-cookie-connect.md)).
+
+Two ways to connect, both ending in `services.connect()`, which validates with `session_is_valid()` (a Playwright state with a TikTok `sessionid`), encrypts with Fernet and stores in `TikTokAccount.session`:
+
+1. **Paste (first choice).** The owner signs in at tiktok.com, copies the `sessionid` cookie value (or the whole `Cookie` header) from the browser developer tools and pastes it in a password-type box. `inbox/cookies.py::parse_paste()` (pure) accepts the bare value, a header string with or without `Cookie:`, or the session JSON; sessionid must be 20 to 200 characters of `[A-Za-z0-9%._-]`, the paste at most 8 KB, no newline inside a value, cookie names must match `^[A-Za-z0-9_.-]{1,64}$` (others are ignored). It builds the storage state (domain `.tiktok.com`, `secure`, far-future `expires`, `httpOnly` for the login cookies). The value is never echoed, logged or put in a message (`render_value=False`, `sensitive_post_parameters`).
+2. **Fallback (Advanced).** `manage.py tiktok_login` on the owner's computer opens a real Chromium window; the owner signs in; `tiktok-session.json` is written with mode 600 and uploaded on the same page.
+
+"Disconnect" deletes the stored session.
+
+**Test connection** (`inbox/checks.py`): the POST starts a background thread (like Send now) that runs `services.check`, so Chromium never starts in a request. It takes the same per-account lock as a send, so the two never overlap (a busy lock shows "already running"). The page polls every 2 s with htmx while a cache marker is set. The outcome is read from the account itself: no new table. Success shows "Connected: found N chats, M with a streak"; a failure shows `TikTokError.user_message`, and a "signed you out" message makes the chip say Needs reconnect.
+
+**Unverified:** that TikTok accepts a session rebuilt from `sessionid` alone. If it ties a session to more cookies or the browser fingerprint, checks and sends fail; use the fallback.
 
 One `TikTokAccount` per user (`OneToOneField`).
 
