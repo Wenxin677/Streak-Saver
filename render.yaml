@@ -1,7 +1,9 @@
-# Render Blueprint (both services deploy from the branch named below; change it
-# to the default branch once this work is merged): a web service (the pages) and a worker (the auto-reply).
-# The worker must run all day, so it is a paid instance; the web service can
-# stay on the free plan because nothing time-critical runs in it.
+# Render Blueprint for the FREE plan: one web service, no worker.
+# Sending is done with the Send now button on the Streaks page; the web service
+# runs the job in a background thread (docs/decisions/ADR-0003-send-now-free-hosting.md).
+# The service deploys from the branch named below; change it to the default
+# branch once this work is merged. A free web service sleeps when idle, which
+# is fine because nothing runs on a timer.
 services:
   - type: web
     name: streak-saver
@@ -11,27 +13,31 @@ services:
     healthCheckPath: /login/
     envVars:
       - fromGroup: streak-saver
-  - type: worker
-    name: streak-saver-worker
-    runtime: docker
-    branch: claude/focused-hamilton-raz7cr
-    # Chromium needs memory: if the worker is killed (out of memory), pick a
-    # bigger plan.
-    plan: starter
-    dockerCommand: python manage.py streak_run
-    envVars:
-      - fromGroup: streak-saver
+
+# To bring automatic daily sending back (a paid, always-on worker, about 7 USD
+# a month): add the worker below to `services`, and add SCHEDULE_ENABLED=true to
+# the env group so the Auto-reply page works again.
+#
+#  - type: worker
+#    name: streak-saver-worker
+#    runtime: docker
+#    branch: claude/focused-hamilton-raz7cr
+#    # Chromium needs memory: if the worker is killed (out of memory), pick a
+#    # bigger plan.
+#    plan: starter
+#    dockerCommand: python manage.py streak_run
+#    envVars:
+#      - fromGroup: streak-saver
 
 envVarGroups:
   - name: streak-saver
     envVars:
       - key: SECRET_KEY
         generateValue: true
-      # Same value in both services, or the worker can't read the saved
-      # session. Generate once: see .env.example.
+      # Generate once: see .env.example. Losing it means connecting TikTok again.
       - key: FIELD_ENCRYPTION_KEY
         sync: false
-      # The Postgres connection string (Neon or Render Postgres), shared too.
+      # The Postgres connection string (Neon or Render Postgres).
       - key: DATABASE_URL
         sync: false
       # Neon's direct (not -pooler) address, used for migrations only.
