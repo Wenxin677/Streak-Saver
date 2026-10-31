@@ -14,6 +14,10 @@ CHAT_ROW = '[data-e2e="chat-list-item"]'
 # Inside a row: the display name and the @name (the @name may be missing).
 CHAT_NAME = '[data-e2e="chat-nickname"]'
 CHAT_HANDLE = '[data-e2e="chat-uniqueid"]'
+# The scrolling box that holds the chat rows (best guess).
+CHAT_LIST = '[data-e2e="chat-list"], [class*="ChatList"]'
+# Inside a row: the link to the contact's profile; its @user is the stable key.
+CHAT_PROFILE_LINK = 'a[href*="/@"]'
 # Inside a row: the last message and its time.
 CHAT_PREVIEW = '[data-e2e="chat-lastmsg"], [class*="LastMessage"], [class*="PText"]'
 # The box you type in, once a chat is open.
