@@ -14,7 +14,7 @@ When TikTok signs the session out, a chat keeps failing, or a streak is lost, no
   2. `Conversation` streak goes from above 0 to 0 on a single-row save (`pre_save` reads the old value with one query): "Streak lost with <name> (was N days)." A bulk `.update()` (used elsewhere to zero chats missing from a check) sends no signal; this is intended, a missing chat is not a confirmed loss.
   3. A new failed `Send` brings that chat's failures for that `day` to `MAX_TRIES`: "Couldn't send to <name> <MAX_TRIES> times today. The streak may end."
 - Rejected: email (needs SMTP setup), a Telegram client library (new dependency), calling notify from the services (touches more code).
-- Cache note: with the default per-process cache, a restart or a second process can send an alert again the same day. Accepted.
+- Cache note: the dedupe lives in the shared database cache (`cache_entries`), so it holds across processes and restarts; a cache cull (over 10,000 entries) could at worst repeat an alert.
 ## Setup
 1. In Telegram, message @BotFather, send `/newbot`, follow the prompts, copy the bot token.
 2. Open a chat with your new bot and send it any message.
