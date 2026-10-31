@@ -1052,3 +1052,27 @@ a.setup-text:hover b { color: var(--views); }
 .coming-soon-badge { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; max-width: 420px; max-height: 150px; margin: auto; padding: 20px 24px; border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: var(--shadow-up); border: 1px solid var(--line); text-align: center; }
 .coming-soon-badge b { font-size: 22px; }
 .coming-soon-badge p { margin: 0; color: var(--ink-2); font-size: 15px; }
+
+/* Settings: the connected TikTok account card and the guided connect steps. */
+.acct-head { display: flex; align-items: center; gap: 14px; }
+.acct-mark { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--ink); color: var(--on-ink); font-weight: 800; font-size: 20px; }
+.acct-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.acct-title h2 { margin: 0; }
+.tiktok-card .sub { margin-top: 14px; }
+.tiktok-card .alert { margin-bottom: 14px; }
+.acct-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.connect-btn { margin-top: 4px; }
+.chip { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 13.5px; font-weight: 600; }
+.chip-ok { background: var(--ok-soft); color: var(--ok); }
+.chip-bad { background: var(--bad-soft); color: var(--bad); }
+.chip-idle { background: var(--soft); color: var(--ink-2); }
+.mask { font-family: ui-monospace, monospace; }
+.cookie-steps { display: grid; gap: 12px; margin: 16px 0 20px; padding: 0; list-style: none; counter-reset: step; }
+.cookie-steps li { position: relative; padding-left: 40px; counter-increment: step; }
+.cookie-steps li::before { content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--views-soft); color: var(--views); font-weight: 700; font-size: 14px; }
+.cookie-steps kbd { padding: 1px 6px; border-radius: 6px; background: var(--soft); font: inherit; font-size: 13.5px; font-weight: 600; }
+.paste-form .form-actions { margin-top: 14px; }
+.honest { margin-top: 18px; font-size: 14.5px; }
+.advanced { margin-top: 18px; padding-top: 14px; box-shadow: inset 0 1px 0 var(--line); }
+.advanced summary { cursor: pointer; font-weight: 600; color: var(--ink-2); }
+.advanced .form { margin-top: 12px; }

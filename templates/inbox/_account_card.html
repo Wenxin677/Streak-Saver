@@ -1,0 +1,48 @@
+<section class="card pad tiktok-card" id="tiktok-card" aria-label="Connected account"{% if running %} hx-get="{% url 'inbox:test_status' %}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <div class="acct-head">
+    <span class="acct-mark" aria-hidden="true">T</span>
+    <div class="acct-title">
+      <h2>TikTok</h2>
+      {% if not account.is_connected %}
+        <span class="chip chip-idle">Not connected</span>
+      {% elif account.needs_reconnect %}
+        <span class="chip chip-bad">Needs reconnect</span>
+      {% else %}
+        <span class="chip chip-ok">Connected</span>
+      {% endif %}
+    </div>
+  </div>
+  {% if account.is_connected %}
+    <p class="sub">
+      Connected {{ account.connected_at|timesince }} ago{% if hint %} (<span class="mask">sessionid ending {{ hint }}</span>){% endif %}.
+      {% if account.checked_at %}Last check {{ account.checked_at|timesince }} ago.{% else %}Not checked yet.{% endif %}
+    </p>
+    {% if running %}
+      <p class="send-status" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span> Checking&hellip; this can take half a minute.</p>
+    {% elif busy_note %}
+      <p class="alert alert-warn" role="status">{{ busy_note }}</p>
+    {% elif result and result.ok %}
+      <p class="alert send-done" role="status">Connected: found {{ result.chats }} chat{{ result.chats|pluralize }}, {{ result.streaks }} with a streak.</p>
+    {% elif result %}
+      <p class="alert alert-error" role="alert">{{ result.message }}</p>
+    {% endif %}
+    <div class="acct-actions">
+      {% if running %}
+        <button type="button" class="btn lg" disabled>Checking&hellip;</button>
+      {% else %}
+        <form method="post" action="{% url 'inbox:test' %}" hx-post="{% url 'inbox:test' %}" hx-target="#tiktok-card" hx-swap="outerHTML">
+          {% csrf_token %}
+          <button type="submit" class="btn lg">Test connection</button>
+        </form>
+      {% endif %}
+      <a href="#replace" class="btn line lg">Replace</a>
+      <form method="post" action="{% url 'inbox:disconnect' %}">
+        {% csrf_token %}
+        <button type="submit" class="btn line lg">Disconnect</button>
+      </form>
+    </div>
+  {% else %}
+    <p class="sub">Streak Saver needs to act as your signed-in TikTok to read your inbox and send the streak message. Nothing is connected yet.</p>
+    <a href="#connect" class="btn lg connect-btn">Connect TikTok</a>
+  {% endif %}
+</section>

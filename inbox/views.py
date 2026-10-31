@@ -1,11 +1,28 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
-from django.views.decorators.http import require_POST
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_GET, require_POST
 
-from inbox import services
+from inbox import checks, services
 from inbox.adapters import TikTokError
-from inbox.forms import SessionUploadForm
+from inbox.forms import PasteForm, SessionUploadForm
+
+
+def _is_htmx(request):
+    return request.headers.get("HX-Request") == "true"
+
+
+def _card(account):
+    """Context for the account card (also the polled partial)."""
+    running = checks.is_running(account)
+    return {
+        "account": account,
+        "running": running,
+        "result": None if running else checks.result(account),
+        "busy_note": "" if running else checks.busy_note(account),
+        "hint": services.session_hint(account),
+    }
 
 
 @login_required
@@ -26,20 +43,35 @@ def inbox(request):
 
 
 @login_required
+@sensitive_post_parameters("cookie", "session")
 def connection(request):
     account = services.account_for(request.user)
-    form = SessionUploadForm(request.POST or None, request.FILES or None)
-    if request.method == "POST" and form.is_valid():
-        try:
-            services.connect(account, form.cleaned_data["session"])
-        except (ValueError, TikTokError) as exc:
-            messages.error(request, getattr(exc, "user_message", None) or str(exc))
+    paste = PasteForm()
+    upload = SessionUploadForm()
+    if request.method == "POST":
+        if "cookie" in request.POST:
+            paste = PasteForm(request.POST)
+            ok = paste.is_valid()
+            raw = paste.cleaned_data.get("cookie") if ok else None
         else:
-            messages.success(
-                request, "TikTok connected. The next check reads your inbox."
-            )
-            return redirect("inbox:connection")
-    return render(request, "inbox/connection.html", {"account": account, "form": form})
+            upload = SessionUploadForm(request.POST, request.FILES)
+            ok = upload.is_valid()
+            raw = upload.cleaned_data.get("session") if ok else None
+        if ok:
+            try:
+                services.connect(account, raw)
+            except (ValueError, TikTokError) as exc:
+                messages.error(request, getattr(exc, "user_message", None) or str(exc))
+            else:
+                messages.success(
+                    request, "TikTok connected. Press Test connection to check it."
+                )
+                return redirect("inbox:connection")
+    return render(
+        request,
+        "inbox/connection.html",
+        {**_card(account), "paste": paste, "upload": upload},
+    )
 
 
 @require_POST
@@ -48,3 +80,23 @@ def disconnect(request):
     services.disconnect(services.account_for(request.user))
     messages.success(request, "TikTok disconnected and the saved session deleted.")
     return redirect("inbox:connection")
+
+
+@require_POST
+@login_required
+def test_connection(request):
+    account = services.account_for(request.user)
+    if not account.is_connected:
+        messages.error(request, "Connect TikTok first.")
+        return redirect("inbox:connection")
+    checks.start(account)  # one already going is just shown
+    if _is_htmx(request):
+        return render(request, "inbox/_account_card.html", _card(account))
+    return redirect("inbox:connection")
+
+
+@require_GET
+@login_required
+def test_status(request):
+    account = services.account_for(request.user)
+    return render(request, "inbox/_account_card.html", _card(account))

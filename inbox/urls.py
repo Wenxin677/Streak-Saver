@@ -7,5 +7,7 @@ app_name = "inbox"
 urlpatterns = [
     path("", views.inbox, name="inbox"),
     path("tiktok/", views.connection, name="connection"),
+    path("tiktok/test/", views.test_connection, name="test"),
+    path("tiktok/test/status/", views.test_status, name="test_status"),
     path("tiktok/disconnect/", views.disconnect, name="disconnect"),
 ]
