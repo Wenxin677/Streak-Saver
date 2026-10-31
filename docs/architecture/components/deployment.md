@@ -1,15 +1,19 @@
 # Deployment (Render)
 
-`render.yaml` is a Blueprint: a **web** service (free) and a **worker** (paid, runs all day), both from the `Dockerfile` (Playwright's image with Chromium, plus uv and the locked dependencies).
+`render.yaml` is a Blueprint with one **web** service on the free plan, from the `Dockerfile` (Playwright's image with Chromium, plus uv and the locked dependencies). There is no worker: sending is the **Send now** button ([ADR-0003](../../decisions/ADR-0003-send-now-free-hosting.md)). gunicorn runs `--workers 1 --threads 4` to save memory; Send now's job runs in a thread of that process.
 
 ## Steps
 
 1. Create a Postgres database (Neon free, or Render Postgres). On Neon, `neon env pull` gives `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct); the project is linked by `neon.ts`.
-2. In Render: New, Blueprint, pick this repo and the branch named in `render.yaml` (`claude/focused-hamilton-raz7cr`). Both services have `branch:` set to it, so they deploy from there; after merging, change it to the default branch.
+2. In Render: New, Blueprint, pick this repo and the branch named in `render.yaml` (`claude/focused-hamilton-raz7cr`). The service has `branch:` set to it, so it deploys from there; after merging, change it to the default branch.
 3. In the `streak-saver` environment group set `DATABASE_URL` and `FIELD_ENCRYPTION_KEY` (generate once, see `.env.example`). `SECRET_KEY` is generated.
 4. Open the web URL and sign up: the first account is allowed, later ones are closed unless `SIGNUP_OPEN=true`.
 5. On your own computer run `manage.py tiktok_login`, then upload `tiktok-session.json` on the TikTok page.
-6. Set the auto-reply time on the Auto-reply page and turn it on.
+6. On the Streaks page press **Send now** (the free service sleeps when idle; the first load after a sleep is slow).
+
+## Bringing the worker back (optional)
+
+Uncomment the worker block in `render.yaml` (a paid instance, about 7 USD a month, may need more memory for Chromium) and set `SCHEDULE_ENABLED=true` in the env group. The Auto-reply page then works as before.
 
 ## Env vars
 
@@ -18,10 +22,11 @@
 | `SECRET_KEY` | Django secret (required when `DEBUG` is off) |
 | `DATABASE_URL` | Postgres connection string (on Neon, the pooled one) |
 | `DATABASE_URL_UNPOOLED` | Neon's direct connection string, used only to run migrations at start |
-| `FIELD_ENCRYPTION_KEY` | Fernet key; the same in web and worker; losing it means connecting TikTok again |
+| `FIELD_ENCRYPTION_KEY` | Fernet key (the same in web and worker, if one exists); losing it means connecting TikTok again |
 | `TIKTOK_ADAPTER` | `playwright` (real) or `fake` |
+| `SCHEDULE_ENABLED` | `true` turns on the Auto-reply schedule (needs the worker); default false |
 | `SIGNUP_OPEN` | `true` lets more people sign up (default: first account only) |
 
 ## Not verified
 
-The Dockerfile and `render.yaml` were written without a Docker daemon or a Render account, so neither has been built or deployed. Chromium may need more than the starter plan's memory; if the worker restarts, raise the plan. The Playwright image tag (`v1.64.1-noble`) must equal the `playwright` version in `uv.lock`.
+The Dockerfile and `render.yaml` were written without a Docker daemon or a Render account, so neither has been built or deployed. Chromium's memory use on the free plan's 512 MB was not measured; Send now may be killed for lack of memory (the run then shows as failed after 10 minutes). Chromium is launched with `--disable-dev-shm-usage --disable-gpu` (`LOW_MEMORY_ARGS` in `browser.py`); these are well-known safe flags but untested on Render. `--single-process` and `--no-sandbox` are not used. A Send now run lives in the web process: a redeploy or restart mid-run kills it. The Playwright image tag (`v1.64.1-noble`) must equal the `playwright` version in `uv.lock`.

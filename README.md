@@ -1,6 +1,6 @@
 # Streak Saver
 
-Keeps your TikTok streaks alive. Connect one TikTok account, see which chats have a streak, and set a time: every day at that time a sticker is sent to each chat with a streak.
+Keeps your TikTok streaks alive. Connect one TikTok account, see which chats have a streak, and press **Send now**: the inbox is checked and a sticker goes to each chat with a streak. (A daily schedule is built but switched off until an always-on worker is used: `SCHEDULE_ENABLED`.)
 
 Read [docs/INDEX.md](docs/INDEX.md) first. Honest limits: TikTok has no official API for this, so a headless browser acts as you ([ADR-0001](docs/decisions/ADR-0001-tiktok-via-browser.md)); the TikTok page details have **not** been checked against the live site yet.
 
@@ -20,7 +20,7 @@ uv run playwright install chromium
 uv run python manage.py tiktok_login      # sign in once in the window; writes tiktok-session.json
 ```
 
-Upload that file on the site's TikTok page, set the time on the Auto-reply page, and keep the worker running:
+Upload that file on the site's TikTok page and press Send now on the Streaks page. Optional, with `SCHEDULE_ENABLED=true`: set the time on the Auto-reply page and keep the worker running:
 
 ```bash
 uv run python manage.py streak_run
