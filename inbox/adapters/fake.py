@@ -48,3 +48,10 @@ class FakeConnector(Connector):
         if kind == STICKER and not self.sticker_works:
             raise TikTokError("The sticker panel didn't open.")
         self.sent.append((handle, kind, text))
+
+    def probe(self):
+        return [
+            ("Opened a chat", True),
+            ("Found the message box", True),
+            ("Found the sticker button", True),
+        ]

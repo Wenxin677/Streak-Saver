@@ -13,6 +13,16 @@ def _is_htmx(request):
     return request.headers.get("HX-Request") == "true"
 
 
+def _check_panel(account):
+    """Context for the Inbox page's "Check inbox now" panel."""
+    running = checks.is_running(account)
+    return {
+        "account": account,
+        "running": running,
+        "busy_note": "" if running else checks.busy_note(account),
+    }
+
+
 def _card(account):
     """Context for the account card (also the polled partial)."""
     running = checks.is_running(account)
@@ -21,6 +31,7 @@ def _card(account):
         "running": running,
         "result": None if running else checks.result(account),
         "busy_note": "" if running else checks.busy_note(account),
+        "probe": None if running else checks.probe_result(account),
         "hint": services.session_hint(account),
     }
 
@@ -38,6 +49,7 @@ def inbox(request):
             "account": account,
             "chats": chats,
             "only_streaks": bool(request.GET.get("streaks")),
+            **_check_panel(account),
         },
     )
 
@@ -89,7 +101,7 @@ def test_connection(request):
     if not account.is_connected:
         messages.error(request, "Connect TikTok first.")
         return redirect("inbox:connection")
-    checks.start(account)  # one already going is just shown
+    checks.start(account, probe=True)  # one already going is just shown
     if _is_htmx(request):
         return render(request, "inbox/_account_card.html", _card(account))
     return redirect("inbox:connection")
@@ -100,3 +112,27 @@ def test_connection(request):
 def test_status(request):
     account = services.account_for(request.user)
     return render(request, "inbox/_account_card.html", _card(account))
+
+
+@require_POST
+@login_required
+def inbox_check(request):
+    account = services.account_for(request.user)
+    if not account.is_connected:
+        messages.error(request, "Connect TikTok first.")
+        return redirect("inbox:connection")
+    checks.start(account)  # one already going is just shown
+    if _is_htmx(request):
+        return render(request, "inbox/_check_panel.html", _check_panel(account))
+    return redirect("inbox:inbox")
+
+
+@require_GET
+@login_required
+def inbox_check_status(request):
+    account = services.account_for(request.user)
+    context = _check_panel(account)
+    response = render(request, "inbox/_check_panel.html", context)
+    if not context["running"]:
+        response["HX-Refresh"] = "true"  # reload the list once, then stop polling
+    return response
