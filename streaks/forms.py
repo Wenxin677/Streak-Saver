@@ -16,9 +16,16 @@ SEND_LABELS = {
 class SendSettingsForm(forms.ModelForm):
     """What a message is: used by Send now and by the schedule alike."""
 
+    timezone = forms.ChoiceField(
+        choices=TIMEZONES,
+        label="Your time zone",
+        help_text="One send per chat per day, counted in this time zone.",
+        widget=forms.Select(attrs={"data-detect-timezone": ""}),
+    )
+
     class Meta:
         model = Schedule
-        fields = ["kind", "text", "emoji_fallback"]
+        fields = ["timezone", "kind", "text", "emoji_fallback"]
         labels = SEND_LABELS
 
     def clean_text(self):
@@ -29,7 +36,6 @@ class SendSettingsForm(forms.ModelForm):
 
 
 class ScheduleForm(SendSettingsForm):
-    timezone = forms.ChoiceField(choices=TIMEZONES)
     send_time = forms.TimeField(
         widget=forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
         input_formats=["%H:%M", "%H:%M:%S"],
