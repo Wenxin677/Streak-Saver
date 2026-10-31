@@ -13,8 +13,9 @@ test waits on a thread.
 
 import logging
 import threading
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
+from django.core.cache import cache
 from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
@@ -29,16 +30,44 @@ log = logging.getLogger(__name__)
 STALE_AFTER = timedelta(minutes=10)
 
 
+# A run that keeps beating stays alive, but never past when the per-account
+# lock expires.
+MAX_RUN = timedelta(seconds=services.RUN_LOCK_SECONDS)
+BEAT_KEY = "send-run-beat:{}"
+
+
+def beat(run_id):
+    """Record that the run is alive (shared cache, seen by every process)."""
+    cache.set(
+        BEAT_KEY.format(run_id), timezone.now().timestamp(), 3 * STALE_AFTER.seconds
+    )
+
+
+def _last_beat(run):
+    """When the run last beat, as an aware datetime, or None if it never did."""
+    stamp = cache.get(BEAT_KEY.format(run.pk))
+    if stamp is None:
+        return None
+    return datetime.fromtimestamp(stamp, tz=UTC)
+
+
 def expire_stale(account):
-    SendRun.objects.filter(
+    now = timezone.now()
+    running = SendRun.objects.filter(
         account=account,
         status=SendRun.Status.RUNNING,
-        started_at__lt=timezone.now() - STALE_AFTER,
-    ).update(
-        status=SendRun.Status.FAILED,
-        finished_at=timezone.now(),
-        summary="The send stopped before it finished. Try again.",
+        started_at__lt=now - STALE_AFTER,
     )
+    for run in running:
+        last = _last_beat(run)
+        if run.started_at >= now - MAX_RUN and last and last >= now - STALE_AFTER:
+            continue
+        SendRun.objects.filter(pk=run.pk, status=SendRun.Status.RUNNING).update(
+            status=SendRun.Status.FAILED,
+            finished_at=now,
+            summary="The send stopped before it finished. Try again.",
+        )
+        cache.delete(BEAT_KEY.format(run.pk))
 
 
 def latest(account):
@@ -80,9 +109,16 @@ def execute(run_id, connector=None, pause=None):
     if not run.is_running:
         return
     account = run.account
+    beat(run.pk)
+    inner = pause if pause is not None else services._pause
+
+    def paced():
+        beat(run.pk)
+        inner()
+
     try:
         schedule = services.schedule_for(account)
-        made = services.send_today(account, schedule, None, connector, pause)
+        made = services.send_today(account, schedule, None, connector, paced)
         if made is None:
             _finish(run, SendRun.Status.FAILED, "A send is already running.")
         else:
@@ -97,6 +133,7 @@ def execute(run_id, connector=None, pause=None):
 
 
 def _finish(run, status, summary):
+    cache.delete(BEAT_KEY.format(run.pk))
     # Only a run still marked running: a stale one was already closed.
     SendRun.objects.filter(pk=run.pk, status=SendRun.Status.RUNNING).update(
         status=status, finished_at=timezone.now(), summary=summary[:300]
