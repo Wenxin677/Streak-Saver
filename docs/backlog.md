@@ -6,4 +6,6 @@
 | Several send times a day or per-chat messages | A streak needs more than one message |
 | Warn when a streak chat's last send failed 3 times | First real failure in use |
 | Sticker choice (not just the first one) | Owner wants a specific sticker |
+| Send at a set time on the free plan (an external pinger or cron hitting a protected endpoint) | The owner wants it without paying for a worker |
+| Measure Chromium's memory on a 512 MB instance; trim flags | First out-of-memory kill, or the first real deploy |
 | Email or push alert when the session expires | The first "TikTok signed you out" in use |

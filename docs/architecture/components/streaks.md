@@ -1,15 +1,18 @@
 # Streaks (schedule and daily send)
 
-Built 2026-10-30. Code: `streaks/`.
+Built 2026-10-30; Send now added 2026-10-31. Code: `streaks/`.
 
 ## Data
 
 - `Schedule` (one per account): `enabled`, `send_time` and `timezone` (the owner's), `kind` (sticker or emoji), `text` (the emoji), `emoji_fallback`, `last_done_day`.
+- `SendRun`: one press of Send now: `status` (running, done, failed), `started_at`, `finished_at`, a user-safe `summary`. A partial unique constraint allows one running row per account. A run still running after 10 minutes is reported failed when read.
 - `Send`: one try for one chat on one local day: `sent`, `sent_emoji` or `failed`, a safe error text, the streak length at the time.
 
-## Rules (each has a test in `streaks/tests/test_services.py`)
+## Rules (each has a test in `streaks/tests/`)
 
-1. Nothing is sent when the schedule is off or before `send_time` in its time zone.
+The job is `services.send_today(account, schedule)`: take the lock, check the inbox, send. Rules 2 to 5, 7 (lock) and 8 apply to it, so they hold for Send now and for the worker alike. Rules 1 and 6 belong to the worker only (`run_account`).
+
+1. The worker sends nothing when the schedule is off or before `send_time` in its time zone. Send now ignores both.
 2. The inbox is checked first; only chats a check made in the last 10 minutes saw **with a streak** are sent to.
 3. A chat gets at most one successful send per local day.
 4. A failed chat is retried on later rounds, at most 3 failures per day.
@@ -18,9 +21,21 @@ Built 2026-10-30. Code: `streaks/`.
 7. A failed check backs off 5 minutes; two runners never send at once (lock per account).
 8. 4 to 9 seconds of pause between sends.
 
-## Worker
+## Send now
 
-`manage.py streak_run` loops every 60 s calling `run_all()`; `--once` runs one round. On Render it is the worker service ([deployment](deployment.md)).
+`views.send_now` (POST, login required) calls `runs.start(account)`: it creates a `SendRun` and starts a daemon thread (`runs.launcher`), then returns at once. The thread runs `runs.execute`, which calls `send_today`, records `done` or `failed` with a safe summary (`TikTokError.user_message`, or a generic text for anything unexpected), and closes its database connection. Chromium is started only inside the connector's first use and closed in a `finally`.
+
+The Send now card polls `send-now/status/` every 2 s (htmx) while the run is going; when it ends, the response carries `HX-Refresh` so the lists reload. Result rows per chat: sent, sent as emoji, failed (with the safe error), skipped (already sent today, or out of retries). Pressing the button during a run just shows the run. Not connected: the card links to the TikTok tab.
+
+The kind, emoji and fallback are saved from the "What to send" card (`send_settings`) on the same `Schedule` row.
+
+## Schedule (off by default)
+
+`SCHEDULE_ENABLED` (env, default false). While false the Auto-reply page shows the form blurred and inert under a "Coming soon" badge, the schedule POST is refused on the server, and the Streaks page does not say auto-reply is on. Set it true together with a worker.
+
+## Worker (optional)
+
+`manage.py streak_run` loops every 60 s calling `run_all()`; `--once` runs one round. It works whether or not `SCHEDULE_ENABLED` is set (it only acts on schedules that are enabled). On Render it is a paid worker service, left out of `render.yaml` ([deployment](deployment.md)).
 
 ## Why an emoji fallback
 
