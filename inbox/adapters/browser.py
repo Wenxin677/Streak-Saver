@@ -128,6 +128,11 @@ class BrowserConnector(Connector):
         from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
         page = self._open()
+        if (
+            page.url.startswith("https://www.tiktok.com/messages")
+            and page.query_selector(sel.CHAT_ROW) is not None
+        ):
+            return page
         try:
             page.goto(
                 sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=PAGE_WAIT_MS
