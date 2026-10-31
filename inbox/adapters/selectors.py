@@ -24,6 +24,8 @@ MESSAGE_INPUT = (
 # The sticker button next to the box, and the stickers in the panel it opens.
 STICKER_BUTTON = '[data-e2e="sticker-button"], [aria-label*="ticker" i]'
 STICKER_ITEM = '[data-e2e="sticker-item"], [class*="Sticker"] img'
+# One message bubble in the open chat; counted to confirm a send (unverified).
+MESSAGE_ITEM = '[data-e2e="chat-item"], [class*="ChatItem"], [class*="MessageItem"]'
 
 # The cookie that says "signed in".
 SESSION_COOKIE = "sessionid"

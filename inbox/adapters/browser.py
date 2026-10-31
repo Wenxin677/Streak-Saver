@@ -187,21 +187,47 @@ class BrowserConnector(Connector):
         self._open_chat(page, handle)
         try:
             box = page.wait_for_selector(sel.MESSAGE_INPUT, timeout=STEP_WAIT_MS)
+            if kind not in (STICKER, EMOJI):
+                raise TikTokError("Unknown message kind.")
+            before = self._settled_count(page)
             if kind == STICKER:
                 page.click(sel.STICKER_BUTTON, timeout=STEP_WAIT_MS)
                 page.click(sel.STICKER_ITEM, timeout=STEP_WAIT_MS)
+                if not self._count_grew(page, before):
+                    raise TikTokError("TikTok didn't send the sticker.")
                 return
-            if kind != EMOJI:
-                raise TikTokError("Unknown message kind.")
             box.click()
             page.keyboard.insert_text(text)
             page.keyboard.press("Enter")
             page.wait_for_timeout(1_000)
-            if box.inner_text().strip():
+            if box.inner_text().strip() or not self._count_grew(page, before):
                 raise TikTokError("TikTok didn't send the message.")
         except PlaywrightTimeout as exc:
             what = "sticker panel" if kind == STICKER else "message box"
             raise TikTokError(f"The {what} didn't open.") from exc
+
+    def _settled_count(self, page, poll_ms=250, quiet_ms=1_000, max_ms=3_000):
+        """Messages in the open chat, once the count has stopped changing."""
+        count = page.locator(sel.MESSAGE_ITEM).count()
+        quiet = waited = 0
+        while quiet < quiet_ms and waited < max_ms:
+            page.wait_for_timeout(poll_ms)
+            waited += poll_ms
+            now = page.locator(sel.MESSAGE_ITEM).count()
+            quiet = quiet + poll_ms if now == count else 0
+            count = now
+        return count
+
+    def _count_grew(self, page, before, poll_ms=250):
+        """True if the chat shows more messages than `before` within a step."""
+        waited = 0
+        while True:
+            if page.locator(sel.MESSAGE_ITEM).count() > before:
+                return True
+            if waited >= STEP_WAIT_MS:
+                return False
+            page.wait_for_timeout(poll_ms)
+            waited += poll_ms
 
     # ---- for tiktok_snapshot --------------------------------------------
 
