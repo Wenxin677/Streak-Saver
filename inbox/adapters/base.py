@@ -45,3 +45,10 @@ class Connector:
 
     def close(self):
         """Release the browser, if any."""
+
+    def probe(self):
+        """A dry run of a send that sends nothing: open the first chat and look
+        for the message box and the sticker button. Never click the button,
+        type or press Enter. Returns a list of (label, ok); a missing element
+        is ok=False. Raise TikTokError if signed out."""
+        raise NotImplementedError

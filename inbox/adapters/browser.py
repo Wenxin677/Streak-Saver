@@ -211,3 +211,29 @@ class BrowserConnector(Connector):
         page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=PAGE_WAIT_MS)
         page.wait_for_timeout(5_000)
         return page.content(), page.screenshot(full_page=True)
+
+    def probe(self):
+        """Dry run: open the first chat, look for the box and the sticker button.
+
+        Sends nothing: no click on the button, no typing, no Enter.
+        """
+        from playwright.sync_api import Error as PlaywrightError
+
+        page = self._messages_page()
+        opened = box = button = False
+        rows = page.query_selector_all(sel.CHAT_ROW)
+        if rows:
+            try:
+                rows[0].click()
+                opened = True
+                page.wait_for_selector(sel.MESSAGE_INPUT, timeout=STEP_WAIT_MS)
+                box = True
+            except PlaywrightError:  # a timeout is one too
+                pass
+        if box:
+            button = page.query_selector(sel.STICKER_BUTTON) is not None
+        return [
+            ("Opened a chat", opened),
+            ("Found the message box", box),
+            ("Found the sticker button", button),
+        ]

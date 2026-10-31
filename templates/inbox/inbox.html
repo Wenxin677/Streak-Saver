@@ -8,6 +8,7 @@
   </section>
   <div class="narrow stack">
     {% if account.last_error %}<p class="alert alert-error" role="alert">{{ account.last_error }}</p>{% endif %}
+    {% if account.is_connected %}{% include "inbox/_check_panel.html" %}{% endif %}
     <nav class="seg compact" aria-label="Filter">
       <a href="{% url 'inbox:inbox' %}"{% if not only_streaks %} aria-current="page"{% endif %}>All chats</a>
       <a href="?streaks=1"{% if only_streaks %} aria-current="page"{% endif %}>Streaks only</a>
@@ -20,7 +21,7 @@
           <span class="convo-meta">{% if chat.has_streak %}<span class="tag">&#128293; {{ chat.streak_days }}</span>{% endif %}</span>
         </div>
       {% empty %}
-        <div class="empty"><b>No chats</b><p>{% if account.is_connected %}Nothing has been read yet. The worker reads your inbox at your set time.{% else %}<a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p></div>
+        <div class="empty"><b>No chats</b><p>{% if account.is_connected %}Nothing has been read yet. Press Check inbox now.{% else %}<a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p></div>
       {% endfor %}
     </section>
   </div>
