@@ -165,6 +165,11 @@ STORAGES = {
 # session unreadable (connect again); nothing else is affected.
 FIELD_ENCRYPTION_KEY = os.environ.get("FIELD_ENCRYPTION_KEY", "")
 
+# Telegram bot for alerts (session expired, chat failing, streak lost). Both
+# must be set; either empty turns alerts off.
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
+
 # "playwright" drives a real browser on TikTok; "fake" is an in-memory TikTok
 # for trying the app without an account (inbox/adapters/__init__.py).
 TIKTOK_ADAPTER = os.environ.get("TIKTOK_ADAPTER", "playwright")
