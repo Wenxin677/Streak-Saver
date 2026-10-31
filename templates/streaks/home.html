@@ -35,7 +35,11 @@
       {% for row in rows %}
         <div class="row">
           <span class="t">&#128293; {{ row.chat.streak_days }} &middot; {{ row.chat.name }}</span>
-          <span class="v">{% if row.sent_today %}Sent today{% else %}Not sent today{% endif %}</span>
+          <span class="v">{% if row.paused %}Paused{% elif row.sent_today %}Sent today{% else %}Not sent today{% endif %}</span>
+          <form method="post" action="{% url 'streaks:toggle_pause' row.chat.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="btn sm line">{% if row.paused %}Resume{% else %}Pause{% endif %}</button>
+          </form>
         </div>
       {% empty %}
         <div class="empty">

@@ -44,7 +44,10 @@ def pending(account, day, now=None):
     """Streak chats from a fresh check that still need the message for `day`."""
     now = now or timezone.now()
     chats = Conversation.objects.filter(
-        account=account, streak_days__gt=0, seen_at__gte=now - FRESH
+        account=account,
+        streak_days__gt=0,
+        seen_at__gte=now - FRESH,
+        send_paused=False,
     )
     todo = []
     for chat in chats:

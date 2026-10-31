@@ -1,11 +1,12 @@
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from inbox import services as inbox_services
+from inbox.models import Conversation
 from streaks import runs, services
 from streaks.forms import ScheduleForm, SendSettingsForm
 from streaks.models import Send
@@ -33,7 +34,10 @@ def home(request):
         .exclude(status=Send.Status.FAILED)
         .values_list("conversation_id", flat=True)
     )
-    rows = [{"chat": chat, "sent_today": chat.pk in done} for chat in chats]
+    rows = [
+        {"chat": chat, "sent_today": chat.pk in done, "paused": chat.send_paused}
+        for chat in chats
+    ]
     return render(
         request,
         "streaks/home.html",
@@ -118,3 +122,16 @@ def schedule(request):
             "schedule_enabled": settings.SCHEDULE_ENABLED,
         },
     )
+
+
+@login_required
+@require_POST
+def toggle_pause(request, pk):
+    """Leave a chat out of the daily message, or put it back."""
+    account = inbox_services.account_for(request.user)
+    chat = get_object_or_404(Conversation, pk=pk, account=account)
+    chat.send_paused = not chat.send_paused
+    chat.save(update_fields=["send_paused"])
+    verb = "paused" if chat.send_paused else "resumed"
+    messages.success(request, f"{chat.name} {verb}.")
+    return redirect("home")

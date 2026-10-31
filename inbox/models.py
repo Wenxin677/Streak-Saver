@@ -44,6 +44,8 @@ class Conversation(models.Model):
     # Days of the streak, 0 when the chat has none.
     streak_days = models.PositiveIntegerField(default=0)
     seen_at = models.DateTimeField()  # last check that listed this chat
+    # The owner left this chat out of the daily message.
+    send_paused = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["-streak_days", "-last_message_at", "-pk"]
