@@ -180,6 +180,11 @@ SIGNUP_OPEN = env_bool("SIGNUP_OPEN", False)
 # saved, and Send now is the way to send. Set true together with a worker.
 SCHEDULE_ENABLED = env_bool("SCHEDULE_ENABLED", False)
 
+# Secret for POST /streaks/cron/run/, which an outside timer calls to run the
+# due schedules on the free plan. Unset or under 32 characters: the endpoint
+# answers 404. Make one: python -c "import secrets; print(secrets.token_urlsafe(48))"
+CRON_SECRET = os.environ.get("CRON_SECRET", "")
+
 SESSION_COOKIE_AGE = 24 * 60 * 60
 SESSION_SAVE_EVERY_REQUEST = True
 
