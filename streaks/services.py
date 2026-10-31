@@ -80,8 +80,51 @@ def send_one(schedule, connector, chat, day):
     )
 
 
+def schedule_for(account):
+    """The account's Schedule row, created on first use. It also holds the send
+    settings (kind, emoji, fallback) that Send now uses."""
+    schedule, _ = Schedule.objects.get_or_create(
+        account=account, defaults={"timezone": "UTC"}
+    )
+    return schedule
+
+
+def send_today(account, schedule, now=None, connector=None, pause=None):
+    """Check the inbox, then send today's message to every chat that needs it.
+
+    The one job behind both the worker and Send now. It does not look at the
+    schedule's time or `enabled`; it does keep every other rule: only chats a
+    fresh check saw with a streak, one success per chat per local day, failed
+    chats retried up to MAX_TRIES, emoji fallback, a pause between sends, and
+    one run per account at a time.
+
+    Returns the Send rows made, or None when another run holds the lock.
+    Raises TikTokError when the browser or the check fails (recorded on the
+    account). `connector` and `pause` exist for tests. A connector made here is
+    always closed.
+    """
+    day = local_now(schedule, now).date()
+    with one_at_a_time(f"streak-run:{account.pk}", RUN_LOCK_SECONDS) as got:
+        if not got:
+            return None
+        own = connector is None
+        pause = pause if pause is not None else _pause
+        made = []
+        try:
+            connector = connector or connector_for(account)
+            inbox_services.check(account, connector)
+            for chat in pending(account, day):
+                if made:
+                    pause()
+                made.append(send_one(schedule, connector, chat, day))
+        finally:
+            if own and connector is not None:
+                connector.close()
+        return made
+
+
 def run_account(account, now=None, connector=None, pause=None):
-    """Send today's message for one account if its time has come.
+    """The worker's round for one account: send if the schedule says it's time.
 
     Returns the Send rows made (empty when nothing was due). `connector` and
     `pause` exist for tests.
@@ -99,28 +142,16 @@ def run_account(account, now=None, connector=None, pause=None):
         and now - account.checked_at < RETRY_AFTER
     ):
         return []
-    with one_at_a_time(f"streak-run:{account.pk}", RUN_LOCK_SECONDS) as got:
-        if not got:
-            return []
-        own = connector is None
-        pause = pause if pause is not None else _pause
-        made = []
-        try:
-            connector = connector or connector_for(account)
-            inbox_services.check(account, connector)
-            for chat in pending(account, day):
-                if made:
-                    pause()
-                made.append(send_one(schedule, connector, chat, day))
-            if not pending(account, day):
-                schedule.last_done_day = day
-                schedule.save(update_fields=["last_done_day"])
-        except TikTokError:
-            pass  # recorded on the account; a later round tries again
-        finally:
-            if own and connector is not None:
-                connector.close()
-        return made
+    try:
+        made = send_today(account, schedule, now, connector, pause)
+    except TikTokError:
+        return []  # recorded on the account; a later round tries again
+    if made is None:
+        return []
+    if not pending(account, day):
+        schedule.last_done_day = day
+        schedule.save(update_fields=["last_done_day"])
+    return made
 
 
 def _pause():
