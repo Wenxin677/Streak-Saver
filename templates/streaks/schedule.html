@@ -4,7 +4,7 @@
   <section class="intro">
     <p class="kicker">Auto-reply</p>
     <h1>Send the streak message for me</h1>
-    <p class="lead">{% if schedule_enabled %}Every day at the time you set, the worker checks your TikTok inbox and sends one sticker to each chat that has a streak.{% else %}Soon: set a time and a sticker goes to each chat with a streak every day. For now, use <a href="{% url 'home' %}">Send now</a> on the Streaks page.{% endif %}</p>
+    <p class="lead">{% if schedule_enabled %}Every day at the time you set, the worker (or the timer that calls the cron endpoint) checks your TikTok inbox and sends one sticker to each chat that has a streak.{% else %}Soon: set a time and a sticker goes to each chat with a streak every day. For now, use <a href="{% url 'home' %}">Send now</a> on the Streaks page.{% endif %}</p>
   </section>
   <div class="narrow stack">
     {% if not account.is_connected %}
@@ -22,7 +22,7 @@
       {% if not schedule_enabled %}
         <div class="coming-soon-badge" role="note">
           <b>Coming soon</b>
-          <p>Automatic daily sending needs an always-on worker. Use Send now for now.</p>
+          <p>Automatic daily sending needs the always-on worker or the cron endpoint (see the deployment docs). Use Send now for now.</p>
         </div>
       {% endif %}
     </div>
