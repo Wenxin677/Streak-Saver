@@ -26,6 +26,19 @@ Uncomment the worker block in `render.yaml` (a paid instance, about 7 USD a mont
 | `TIKTOK_ADAPTER` | `playwright` (real) or `fake` |
 | `SCHEDULE_ENABLED` | `true` turns on the Auto-reply schedule (needs the worker); default false |
 | `SIGNUP_OPEN` | `true` lets more people sign up (default: first account only) |
+| `CRON_SECRET` | 32+ character secret for `POST /streaks/cron/run/`; unset turns the endpoint off (404). Needs `SCHEDULE_ENABLED=true` to send |
+| `TELEGRAM_BOT_TOKEN` | Optional bot token from @BotFather (secret); with `TELEGRAM_CHAT_ID` turns alerts on |
+| `TELEGRAM_CHAT_ID` | Optional chat that receives the alerts |
+
+## Automatic sending on the free plan
+
+Instead of the paid worker, a timer calls the cron endpoint ([change](../../changes/2026/2026-10-31-cron-endpoint.md)):
+
+1. Generate a secret: `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+2. In the Render env group set `CRON_SECRET` to it and `SCHEDULE_ENABLED=true`, then set the time on the Auto-reply page.
+3. In GitHub, Settings, Secrets and variables, Actions: add `STREAK_SAVER_URL` (the site's address, no trailing slash) and `CRON_SECRET`. `.github/workflows/streak-cron.yml` then calls the endpoint every 30 minutes (GitHub runs schedules only from the default branch and may delay them). For tighter timing, point cron-job.org at the same endpoint with the same header.
+
+Each call wakes the free service; `run_all` sends only after the set time and once per chat per day.
 
 ## Not verified
 

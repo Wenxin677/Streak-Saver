@@ -55,6 +55,8 @@ accounts  <--  inbox  <--  streaks
 
 Only `inbox/adapters/` may talk to TikTok. Only `inbox/adapters/selectors.py` knows how TikTok's page is built.
 
+`config/pwa.py` serves `/manifest.json`, `/sw.js` and `/offline/`: the site can be installed as an app; the service worker stores only static files and the offline page.
+
 ## 6. Cross-cutting rules
 
 - Every query is filtered by the signed-in user's own `TikTokAccount`; another user's data never appears.

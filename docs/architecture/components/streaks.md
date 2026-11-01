@@ -5,8 +5,11 @@ Built 2026-10-30; Send now added 2026-10-31. Code: `streaks/`.
 ## Data
 
 - `Schedule` (one per account): `enabled`, `send_time` and `timezone` (the owner's), `kind` (sticker or emoji), `text` (the emoji), `emoji_fallback`, `last_done_day`.
-- `SendRun`: one press of Send now: `status` (running, done, failed), `started_at`, `finished_at`, a user-safe `summary`. A partial unique constraint allows one running row per account. A run still running after 10 minutes is reported failed when read.
+- `SendRun`: one press of Send now: `status` (running, done, failed), `started_at`, `finished_at`, a user-safe `summary`. A partial unique constraint allows one running row per account. The thread beats in the cache (`send-run-beat:<run id>`) at the start and before each pause; a run is reported failed when read after 10 minutes without a beat, or after 30 minutes in all (when the per-account lock expires).
 - `Send`: one try for one chat on one local day: `sent`, `sent_emoji` or `failed`, a safe error text, the streak length at the time.
+
+- `Conversation.send_paused` (inbox): a chat the owner paused with the Pause button on the Streaks page; the daily send skips it, and a check keeps the flag.
+- "Today" is the local day in `Schedule.timezone`, which the owner sets in the "What to send" card (the browser suggests its zone while it is still UTC).
 
 ## Rules (each has a test in `streaks/tests/`)
 
@@ -32,6 +35,14 @@ The kind, emoji and fallback are saved from the "What to send" card (`send_setti
 ## Schedule (off by default)
 
 `SCHEDULE_ENABLED` (env, default false). While false the Auto-reply page shows the form blurred and inert under a "Coming soon" badge, the schedule POST is refused on the server, and the Streaks page does not say auto-reply is on. Set it true together with a worker.
+
+## Cron endpoint (free plan)
+
+`streaks/cron.py`: `POST /streaks/cron/run/` with `Authorization: Bearer <CRON_SECRET>` starts `run_all()` in a thread under a `cron-run` lock and answers 202 at once (404 when the secret is unset, 403 when wrong, 200 "schedule is off" while `SCHEDULE_ENABLED` is false). A GitHub Actions timer calls it every 30 minutes ([deployment](deployment.md#automatic-sending-on-the-free-plan)). Calling it often is safe: `run_all` keeps rules 1 and 6.
+
+## Alerts (optional)
+
+`streaks/alerts.py` holds signal receivers; `core/notify.py` posts to Telegram when `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set. Alerts: an account error such as a sign-out (`TikTokAccount.last_error` saved non-empty), a chat's third failed send of the day, and a streak that drops from N to 0 in a check. Each is sent after commit and at most once per account, kind and key per UTC day (dedupe in the shared database cache). A chat that only disappears from a check (zeroed by a bulk update) sends no alert.
 
 ## Worker (optional)
 

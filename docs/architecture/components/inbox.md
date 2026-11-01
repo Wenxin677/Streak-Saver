@@ -29,9 +29,13 @@ Connectors (`inbox/adapters/`):
 
 | Module | Use |
 |---|---|
-| `browser.py` | Real: headless Chromium, saved session. Reads the Messages page, opens a chat, sends. |
+| `browser.py` | Real: headless Chromium, saved session. Reads the Messages page (scrolling the list until it stops growing, at most `MAX_CHATS`), opens a chat, sends, and confirms the send by counting `MESSAGE_ITEM` elements (a sticker it cannot confirm raises, so the emoji fallback runs). The Messages page is reused between sends while it still shows the chat list. `probe()` is the dry run. |
 | `fake.py` | In memory, for tests and trying the app (`TIKTOK_ADAPTER=fake`). |
 | `selectors.py` | The only file that depends on TikTok's page layout. |
+
+A chat's `handle` is the username from its profile link (`@user`), else the @name text, else the display name; repeated rows are dropped. After a non-empty check, chats with a streak that the check did not list are set to 0 days (an empty check changes nothing). `send_paused` is owner state and survives checks.
+
+The Inbox page has **Check inbox now** (the same background check as Test connection, polled with htmx). **Test connection** also runs a dry run: it opens the first chat, waits for the message box and looks for the sticker button, and sends nothing; it holds the per-account send lock (`streak-run:<pk>`).
 
 ## Streak detection
 
