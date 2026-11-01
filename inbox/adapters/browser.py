@@ -81,6 +81,18 @@ def session_is_valid(raw):
 LOW_MEMORY_ARGS = ["--disable-dev-shm-usage", "--disable-gpu"]
 
 
+def user_agent(version):
+    """A normal Chrome user agent for this Chromium build.
+
+    Headless Chromium announces itself as "HeadlessChrome", which a site can
+    refuse a signed-in session for. This is the same browser, named plainly.
+    """
+    return (
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+        f"Chrome/{version} Safari/537.36"
+    )
+
+
 class BrowserConnector(Connector):
     def __init__(self, state, headless=True):
         self._state = state
@@ -101,6 +113,7 @@ class BrowserConnector(Connector):
             )
             context = self._browser.new_context(
                 storage_state=self._state,
+                user_agent=user_agent(self._browser.version),
                 locale="en-US",
                 viewport={"width": 1280, "height": 900},
             )
