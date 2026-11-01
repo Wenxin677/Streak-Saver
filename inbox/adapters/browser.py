@@ -153,6 +153,8 @@ class BrowserConnector(Connector):
             page.wait_for_selector(sel.CHAT_ROW, timeout=PAGE_WAIT_MS)
         except PlaywrightTimeout as exc:
             if "login" in page.url:
+                # Path only: the query can carry tokens.
+                log.warning("Messages page redirected to %s", page.url.split("?")[0])
                 raise TikTokError(
                     "TikTok signed you out. Connect your account again."
                 ) from exc
