@@ -37,6 +37,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 - [changes/2026/2026-11-01-keep-session-signed-in.md](changes/2026/2026-11-01-keep-session-signed-in.md): TikTok sign-out after connecting: whole Cookie header is the first choice, the browser sends a plain Chrome user agent.
 - [changes/2026/2026-11-01-stuck-checking-button.md](changes/2026/2026-11-01-stuck-checking-button.md): a check that dies mid-run frees the Checking button within a minute (heartbeat).
+- [changes/2026/2026-11-01-log-login-redirect.md](changes/2026/2026-11-01-log-login-redirect.md): a signed-out check logs the login page path it was sent to.
 - [changes/2026/2026-11-01-async-guard-stuck-lock.md](changes/2026/2026-11-01-async-guard-stuck-lock.md): a failed check no longer leaves its lock held (Django's async guard disabled for the browser threads).
 - [changes/2026/2026-11-01-dashboard-and-streaks-page.md](changes/2026/2026-11-01-dashboard-and-streaks-page.md): Dashboard first, Inbox becomes Streaks (streak / no streak), profile card, tab and dashboard animations.
 - [changes/2026/2026-11-01-homeshare-gui.md](changes/2026/2026-11-01-homeshare-gui.md): new GUI: floating pill bar, blue pill buttons, highlighted headline, hero with a phone card.
@@ -54,3 +55,4 @@ These rules were carried over from the Computer Science A project, with its agen
 - [changes/2026/2026-10-31-connect-from-settings.md](changes/2026/2026-10-31-connect-from-settings.md): Settings page with a guided paste-cookie connect and Test connection.
 - [changes/2026/2026-10-31-send-now.md](changes/2026/2026-10-31-send-now.md): Send now button, schedule behind Coming soon, free Render deploy.
 - [changes/2026/2026-10-30-initial-build.md](changes/2026/2026-10-30-initial-build.md): first build, copied from the Computer Science A project.
+- [changes/2026/2026-11-01-boost-tab-links.md](changes/2026/2026-11-01-boost-tab-links.md): tab links swap the page body with htmx instead of reloading.
