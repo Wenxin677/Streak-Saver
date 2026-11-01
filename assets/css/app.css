@@ -25,15 +25,15 @@
   color-scheme: light;
   interpolate-size: allow-keywords;
 
-  --bg: #f4f5f3;
+  --bg: #e9ebef;
   --card: #ffffff;
-  --soft: #f0f2ef;
-  --line: #e3e6e1;
+  --soft: #eef0f5;
+  --line: #e1e4ea;
   --ink: #18212b;
   --ink-2: #44505c;
   --ink-3: #5a6570;
-  --views: #2459c4;
-  --views-soft: #e6edfb;
+  --views: #0b3fe0;
+  --views-soft: #e5ebfd;
   --sold: #ad4a14;
   --sold-soft: #fbeee6;
   --ok: #1d7a4a;
@@ -60,14 +60,16 @@
   --chart-grid: var(--line);
   --chart-text: var(--ink-3);
   --accent: var(--views);
-  --accent-strong: #1c4aa6;
+  --accent-strong: #072fb5;
   --font-sans: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
 
   --ease: cubic-bezier(.2, .7, .2, 1);
   --spring: cubic-bezier(.34, 1.36, .5, 1);
-  --shadow: 0 1px 2px rgb(20 30 40 / .05), 0 6px 20px -10px rgb(20 30 40 / .12);
+  --shadow: 0 1px 2px rgb(20 30 60 / .05), 0 10px 30px -14px rgb(20 30 80 / .18);
   --shadow-up: 0 2px 4px rgb(20 30 40 / .06), 0 16px 32px -14px rgb(20 30 40 / .22);
   --gap: 24px;
+  --hl: #f3f88c; /* highlighter under a headline phrase */
+  --hl-ink: #18212b;
 }
 
 /* Dark: the same tokens, darker. It follows the device unless the person
@@ -104,6 +106,8 @@
   --inv-views: #2459c4;
   --inv-sold: #ad4a14;
   --accent-strong: #a9c3ff;
+  --hl: #4a4f12;
+  --hl-ink: #f6f8c4;
   --shadow: 0 1px 2px rgb(0 0 0 / .35), 0 6px 20px -10px rgb(0 0 0 / .6);
   --shadow-up: 0 2px 4px rgb(0 0 0 / .4), 0 16px 32px -14px rgb(0 0 0 / .7);
 }
@@ -143,6 +147,8 @@
   --inv-views: #2459c4;
   --inv-sold: #ad4a14;
     --accent-strong: #a9c3ff;
+    --hl: #4a4f12;
+    --hl-ink: #f6f8c4;
     --shadow: 0 1px 2px rgb(0 0 0 / .35), 0 6px 20px -10px rgb(0 0 0 / .6);
     --shadow-up: 0 2px 4px rgb(0 0 0 / .4), 0 16px 32px -14px rgb(0 0 0 / .7);
   }
@@ -1076,3 +1082,52 @@ a.setup-text:hover b { color: var(--views); }
 .advanced { margin-top: 18px; padding-top: 14px; box-shadow: inset 0 1px 0 var(--line); }
 .advanced summary { cursor: pointer; font-weight: 600; color: var(--ink-2); }
 .advanced .form { margin-top: 12px; }
+
+/* ---- Homeshare look: floating pill bar, blue pill buttons, highlighted headline, hero with a phone ---- */
+.bar { height: auto; margin-top: 16px; padding: 10px 12px 10px 20px; border-radius: 28px; background: var(--card); box-shadow: var(--shadow); }
+.logo { border-radius: 10px; background: var(--views); color: var(--on-views); }
+.tabs { padding: 0; background: none; box-shadow: none; gap: 6px; }
+.tabs a { padding: 8px 14px; border-radius: 999px; font-size: 14.5px; }
+.tabs a[aria-current="page"] { background: var(--views-soft); color: var(--views); }
+.me .name { font-weight: 500; color: var(--ink-2); }
+.btn { border-radius: 999px; background: var(--views); color: var(--on-views); padding: 10px 20px; }
+.btn:hover { box-shadow: 0 8px 18px -8px color-mix(in srgb, var(--views) 70%, transparent); }
+.btn.lg { padding: 13px 26px; border-radius: 999px; }
+.btn.sm { padding: 8px 16px; }
+.btn.ghost { background: var(--soft); color: var(--ink); }
+.btn.line { background: var(--card); color: var(--views); box-shadow: inset 0 0 0 1.5px var(--views); }
+.btn.line:hover { box-shadow: inset 0 0 0 1.5px var(--views), 0 6px 14px -8px color-mix(in srgb, var(--views) 60%, transparent); }
+.card { border-radius: 24px; }
+h1 mark { padding: 0 .18em; margin: 0 -.18em; border-radius: .22em; background: var(--hl); color: var(--hl-ink); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+h1 { letter-spacing: -.03em; }
+.pill { display: inline-flex; align-items: center; gap: 10px; padding: 6px 16px 6px 8px; border-radius: 999px; background: var(--card); box-shadow: var(--shadow); font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.pill i { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--views); color: var(--on-views); font-style: normal; font-size: 13px; }
+
+.hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 40px; align-items: center; margin: 16px 0 var(--gap); padding: 48px 56px; border-radius: 32px; background: var(--card); box-shadow: var(--shadow); overflow: hidden; }
+.hero-copy { display: grid; justify-items: start; gap: 18px; text-align: left; }
+.hero-copy h1 { font-size: clamp(34px, 4.6vw, 56px); line-height: 1.08; text-wrap: balance; }
+.hero-copy .lead { margin: 0; max-width: 460px; font-size: 18px; text-align: left; }
+.hero-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; padding-top: 24px; border-top: 1px solid var(--line); width: 100%; }
+.hero-art { position: relative; display: grid; place-items: center; min-height: 340px; border-radius: 28px; background: radial-gradient(120% 90% at 70% 20%, var(--views-soft), transparent 70%); }
+.phone { width: min(280px, 82%); padding: 18px 16px 16px; border-radius: 28px; background: var(--card); box-shadow: var(--shadow-up); transform: rotate(-3deg); }
+.phone-hi { font-size: 19px; font-weight: 700; letter-spacing: -.02em; }
+.phone-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+.phone-stat { padding: 12px; border-radius: 14px; background: var(--soft); font-size: 12px; color: var(--ink-3); }
+.phone-stat b { display: block; font-size: 22px; line-height: 1.2; color: var(--ink); }
+.phone-stat.main { background: var(--views); color: color-mix(in srgb, var(--on-views) 80%, transparent); }
+.phone-stat.main b { color: var(--on-views); }
+.phone h3 { margin-bottom: 6px; font-size: 13px; font-weight: 700; }
+.phone ul li { display: flex; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.phone ul li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.phone ul li span:last-child { flex: none; color: var(--ink-3); }
+.phone .none { padding: 14px 0 4px; font-size: 13px; color: var(--ink-3); }
+.float-badge { position: absolute; right: 4%; bottom: 3%; display: flex; align-items: center; gap: 10px; padding: 10px 16px 10px 10px; border-radius: 18px; background: var(--card); box-shadow: var(--shadow-up); font-size: 12.5px; line-height: 1.3; color: var(--ink-3); }
+.float-badge i { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--views); color: var(--on-views); font-style: normal; font-size: 18px; }
+.float-badge b { display: block; font-size: 14px; color: var(--ink); }
+@media (max-width: 860px) {
+  .hero { grid-template-columns: 1fr; padding: 28px 22px; border-radius: 26px; }
+  .hero-art { min-height: 300px; }
+}
+@media (max-width: 720px) {
+  .bar { margin-top: 10px; border-radius: 22px; padding: 8px 8px 8px 14px; }
+}
