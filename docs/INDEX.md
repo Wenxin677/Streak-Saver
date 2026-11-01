@@ -35,6 +35,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-01-live-chat-selectors.md](changes/2026/2026-11-01-live-chat-selectors.md): the chat list is found with TikTok's live `dm-new-conversation-*` names.
 - [changes/2026/2026-11-01-keep-session-signed-in.md](changes/2026/2026-11-01-keep-session-signed-in.md): TikTok sign-out after connecting: whole Cookie header is the first choice, the browser sends a plain Chrome user agent.
 - [changes/2026/2026-11-01-stuck-checking-button.md](changes/2026/2026-11-01-stuck-checking-button.md): a check that dies mid-run frees the Checking button within a minute (heartbeat).
 - [changes/2026/2026-11-01-log-login-redirect.md](changes/2026/2026-11-01-log-login-redirect.md): a signed-out check logs the login page path it was sent to.
