@@ -19,14 +19,14 @@ class StreakViewTests(TestCase):
             response = self.client.get(reverse(name))
             self.assertEqual(response.status_code, 302)
 
-    def test_home_lists_only_streak_chats(self):
+    def test_dashboard_counts_only_streak_chats(self):
         self.client.login(username="ana", password=PASSWORD)
         response = self.client.get(reverse("home"))
-        body = response.content.decode()
-        names = [row["chat"].name for row in response.context["rows"]]
-        self.assertIn("Mia", body)
-        self.assertIn("Mia", names)
-        self.assertNotIn("Sam", names)
+        self.assertEqual(response.context["total"], 1)
+        self.assertEqual(response.context["replied"], 0)
+        self.assertEqual(response.context["waiting"], 1)
+        self.assertEqual(response.context["other_chats"], 1)
+        self.assertEqual([c.name for c in response.context["top_chats"]], ["Mia"])
 
     # Intentional change: saving needs SCHEDULE_ENABLED, off by default now.
     @override_settings(SCHEDULE_ENABLED=True)

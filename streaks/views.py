@@ -1,6 +1,9 @@
+from datetime import timedelta
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
@@ -25,6 +28,7 @@ def _is_htmx(request):
 
 @login_required
 def home(request):
+    """The dashboard: how many streaks, how many are answered today, a week of sends."""
     account = inbox_services.account_for(request.user)
     schedule = services.schedule_for(account)
     today = services.local_now(schedule).date()
@@ -34,22 +38,46 @@ def home(request):
         .exclude(status=Send.Status.FAILED)
         .values_list("conversation_id", flat=True)
     )
-    rows = [
-        {"chat": chat, "sent_today": chat.pk in done, "paused": chat.send_paused}
-        for chat in chats
-    ]
+    paused = sum(1 for chat in chats if chat.send_paused)
+    replied = sum(1 for chat in chats if chat.pk in done)
+    total = len(chats)
+    waiting = (
+        total
+        - replied
+        - sum(1 for chat in chats if chat.send_paused and chat.pk not in done)
+    )
+    week = [today - timedelta(days=n) for n in range(6, -1, -1)]
+    per_day = dict(
+        Send.objects.filter(conversation__account=account, day__in=week)
+        .exclude(status=Send.Status.FAILED)
+        .values("day")
+        .annotate(n=Count("id"))
+        .values_list("day", "n")
+    )
+    bars = [{"day": d, "n": per_day.get(d, 0)} for d in week]
+    top = max([bar["n"] for bar in bars] + [1])
+    for bar in bars:
+        bar["pct"] = round(100 * bar["n"] / top)
     return render(
         request,
-        "streaks/home.html",
+        "streaks/dashboard.html",
         {
             **_panel(account, schedule),
             "schedule": schedule,
             "schedule_enabled": settings.SCHEDULE_ENABLED,
             "settings_form": SendSettingsForm(instance=schedule),
-            "rows": rows,
+            "total": total,
+            "replied": replied,
+            "waiting": waiting,
+            "paused": paused,
+            "reply_pct": round(100 * replied / total) if total else 0,
+            "other_chats": account.conversations.filter(streak_days=0).count(),
+            "best_streak": max([chat.streak_days for chat in chats] + [0]),
+            "bars": bars,
+            "top_chats": sorted(chats, key=lambda c: -c.streak_days)[:4],
             "recent": Send.objects.filter(conversation__account=account).select_related(
                 "conversation"
-            )[:15],
+            )[:6],
         },
     )
 
