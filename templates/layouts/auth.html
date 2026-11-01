@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% block body %}
-  <main class="main wrap">
+  <main class="auth" id="main">
     <section class="intro">
       <p class="kicker">&#128293; Streak Saver</p>
       <h1>{% block heading %}{% endblock %}</h1>
     </section>
-    <div class="narrow card pad">
+    <div class="card pad">
       {% block form %}{% endblock %}
     </div>
   </main>

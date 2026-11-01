@@ -7,7 +7,7 @@
   <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <link rel="manifest" href="/manifest.json">
-  <meta name="theme-color" content="#e9ebef">
+  <meta name="theme-color" content="#f6f7f9">
   <link rel="apple-touch-icon" href="{% static 'img/apple-touch-icon.png' %}">
   <title>{% block title %}Streak Saver{% endblock %}</title>
   <script src="{% static 'js/htmx.min.js' %}" defer></script>
@@ -28,11 +28,10 @@
   {% endif %}
   {% block body %}
     {% if user.is_authenticated %}
-      <div class="wrap">
-        <header class="bar">
+      <div class="topbar-wrap">
+        <header class="topbar wrap">
           <a href="{% url 'home' %}" class="brand"><span class="logo" aria-hidden="true">&#128293;</span><span>Streak Saver</span></a>
-          <nav class="tabs" aria-label="Main" data-tabs>
-            <span class="tab-ind" aria-hidden="true"></span>
+          <nav class="tabs" aria-label="Main">
             {% for item in nav_items %}
               <a href="{{ item.url }}"{% if nav_section == item.section %} aria-current="page"{% endif %}>{{ item.label }}</a>
             {% endfor %}

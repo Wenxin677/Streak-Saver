@@ -2,26 +2,25 @@
 {% block title %}Streaks - Streak Saver{% endblock %}
 {% block content %}
   <section class="intro">
-    <p class="kicker">TikTok</p>
-    <h1>Your <mark>chats</mark></h1>
+    <h1>Streaks</h1>
     <p class="lead">{% if account.checked_at %}Last checked {{ account.checked_at|timesince }} ago.{% else %}Not checked yet.{% endif %}</p>
   </section>
   <div class="narrow stack">
     {% if account.last_error %}<p class="alert alert-error" role="alert">{{ account.last_error }}</p>{% endif %}
     {% if account.is_connected %}{% include "inbox/_check_panel.html" %}{% endif %}
-    <nav class="seg compact" aria-label="Filter">
+    <nav class="seg" aria-label="Filter">
       <a href="{% url 'inbox:inbox' %}"{% if not other %} aria-current="page"{% endif %}>Streaks <span class="n">{{ streak_total }}</span></a>
       <a href="?tab=other"{% if other %} aria-current="page"{% endif %}>No streak <span class="n">{{ other_total }}</span></a>
     </nav>
     <section class="card pad list-card" aria-label="{% if other %}Chats without a streak{% else %}Chats with a streak{% endif %}">
       {% for chat in chats %}
-        <div class="convo rise{% if chat.unread %} unread{% endif %}">
+        <div class="convo{% if chat.unread %} unread{% endif %}">
           <span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}</span>
           <span class="convo-text"><b>{{ chat.name }}</b><small>{{ chat.preview }}</small></span>
           <span class="convo-meta">
             {% if chat.has_streak %}
               <span class="tag">&#128293; {{ chat.streak_days }}</span>
-              <span class="state {% if chat.pk in done %}ok{% endif %}">{% if chat.send_paused %}Paused{% elif chat.pk in done %}Sent today{% else %}Not sent today{% endif %}</span>
+              <span class="state{% if chat.send_paused %} idle{% elif chat.pk in done %} ok{% endif %}">{% if chat.send_paused %}Paused{% elif chat.pk in done %}Sent today{% else %}Not sent today{% endif %}</span>
               <form method="post" action="{% url 'streaks:toggle_pause' chat.pk %}">
                 {% csrf_token %}
                 <button type="submit" class="btn sm line">{% if chat.send_paused %}Resume{% else %}Pause{% endif %}</button>

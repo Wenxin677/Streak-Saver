@@ -1,45 +1,59 @@
 {% extends "base.html" %}
 {% block title %}Dashboard - Streak Saver{% endblock %}
 {% block content %}
-  <section class="hero hero-slim rise" aria-label="Overview">
-    <div class="hero-copy">
-      <span class="pill"><i aria-hidden="true">&#9733;</i>Streaks, saved while you sleep</span>
-      <h1>{% if total %}Keep every streak alive. <mark>{{ replied }} of {{ total }} answered today</mark>{% else %}Keep your streaks alive. <mark>Start from one tap</mark>{% endif %}</h1>
-      <p class="lead">
+  <div class="stack">
+    {% if account.last_error %}
+      <p class="alert alert-error" role="alert">{{ account.last_error }}</p>
+    {% endif %}
+
+    <section class="card pad status{% if waiting %} is-waiting{% endif %}" aria-label="Today">
+      <h1>{% if not total %}No streaks to save yet{% elif not waiting %}All {{ total }} streak{{ total|pluralize }} sent today{% else %}{{ replied }} of {{ total }} streak{{ total|pluralize }} sent today{% endif %}</h1>
+      <p class="sub">
         {% if not account.is_connected %}
           <a href="{% url 'inbox:connection' %}">Connect TikTok</a> to find your streaks.
-        {% elif schedule_enabled and schedule.enabled %}
-          Auto-reply is <b>on</b>: a {{ schedule.get_kind_display|lower }} goes out every day at <b>{{ schedule.send_time|time:"H:i" }}</b> ({{ schedule.timezone }}).
-        {% elif schedule_enabled %}
-          Auto-reply is <b>off</b>. <a href="{% url 'streaks:schedule' %}">Set a time</a> and it sends for you.
+        {% elif not total %}
+          {% if account.checked_at %}The last check found no chat with a streak.{% else %}Your inbox hasn't been checked yet. Send now checks it first.{% endif %}
+        {% elif waiting %}
+          {{ waiting }} still waiting.
         {% else %}
-          Press <b>Send now</b> to keep today's streaks alive. Automatic sending is coming soon.
+          Nothing left to do today.
+        {% endif %}
+        {% if account.is_connected %}
+          {% if schedule_enabled and schedule.enabled %}
+            Auto-reply is <b>on</b>: a {{ schedule.get_kind_display|lower }} goes out every day at {{ schedule.send_time|time:"H:i" }} ({{ schedule.timezone }}).
+          {% elif schedule_enabled %}
+            <a href="{% url 'streaks:schedule' %}">Turn on Auto-reply</a> to have it sent for you.
+          {% else %}
+            Auto-reply is not available yet, so use Send now.
+          {% endif %}
         {% endif %}
       </p>
-      <div class="hero-cta">
-        {% if account.is_connected %}<a href="#send-panel" class="btn lg">Send now</a>{% else %}<a href="{% url 'inbox:connection' %}" class="btn lg">Connect TikTok</a>{% endif %}
-        <a href="{% url 'inbox:inbox' %}" class="btn lg line">See your streaks</a>
-      </div>
-    </div>
-    <figure class="ring-card" aria-label="{{ reply_pct }} percent of streaks answered today">
-      <svg viewBox="0 0 120 120" class="ring" role="img" aria-hidden="true">
-        <circle class="ring-bg" cx="60" cy="60" r="52"></circle>
-        <circle class="ring-fill" cx="60" cy="60" r="52" data-p="{{ reply_pct }}"></circle>
-      </svg>
-      <div class="ring-text"><b data-count="{{ reply_pct }}" data-suffix="%">{{ reply_pct }}%</b><span>answered today</span></div>
-    </figure>
-  </section>
-
-  <div class="dash">
-    <section class="stats" aria-label="Streak numbers">
-      <div class="stat-card rise" tabindex="0"><span class="stat-label">Total streaks</span><b data-count="{{ total }}">{{ total }}</b><small>Best: &#128293; {{ best_streak }}</small></div>
-      <div class="stat-card good rise" tabindex="0"><span class="stat-label">Replied today</span><b data-count="{{ replied }}">{{ replied }}</b><small>Message sent</small></div>
-      <div class="stat-card warn rise" tabindex="0"><span class="stat-label">Not replied yet</span><b data-count="{{ waiting }}">{{ waiting }}</b><small>Waiting for a send</small></div>
-      <div class="stat-card rise" tabindex="0"><span class="stat-label">Paused</span><b data-count="{{ paused }}">{{ paused }}</b><small>{{ other_chats }} chat{{ other_chats|pluralize }} without a streak</small></div>
+      {% if total %}<div class="meter" role="progressbar" aria-label="Streaks sent today" aria-valuemin="0" aria-valuemax="{{ total }}" aria-valuenow="{{ replied }}"><i data-p="{{ reply_pct }}"></i></div>{% endif %}
     </section>
 
-    <section class="card pad rise" aria-label="Sends this week">
-      <div class="card-head"><h2>Sends this week</h2><span class="readout" data-readout aria-live="polite">Hover a bar</span></div>
+    {% include "streaks/_send_panel.html" %}
+
+    <section aria-label="Top streaks">
+      <div class="section-title"><h2>Top streaks</h2><a href="{% url 'inbox:inbox' %}" class="link">All streaks</a></div>
+      <div class="card pad list-card">
+        {% for chat in top_chats %}
+          <a href="{% url 'inbox:inbox' %}" class="row hoverable">
+            <span class="t">{{ chat.name }}</span>
+            <span class="v"><span class="tag">&#128293; {{ chat.streak_days }}</span>{% if chat.send_paused %} Paused{% endif %}</span>
+          </a>
+        {% empty %}
+          <div class="empty"><b>Nothing to save</b><p>Chats with a streak show up here.</p></div>
+        {% endfor %}
+      </div>
+      {% if total %}<p class="facts">
+        <span>Best streak <b>&#128293; {{ best_streak }}</b></span>
+        <span>Paused <b>{{ paused }}</b></span>
+        <span>{{ other_chats }} chat{{ other_chats|pluralize }} without a streak</span>
+      </p>{% endif %}
+    </section>
+
+    <section class="card pad" aria-label="Sends this week">
+      <div class="card-head"><h2>Sends this week</h2><span class="readout" data-readout aria-live="polite"></span></div>
       <div class="bars" role="list">
         {% for bar in bars %}
           <button type="button" class="bar-col" role="listitem" data-label="{{ bar.day|date:'D j M' }}: {{ bar.n }} sent" aria-label="{{ bar.day|date:'D j M' }}: {{ bar.n }} sent">
@@ -50,45 +64,30 @@
       </div>
     </section>
 
-    <section class="card pad rise" aria-label="Top streaks">
-      <div class="card-head"><h2>Top streaks</h2><a href="{% url 'inbox:inbox' %}" class="link">All streaks</a></div>
-      {% for chat in top_chats %}
-        <a href="{% url 'inbox:inbox' %}" class="row hoverable">
-          <span class="t">&#128293; {{ chat.streak_days }} &middot; {{ chat.name }}</span>
-          <span class="v">{% if chat.send_paused %}Paused{% endif %}</span>
-        </a>
-      {% empty %}
-        <div class="empty"><b>Nothing to save</b><p>{% if account.checked_at %}The last check found no chat with a streak.{% else %}The inbox hasn't been checked yet. Press Send now and it is checked first.{% endif %}</p></div>
-      {% endfor %}
-    </section>
-  </div>
-
-  <div class="narrow stack">
-    {% if account.last_error %}
-      <p class="alert alert-error" role="alert">{{ account.last_error }}</p>
-    {% endif %}
-    {% include "streaks/_send_panel.html" %}
-
-    <section class="card pad rise" aria-label="What to send">
-      <div class="card-head"><h2>What to send</h2></div>
-      <form method="post" action="{% url 'streaks:send_settings' %}" class="form">
-        {% csrf_token %}
-        {{ settings_form.as_div }}
-        <p class="help">Stickers depend on TikTok's page. If one can't be sent and the fallback is on, the emoji goes out instead and the log says so.</p>
-        <div class="form-actions"><button type="submit" class="btn">Save</button></div>
-      </form>
-    </section>
+    <details class="card" aria-label="What to send">
+      <summary>What to send</summary>
+      <div class="details-body">
+        <form method="post" action="{% url 'streaks:send_settings' %}" class="form">
+          {% csrf_token %}
+          {{ settings_form.as_div }}
+          <p class="help">Stickers depend on TikTok's page. If one can't be sent and the fallback is on, the emoji goes out instead and the log says so.</p>
+          <div class="form-actions"><button type="submit" class="btn line">Save</button></div>
+        </form>
+      </div>
+    </details>
 
     {% if recent %}
-      <section class="card pad rise" aria-label="Recent sends">
-        <div class="card-head"><h2>Recent sends</h2></div>
-        {% for send in recent %}
-          <div class="row">
-            <span class="t">{{ send.conversation.name }}</span>
-            <span class="v">{{ send.get_status_display }}</span>
-            <span class="m"><span>{{ send.day }}{% if send.streak_days %} &middot; streak {{ send.streak_days }}{% endif %}</span><span>{{ send.error }}</span></span>
-          </div>
-        {% endfor %}
+      <section aria-label="Recent sends">
+        <div class="section-title"><h2>Recent sends</h2></div>
+        <div class="card pad list-card">
+          {% for send in recent %}
+            <div class="row">
+              <span class="t">{{ send.conversation.name }}</span>
+              <span class="v">{{ send.get_status_display }}</span>
+              <span class="m"><span>{{ send.day|date:"M j" }}{% if send.streak_days %} &middot; streak {{ send.streak_days }}{% endif %}</span><span>{{ send.error }}</span></span>
+            </div>
+          {% endfor %}
+        </div>
       </section>
     {% endif %}
   </div>

@@ -35,6 +35,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-01-minimal-layout.md](changes/2026/2026-11-01-minimal-layout.md): one 760px column, plain top bar, a status card with one Send now button, phone rows that keep their state, stylesheet rewritten.
 - [changes/2026/2026-11-01-dashboard-and-streaks-page.md](changes/2026/2026-11-01-dashboard-and-streaks-page.md): Dashboard first, Inbox becomes Streaks (streak / no streak), profile card, tab and dashboard animations.
 - [changes/2026/2026-11-01-homeshare-gui.md](changes/2026/2026-11-01-homeshare-gui.md): new GUI: floating pill bar, blue pill buttons, highlighted headline, hero with a phone card.
 - [changes/2026/2026-10-31-local-day-timezone.md](changes/2026/2026-10-31-local-day-timezone.md): the time zone is in the "What to send" card, so "today" is the owner's day, not UTC.
