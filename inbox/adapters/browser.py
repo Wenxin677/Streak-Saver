@@ -6,6 +6,7 @@ commands, never inside a web request. Selectors live in selectors.py.
 
 import json
 import logging
+import os
 from datetime import UTC, datetime
 
 from inbox.adapters import selectors as sel
@@ -213,15 +214,16 @@ class BrowserConnector(Connector):
         return page
 
     @staticmethod
-    def _page_report(page):
-        """Log what the Messages page held when the chat list never showed."""
+    def _page_report(page, why="Inbox didn't load"):
+        """Log what the Messages page held (structure only, no chat text)."""
         try:
             report = page.evaluate(_PAGE_REPORT, sel.CAPTCHA)
         except Exception as exc:  # noqa: BLE001 - a report must never raise
-            log.warning("Inbox didn't load; page report failed: %s", type(exc).__name__)
+            log.warning("%s; page report failed: %s", why, type(exc).__name__)
             return {}
         log.warning(
-            "Inbox didn't load: path=%s title=%r captcha=%s data-e2e=%s",
+            "%s: path=%s title=%r captcha=%s data-e2e=%s",
+            why,
             page.url.split("?")[0],
             report.get("title"),
             report.get("captcha"),
@@ -271,9 +273,26 @@ class BrowserConnector(Connector):
         if dropped:
             log.info("Dropped %d chat rows that repeat an earlier chat.", dropped)
         log.info("Inbox read: %d rows, %d chats.", len(rows), len(chats))
-        if rows and not chats:
-            self._row_report(page, len(rows))
+        if not chats:
+            raise TikTokError(self._empty_message(page, len(rows)))
         return chats
+
+    def _empty_message(self, page, count):
+        """An on-screen note of what the page held when no chat could be read.
+
+        Structure only (title, data-e2e names, classes), never chat text, so it
+        can be shown on the card and pasted to whoever fixes the selectors.
+        """
+        if count:
+            labels = self._row_report(page, count)
+        else:
+            labels = self._page_report(page, "Inbox read no rows").get("e2e") or []
+        build = os.environ.get("RENDER_GIT_COMMIT", "")[:7] or "local"
+        title = (page.title() or "")[:40]
+        return (
+            f"Found 0 chats ({count} rows, build {build}, page {title!r}). "
+            f"Labels: {', '.join(labels) or 'none'}"
+        )[:300]
 
     @staticmethod
     def _wait_for_text(page):
@@ -308,10 +327,11 @@ class BrowserConnector(Connector):
             )
         except Exception as exc:  # noqa: BLE001 - a report must never raise
             log.warning("Chat rows unreadable; report failed: %s", type(exc).__name__)
-            return
+            return []
         log.warning(
             "Found %d chat rows but read no chat: row=%s", count, ",".join(names)
         )
+        return names
 
     @staticmethod
     def _chat_key(link, at, name):
