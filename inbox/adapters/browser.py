@@ -19,15 +19,17 @@ PAGE_WAIT_MS = 45_000
 STEP_WAIT_MS = 6_000
 MAX_CHATS = 200
 
-# Runs in the page. For each chat row it returns the name, @name, last message
-# and the text of the streak badge. The badge is a small element of its own that
-# holds only a flame and a number; the name and the last message are excluded,
+# Runs in the page on the rows Playwright found (its lookup reaches into shadow
+# DOM, where document.querySelectorAll does not). For each chat row it returns
+# the name, @name, last message and the text of the streak badge. The badge is
+# a small element of its own that holds only a flame and a number; the name and
+# the last message are excluded,
 # so a contact typing "🔥 99" cannot fake a streak (inbox/streak.py).
 _READ_ROWS = """
-([rowSel, nameSel, handleSel, previewSel, limit, linkSel = 'a[href*="/@"]']) => {
+(found, [nameSel, handleSel, previewSel, limit, linkSel = 'a[href*="/@"]']) => {
   const text = (el) => (el ? el.textContent.trim() : "");
   const flame = /^\\s*(\\u{1F525}\\s*\\d{1,4}|\\d{1,4}\\s*\\u{1F525})\\s*$/u;
-  return [...document.querySelectorAll(rowSel)].slice(0, limit).map((row) => {
+  return found.slice(0, limit).map((row) => {
     const skip = new Set(row.querySelectorAll(
       `${nameSel}, ${handleSel}, ${previewSel}`));
     let badge = "";
@@ -75,10 +77,15 @@ _READ_ROWS = """
 _PAGE_REPORT = """
 (captchaSel) => {
   const names = new Set();
-  for (const el of document.querySelectorAll("[data-e2e]")) {
-    names.add(el.getAttribute("data-e2e").slice(0, 60));
-    if (names.size >= 80) break;
-  }
+  const walk = (root) => {
+    for (const el of root.querySelectorAll("*")) {
+      if (names.size >= 80) return;
+      const v = el.getAttribute("data-e2e");
+      if (v) names.add(v.slice(0, 60));
+      if (el.shadowRoot) walk(el.shadowRoot);
+    }
+  };
+  walk(document);
   return {
     title: (document.title || "").slice(0, 80),
     e2e: [...names].sort(),
@@ -228,10 +235,9 @@ class BrowserConnector(Connector):
         page = self._messages_page()
         self._wait_for_text(page)
         self._load_all_rows(page)
-        rows = page.evaluate(
+        rows = page.locator(sel.CHAT_ROW).evaluate_all(
             _READ_ROWS,
             [
-                sel.CHAT_ROW,
                 sel.CHAT_NAME,
                 sel.CHAT_HANDLE,
                 sel.CHAT_PREVIEW,
@@ -264,6 +270,7 @@ class BrowserConnector(Connector):
             )
         if dropped:
             log.info("Dropped %d chat rows that repeat an earlier chat.", dropped)
+        log.info("Inbox read: %d rows, %d chats.", len(rows), len(chats))
         if rows and not chats:
             self._row_report(page, len(rows))
         return chats
@@ -271,15 +278,14 @@ class BrowserConnector(Connector):
     @staticmethod
     def _wait_for_text(page):
         """Rows can show as empty placeholders first; wait until one has text."""
+        import re
+
         from playwright.sync_api import Error as PlaywrightError
 
         try:
-            page.wait_for_function(
-                "(sel) => [...document.querySelectorAll(sel)]"
-                ".some((r) => r.textContent.trim())",
-                arg=sel.CHAT_ROW,
-                timeout=PAGE_WAIT_MS,
-            )
+            page.locator(sel.CHAT_ROW).filter(
+                has_text=re.compile(r"\S")
+            ).first.wait_for(timeout=PAGE_WAIT_MS)
         except PlaywrightError:  # a timeout is one too; inbox() reports it
             pass
 
@@ -287,10 +293,8 @@ class BrowserConnector(Connector):
     def _row_report(page, count):
         """Log the structure (no text) of a chat row that could not be read."""
         try:
-            names = page.evaluate(
-                """(sel) => {
-                  const row = document.querySelector(sel);
-                  if (!row) return [];
+            names = page.locator(sel.CHAT_ROW).first.evaluate(
+                """(row) => {
                   const out = new Set([row.tagName + "." + (row.className || "")
                     .toString().slice(0, 60)]);
                   for (const el of row.querySelectorAll("[data-e2e], [class]")) {
@@ -300,7 +304,7 @@ class BrowserConnector(Connector):
                   }
                   return [...out];
                 }""",
-                sel.CHAT_ROW,
+                timeout=STEP_WAIT_MS,
             )
         except Exception as exc:  # noqa: BLE001 - a report must never raise
             log.warning("Chat rows unreadable; report failed: %s", type(exc).__name__)
@@ -324,15 +328,14 @@ class BrowserConnector(Connector):
         for _ in range(30):
             if count >= MAX_CHATS or still >= 2:
                 break
-            page.evaluate(
-                """([rowSel, listSel]) => {
-                  const rows = document.querySelectorAll(rowSel);
-                  if (rows.length) rows[rows.length - 1].scrollIntoView();
-                  const list = document.querySelector(listSel);
-                  if (list) list.scrollTop = list.scrollHeight;
-                }""",
-                [sel.CHAT_ROW, sel.CHAT_LIST],
-            )
+            rows = page.locator(sel.CHAT_ROW)
+            if count:
+                rows.last.evaluate("(row) => row.scrollIntoView()")
+            lists = page.locator(sel.CHAT_LIST)
+            if lists.count():
+                lists.first.evaluate(
+                    "(list) => { list.scrollTop = list.scrollHeight; }"
+                )
             self._pause(page)
             grown = page.locator(sel.CHAT_ROW).count()
             still = 0 if grown > count else still + 1

@@ -49,10 +49,9 @@ class PageScriptTests(SimpleTestCase):
                 browser = _launch(pw)
                 page = browser.new_page()
                 page.set_content(PAGE)
-                rows = page.evaluate(
+                rows = page.locator(sel.CHAT_ROW).evaluate_all(
                     _READ_ROWS,
                     [
-                        sel.CHAT_ROW,
                         sel.CHAT_NAME,
                         sel.CHAT_HANDLE,
                         sel.CHAT_PREVIEW,
@@ -194,3 +193,19 @@ class UnknownLabelTests(SimpleTestCase):
                 self.assertEqual(self._inbox(html), [])
         self.assertIn("Found 1 chat rows but read no chat", "\n".join(logs.output))
         self.assertIn(".Ic", "\n".join(logs.output))
+
+
+class ShadowDomTests(SimpleTestCase):
+    """TikTok may render the chat list inside shadow DOM."""
+
+    def test_rows_inside_shadow_dom_are_read(self):
+        html = (
+            '<div id="h"></div><script>'
+            "document.getElementById('h').attachShadow({mode: 'open'}).innerHTML ="
+            ' \'<div data-e2e="dm-new-conversation-item"><p>Mia</p>'
+            "<span>\U0001f525 5</span></div>';</script>"
+        )
+        chats = _read(html, lambda page, _b: _connector(page).inbox())
+        self.assertEqual(
+            [(c.handle, c.streak_badge) for c in chats], [("Mia", "\U0001f525 5")]
+        )
