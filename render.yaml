@@ -1,14 +1,13 @@
 # Render Blueprint for the FREE plan: one web service, no worker.
 # Sending is done with the Send now button on the Streaks page; the web service
 # runs the job in a background thread (docs/decisions/ADR-0003-send-now-free-hosting.md).
-# The service deploys from the branch named below; change it to the default
-# branch once this work is merged. A free web service sleeps when idle, which
-# is fine because nothing runs on a timer.
+# The service deploys from the default branch (main). A free web service sleeps
+# when idle, which is fine because nothing runs on a timer.
 services:
   - type: web
     name: streak-saver
     runtime: docker
-    branch: claude/focused-hamilton-raz7cr
+    branch: main
     plan: free
     healthCheckPath: /login/
     envVars:
@@ -21,7 +20,7 @@ services:
 #  - type: worker
 #    name: streak-saver-worker
 #    runtime: docker
-#    branch: claude/focused-hamilton-raz7cr
+#    branch: main
 #    # Chromium needs memory: if the worker is killed (out of memory), pick a
 #    # bigger plan.
 #    plan: starter
