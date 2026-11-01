@@ -315,6 +315,7 @@ dialog.profile::backdrop { background: rgb(15 18 22 / .5); }
 .profile-grid dt { font-size: 13px; color: var(--ink-3); }
 .profile-grid dd { font-size: 18px; font-weight: 700; }
 .profile .help { margin: 0 0 14px; }
+.profile-state { margin: 0 0 14px; }
 .profile .btn { margin-top: 4px; }
 
 /* ---- Sign-in pages ---- */

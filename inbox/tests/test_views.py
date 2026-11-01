@@ -1,7 +1,9 @@
 import json
 
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from inbox import services
@@ -55,3 +57,28 @@ class InboxViewTests(TestCase):
         self.client.post(reverse("inbox:disconnect"))
         self.account.refresh_from_db()
         self.assertFalse(self.account.is_connected)
+
+
+class ProfileCardTests(TestCase):
+    def test_login_required(self):
+        self.assertEqual(self.client.get(reverse("inbox:profile")).status_code, 302)
+
+    def test_shows_only_own_numbers(self):
+        account = make_account("ana")
+        services.check(account, FakeConnector([chat("@mia", 5), chat("@sam")]))
+        make_account("bob")
+        self.client.login(username="ana", password=PASSWORD)
+        body = self.client.get(reverse("inbox:profile")).content.decode()
+        self.assertIn("<dd>1</dd>", body)  # streaks
+        self.assertIn("<dd>2</dd>", body)  # chats
+        self.client.logout()
+        self.client.login(username="bob", password=PASSWORD)
+        body = self.client.get(reverse("inbox:profile")).content.decode()
+        self.assertNotIn("<dd>2</dd>", body)
+
+    def test_other_pages_do_not_run_the_profile_queries(self):
+        make_account("ana")
+        self.client.login(username="ana", password=PASSWORD)
+        with CaptureQueriesContext(connection) as q:
+            self.client.get(reverse("inbox:connection"))
+        self.assertFalse(any("MAX(" in x["sql"] for x in q.captured_queries))

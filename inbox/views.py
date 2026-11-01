@@ -1,5 +1,6 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db.models import Max
 from django.shortcuts import redirect, render
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
@@ -152,3 +153,22 @@ def inbox_check_status(request):
     if not context["running"]:
         response["HX-Refresh"] = "true"  # reload the list once, then stop polling
     return response
+
+
+@login_required
+@require_GET
+def profile(request):
+    """The numbers in the profile card. Loaded when the card opens, so ordinary
+    page loads do not pay for these queries."""
+    account = services.account_for(request.user)
+    streaks = account.conversations.filter(streak_days__gt=0)
+    return render(
+        request,
+        "inbox/_profile.html",
+        {
+            "account": account,
+            "chat_count": account.conversations.count(),
+            "streak_count": streaks.count(),
+            "best_streak": streaks.aggregate(best=Max("streak_days"))["best"] or 0,
+        },
+    )

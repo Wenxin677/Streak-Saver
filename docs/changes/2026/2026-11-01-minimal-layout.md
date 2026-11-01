@@ -16,11 +16,12 @@ The previous look had an oversized hero with a highlighted headline and a progre
 - `templates/base.html`: plain top bar; on a phone the tab bar is fixed to the bottom and Log out stays in the bar.
 - `assets/js/ui.js`: only the bar chart readout, the meter fill and the profile card remain.
 - `config/pwa.py`: manifest colours follow `--bg` and `--ink` (a test requires it).
+- Merged the default branch's on-demand profile card (`inbox:profile`) as is; its sliding tab pill is dropped with the old tab bar, so `ui.js` and the stylesheet keep this branch's versions.
 - Rejected: a sidebar (poor phone result); keeping the old file and adding an override layer (that is how it got to 1,227 lines).
 ## Files touched
 `assets/css/app.css`, `assets/js/ui.js`, `config/pwa.py`, `templates/base.html`, `templates/layouts/auth.html`, `templates/streaks/dashboard.html`, `templates/inbox/inbox.html`, `docs/INDEX.md`.
 ## Verification
-- `ruff check` and `ruff format --check`: clean. `manage.py test` with `DEBUG=true` (as CI sets it): 190 tests; one failed on the first run because the dashboard lost the "Auto-reply is on" wording, restored in the template; `streaks` and `accounts` then passed (102 tests). The full suite was re-run after that fix: 190 tests, OK.
+- `ruff check` and `ruff format --check`: clean. `manage.py test` with `DEBUG=true` (as CI sets it): 190 tests; one failed on the first run because the dashboard lost the "Auto-reply is on" wording, restored in the template; `streaks` and `accounts` then passed (102 tests). The full suite was re-run after that fix: 190 tests, OK; after merging the default branch (which adds 3 tests): 193 tests, OK, and the profile card was opened in Chromium at 390 px.
 - Every signed-in page and the login page rendered in Chromium at 1280 and 390 px, light and dark, with demo data: no horizontal overflow, no console errors.
 - Not verified: a real phone and the iOS safe area, screen readers, the 320 px width on the real pages, and the error pages. The Auto-reply page was not viewed with the schedule enabled.
 ## Follow-ups
