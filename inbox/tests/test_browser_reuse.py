@@ -76,3 +76,27 @@ class ReuseMessagesPageTests(SimpleTestCase):
                 with self.assertRaises(TikTokError):
                     self.connector._messages_page()
         self.assertEqual(self.calls, 2)
+
+    def test_empty_inbox_logs_what_the_page_held(self):
+        self._route_messages(
+            '<title>Messages</title><div data-e2e="dm-other">secret chat text</div>'
+        )
+        with (
+            mock.patch.object(browser, "PAGE_WAIT_MS", 300),
+            self.assertLogs("inbox.adapters.browser", "WARNING") as logs,
+            self.assertRaisesMessage(TikTokError, "didn't load"),
+        ):
+            self.connector._messages_page()
+        line = "\n".join(logs.output)
+        self.assertIn("data-e2e=dm-other", line)
+        self.assertIn("'Messages'", line)
+        self.assertNotIn("secret chat text", line)
+
+    def test_captcha_page_says_captcha(self):
+        self._route_messages('<div id="captcha-verify-container">puzzle</div>')
+        with (
+            mock.patch.object(browser, "PAGE_WAIT_MS", 300),
+            self.assertLogs("inbox.adapters.browser", "WARNING"),
+            self.assertRaisesMessage(TikTokError, "captcha"),
+        ):
+            self.connector._messages_page()
