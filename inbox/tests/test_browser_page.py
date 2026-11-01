@@ -157,3 +157,40 @@ class InboxHandleTests(SimpleTestCase):
             _connector(page)._open_chat(page, "@late19")
 
         _read("", run)
+
+
+class UnknownLabelTests(SimpleTestCase):
+    """TikTok's row labels change; a row is still read from its text."""
+
+    def _inbox(self, html):
+        return _read(html, lambda page, _b: _connector(page).inbox())
+
+    def test_name_falls_back_to_first_text_that_is_not_preview_or_badge(self):
+        html = (
+            '<div data-e2e="dm-new-conversation-item">'
+            '<span class="x">\U0001f525 12</span><p class="Name">Mia</p>'
+            '<p data-e2e="chat-lastmsg">hey</p><span>9:41</span></div>'
+        )
+        chats = self._inbox(html)
+        self.assertEqual([(c.handle, c.preview) for c in chats], [("Mia", "hey")])
+        self.assertEqual(chats[0].streak_badge, "\U0001f525 12")
+
+    def test_waits_for_placeholder_rows_to_fill(self):
+        html = (
+            '<div data-e2e="dm-new-conversation-item" id="r"></div><script>'
+            "setTimeout(() => { document.getElementById('r').innerHTML ="
+            " '<p>Sam</p>'; }, 300);</script>"
+        )
+        self.assertEqual([c.handle for c in self._inbox(html)], ["Sam"])
+
+    def test_unreadable_rows_log_their_structure_not_text(self):
+        html = '<div data-e2e="dm-new-conversation-item"><i class="Ic"></i></div>'
+        with self.assertLogs("inbox.adapters.browser", "WARNING") as logs:
+            from unittest import mock
+
+            from inbox.adapters import browser
+
+            with mock.patch.object(browser, "PAGE_WAIT_MS", 300):
+                self.assertEqual(self._inbox(html), [])
+        self.assertIn("Found 1 chat rows but read no chat", "\n".join(logs.output))
+        self.assertIn(".Ic", "\n".join(logs.output))
