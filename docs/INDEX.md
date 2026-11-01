@@ -35,6 +35,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-01-shadow-dom-rows.md](changes/2026/2026-11-01-shadow-dom-rows.md): chat rows are read through Playwright locators, which reach into shadow DOM.
 - [changes/2026/2026-11-01-read-rows-without-labels.md](changes/2026/2026-11-01-read-rows-without-labels.md): wait for rows to fill, fall back to the row's text for the name, log unreadable row structure.
 - [changes/2026/2026-11-01-inbox-load-report.md](changes/2026/2026-11-01-inbox-load-report.md): wait 45 s for the inbox; when it doesn't load, log the page's `data-e2e` names and spot a captcha.
 - [changes/2026/2026-11-01-live-chat-selectors.md](changes/2026/2026-11-01-live-chat-selectors.md): the chat list is found with TikTok's live `dm-new-conversation-*` names.
