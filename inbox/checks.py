@@ -22,6 +22,8 @@ from inbox.models import TikTokAccount
 log = logging.getLogger(__name__)
 
 MARKER_SECONDS = services.CHECK_LOCK_SECONDS  # a dead process frees it by itself
+BEAT_SECONDS = 15  # how often a running check says it is alive
+ALIVE_SECONDS = 60  # a check silent for this long is taken as dead
 BUSY_NOTE = "A check or a send is already running. Try again in a minute."
 
 
@@ -66,15 +68,44 @@ def start(account, probe=False):
     return True
 
 
+def _beat(account_id, stop):
+    """While the check lives, keep its marker and locks on a short expiry.
+
+    If the process dies mid-check (a restart, a recycled worker), nothing
+    refreshes them and they lapse within ALIVE_SECONDS, so the button does not
+    stay on "Checking..." for the whole MARKER_SECONDS. `touch` only extends a
+    key that still exists, so a finished check is never brought back.
+    """
+    keys = (
+        f"inbox-test-running:{account_id}",
+        f"streak-run:{account_id}",
+        f"inbox-check:{account_id}",
+    )
+    try:
+        while not stop.wait(BEAT_SECONDS):
+            for key in keys:
+                cache.touch(key, ALIVE_SECONDS)
+    finally:
+        connection.close()  # this thread's own database connection
+
+
 def _in_thread(account_id):
     probe = cache.get(f"inbox-test-running:{account_id}") == "probe"
+    stop = threading.Event()
 
     def target():
         try:
             execute(account_id, probe=probe)
         finally:
+            stop.set()
             connection.close()  # this thread's own database connection
 
+    threading.Thread(
+        target=_beat,
+        args=(account_id, stop),
+        name=f"inbox-beat-{account_id}",
+        daemon=True,
+    ).start()
     threading.Thread(
         target=target, name=f"inbox-test-{account_id}", daemon=True
     ).start()
