@@ -15,7 +15,7 @@
       <ol class="cookie-steps">
         <li><b>Sign in.</b> Open <code>tiktok.com</code> in a normal browser tab and sign in to the account you want to keep alive.</li>
         <li><b>Open the developer tools.</b> Press <kbd>F12</kbd> (Chrome, Edge, Firefox on Windows or Linux), <kbd>Cmd</kbd>+<kbd>Option</kbd>+<kbd>I</kbd> (Chrome, Edge, Firefox on Mac), or in Safari first turn on Settings &gt; Advanced &gt; Show features for web developers, then <kbd>Cmd</kbd>+<kbd>Option</kbd>+<kbd>I</kbd>. Chrome and Edge: open <b>Application</b> &gt; <b>Cookies</b> &gt; <code>https://www.tiktok.com</code>. Firefox and Safari: open <b>Storage</b> &gt; <b>Cookies</b> &gt; <code>https://www.tiktok.com</code>.</li>
-        <li><b>Copy the cookie.</b> Double-click the <b>Value</b> of the row named <code>sessionid</code> and copy it. Or, in the Network tab, click any request to tiktok.com and copy the whole <code>Cookie</code> request header.</li>
+        <li><b>Copy all the cookies.</b> TikTok checks more than one cookie, so a lone <code>sessionid</code> is often refused. In the <b>Network</b> tab, reload the page, click any request to <code>www.tiktok.com</code>, find <b>Cookie</b> under <b>Request Headers</b> and copy its whole value. Only if that is not possible, copy just the <code>sessionid</code> value.</li>
         <li><b>Paste and connect.</b> Paste it in the box below and press <b>Connect</b>.</li>
       </ol>
       <form method="post" class="form paste-form" autocomplete="off">
@@ -23,7 +23,7 @@
         {{ paste.cookie.label_tag }}
         {{ paste.cookie }}
         {{ paste.cookie.errors }}
-        <p class="help">Accepted: just the <code>sessionid</code> value, a cookie string like <code>sessionid=...; tt_chain_token=...</code>, or the saved session JSON. The box is emptied after every try.</p>
+        <p class="help">Best: the whole <code>Cookie</code> header (<code>sessionid=...; tt_chain_token=...; ...</code>). Also accepted: just the <code>sessionid</code> value, or the saved session JSON. The box is emptied after every try.</p>
         <div class="form-actions"><button type="submit" class="btn lg">Connect</button></div>
       </form>
       <p class="alert alert-warn honest">Not yet tested against the real TikTok. If TikTok ties a session to more than <code>sessionid</code>, a check or a send can fail even though this step succeeds. If so, use the fallback below (<code>manage.py tiktok_login</code> on your own computer). TikTok's terms don't allow automated use, so your account could be limited; keep to one send a day.</p>
