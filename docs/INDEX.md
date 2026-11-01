@@ -35,6 +35,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-01-check-box-wrap.md](changes/2026/2026-11-01-check-box-wrap.md): the Check inbox box wraps its text and spaces the button properly.
 - [changes/2026/2026-11-01-faster-check-and-test.md](changes/2026/2026-11-01-faster-check-and-test.md): Check inbox and Test connection are faster (no fixed scroll sleep; images, fonts, media not loaded while checking).
 - [changes/2026/2026-11-01-async-guard-stuck-lock.md](changes/2026/2026-11-01-async-guard-stuck-lock.md): a failed check no longer leaves its lock held (Django's async guard disabled for the browser threads).
 - [changes/2026/2026-11-01-dashboard-and-streaks-page.md](changes/2026/2026-11-01-dashboard-and-streaks-page.md): Dashboard first, Inbox becomes Streaks (streak / no streak), profile card, tab and dashboard animations.

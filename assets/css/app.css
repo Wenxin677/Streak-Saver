@@ -1224,7 +1224,9 @@ a.row.hoverable:hover { background: var(--soft); transform: translateX(4px); }
 @media (max-width: 420px) { .stats { gap: 12px; } .stat-card { padding: 16px; } .stat-card b { font-size: 32px; } }
 @media (prefers-reduced-motion: reduce) { .ring-fill, .bar-fill, .tab-ind { transition: none; } .stat-card { transform: none !important; } }
 .stack > .seg { justify-self: center; }
-.stack > #inbox-check { justify-self: center; }
+.stack > #inbox-check { justify-self: center; display: grid; justify-items: center; gap: 12px; max-width: 100%; text-align: center; }
+#inbox-check .send-status, #inbox-check .alert { margin: 0; display: block; text-wrap: balance; }
+#inbox-check .spinner { display: inline-block; vertical-align: -3px; margin-right: 8px; }
 .tabs a.pending { color: var(--views); font-weight: 600; }
 .profile-state { margin: 0 0 14px; }
 .profile-head { margin-bottom: 8px; }
