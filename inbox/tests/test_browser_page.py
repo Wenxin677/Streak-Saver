@@ -9,6 +9,7 @@ import unittest
 
 from django.test import SimpleTestCase
 
+from inbox.adapters import TikTokError
 from inbox.adapters import selectors as sel
 from inbox.adapters.browser import _READ_ROWS, BrowserConnector
 from inbox.streak import parse_badge
@@ -146,6 +147,13 @@ class InboxHandleTests(SimpleTestCase):
     def test_identical_rows_are_deduplicated(self):
         row = chat_row("Mia", link="mia")
         self.assertEqual(len(self._inbox(row, row)), 1)
+
+    def test_rows_that_cannot_be_read_are_an_error_not_zero_chats(self):
+        # The row selector matches but the name/handle/link selectors do not.
+        page = '<div data-e2e="chat-list-item"><b>Mia</b></div>'
+        with self.assertRaises(TikTokError) as caught:
+            self._inbox(page)
+        self.assertIn("changed its page", caught.exception.user_message)
 
     def test_rows_loaded_by_scrolling_are_all_read(self):
         chats = _read("", lambda _p, b: _connector(_scroll_page(b)).inbox())

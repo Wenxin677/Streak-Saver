@@ -45,12 +45,15 @@ class StaleStreakTests(TestCase):
         self.assertEqual(days(ana), {"@mia": 0, "@sam": 1})
         self.assertEqual(days(bob), {"@mia": 7})
 
-    def test_home_no_longer_lists_the_ended_chat(self):
+    def test_home_still_lists_a_kept_chat_whose_streak_ended(self):
         account = make_account()
         services.check(account, FakeConnector(chats=[chat("@mia", 5), chat("@sam", 3)]))
+        account.conversations.update(keep_alive=True)
         self.client.login(username="ana", password=PASSWORD)
         self.assertContains(self.client.get(reverse("home")), "Mia")
         services.check(account, FakeConnector(chats=[chat("@sam", 3)]))
+        # The owner ticked Mia, so she stays listed; only her streak is gone.
         body = self.client.get(reverse("home")).content.decode()
-        self.assertNotIn("Mia", body)
+        self.assertIn("Mia", body)
         self.assertIn("Sam", body)
+        self.assertEqual(account.conversations.get(handle="@mia").streak_days, 0)

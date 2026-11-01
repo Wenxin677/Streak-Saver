@@ -13,13 +13,14 @@ class StreakViewTests(TestCase):
         inbox_services.check(
             self.account, FakeConnector([chat("@mia", 9), chat("@sam")])
         )
+        self.account.conversations.filter(handle="@mia").update(keep_alive=True)
 
     def test_login_required(self):
         for name in ("home", "streaks:schedule"):
             response = self.client.get(reverse(name))
             self.assertEqual(response.status_code, 302)
 
-    def test_dashboard_counts_only_streak_chats(self):
+    def test_dashboard_counts_only_kept_chats(self):
         self.client.login(username="ana", password=PASSWORD)
         response = self.client.get(reverse("home"))
         self.assertEqual(response.context["total"], 1)

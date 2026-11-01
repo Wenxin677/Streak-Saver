@@ -35,7 +35,7 @@
       <div class="stat-card rise" tabindex="0"><span class="stat-label">Total streaks</span><b data-count="{{ total }}">{{ total }}</b><small>Best: &#128293; {{ best_streak }}</small></div>
       <div class="stat-card good rise" tabindex="0"><span class="stat-label">Replied today</span><b data-count="{{ replied }}">{{ replied }}</b><small>Message sent</small></div>
       <div class="stat-card warn rise" tabindex="0"><span class="stat-label">Not replied yet</span><b data-count="{{ waiting }}">{{ waiting }}</b><small>Waiting for a send</small></div>
-      <div class="stat-card rise" tabindex="0"><span class="stat-label">Paused</span><b data-count="{{ paused }}">{{ paused }}</b><small>{{ other_chats }} chat{{ other_chats|pluralize }} without a streak</small></div>
+      <div class="stat-card rise" tabindex="0"><span class="stat-label">Paused</span><b data-count="{{ paused }}">{{ paused }}</b><small>{{ other_chats }} other chat{{ other_chats|pluralize }}</small></div>
     </section>
 
     <section class="card pad rise" aria-label="Sends this week">
@@ -54,11 +54,11 @@
       <div class="card-head"><h2>Top streaks</h2><a href="{% url 'inbox:inbox' %}" class="link">All streaks</a></div>
       {% for chat in top_chats %}
         <a href="{% url 'inbox:inbox' %}" class="row hoverable">
-          <span class="t">&#128293; {{ chat.streak_days }} &middot; {{ chat.name }}</span>
+          <span class="t">{% if chat.streak_days %}&#128293; {{ chat.streak_days }} &middot; {% endif %}{{ chat.name }}</span>
           <span class="v">{% if chat.send_paused %}Paused{% endif %}</span>
         </a>
       {% empty %}
-        <div class="empty"><b>Nothing to save</b><p>{% if account.checked_at %}The last check found no chat with a streak.{% else %}The inbox hasn't been checked yet. Press Send now and it is checked first.{% endif %}</p></div>
+        <div class="empty"><b>Nothing to save</b><p>{% if account.checked_at %}No chat is picked yet. Open <a href="{% url 'inbox:inbox' %}?tab=other">Streaks</a> and press Keep alive on the chats you want.{% else %}The inbox hasn't been checked yet. Press Check inbox now on the Streaks page.{% endif %}</p></div>
       {% endfor %}
     </section>
   </div>

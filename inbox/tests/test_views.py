@@ -16,6 +16,7 @@ class InboxViewTests(TestCase):
     def setUp(self):
         self.account = make_account("ana")
         services.check(self.account, FakeConnector([chat("@mia", 5), chat("@sam")]))
+        self.account.conversations.filter(handle="@mia").update(keep_alive=True)
 
     def test_login_required(self):
         for name in ("inbox:inbox", "inbox:connection"):
@@ -23,7 +24,7 @@ class InboxViewTests(TestCase):
             self.assertEqual(response.status_code, 302)
             self.assertIn("/login/", response["Location"])
 
-    def test_shows_own_chats_and_streaks(self):
+    def test_lists_kept_chats_and_the_others(self):
         self.client.login(username="ana", password=PASSWORD)
         body = self.client.get(reverse("inbox:inbox")).content.decode()
         self.assertIn("Mia", body)

@@ -1,7 +1,8 @@
 """The daily send: who has a streak, who still needs today's message, and the loop.
 
 Rules (each is covered by a test):
-- Only chats a fresh check saw with a streak are sent to.
+- Only chats the owner ticked ("keep alive"), and a fresh check still lists, are
+  sent to. TikTok's web inbox shows no streaks, so none is detected.
 - A chat gets at most one successful send per local day.
 - A chat that failed is tried again on the next round, up to MAX_TRIES a day.
 - Nothing is sent before the set time, and the check runs first so the list is
@@ -41,11 +42,12 @@ def is_due(schedule, now=None):
 
 
 def pending(account, day, now=None):
-    """Streak chats from a fresh check that still need the message for `day`."""
+    """Chats the owner keeps alive, seen in a fresh check, that still need the
+    message for `day`."""
     now = now or timezone.now()
     chats = Conversation.objects.filter(
         account=account,
-        streak_days__gt=0,
+        keep_alive=True,
         seen_at__gte=now - FRESH,
         send_paused=False,
     )
@@ -96,10 +98,10 @@ def send_today(account, schedule, now=None, connector=None, pause=None):
     """Check the inbox, then send today's message to every chat that needs it.
 
     The one job behind both the worker and Send now. It does not look at the
-    schedule's time or `enabled`; it does keep every other rule: only chats a
-    fresh check saw with a streak, one success per chat per local day, failed
-    chats retried up to MAX_TRIES, emoji fallback, a pause between sends, and
-    one run per account at a time.
+    schedule's time or `enabled`; it does keep every other rule: only chats the
+    owner ticked (keep alive) that a fresh check listed, one success per chat per
+    local day, failed chats retried up to MAX_TRIES, emoji fallback, a pause
+    between sends, and one run per account at a time.
 
     Returns the Send rows made, or None when another run holds the lock.
     Raises TikTokError when the browser or the check fails (recorded on the

@@ -153,7 +153,7 @@ def report(run, schedule, final):
     """One row per chat for this run: what happened, with a safe detail text.
 
     While the run is going only the sends made so far show. Once `final`,
-    chats the run's check saw with a streak but did not send to are listed as
+    chats the run's check saw that are kept alive but did not send to are listed as
     skipped (already sent today, or out of retries).
     """
     account = run.account
@@ -175,7 +175,7 @@ def report(run, schedule, final):
     if final:
         day = services.local_now(schedule).date()
         seen = account.conversations.filter(
-            streak_days__gt=0, seen_at__gte=run.started_at
+            keep_alive=True, seen_at__gte=run.started_at
         ).exclude(pk__in=made)
         for chat in seen:
             today = chat.sends.filter(day=day)
@@ -199,7 +199,7 @@ def report(run, schedule, final):
 
 def summarize(rows):
     if not rows:
-        return "No chat with a streak was found."
+        return "No chat is ticked to keep alive."
     count = {state: 0 for state in LABELS}
     for row in rows:
         count[row["state"]] += 1

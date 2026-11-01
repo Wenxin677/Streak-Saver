@@ -11,4 +11,5 @@ urlpatterns = [
     path("send-now/status/", views.send_status, name="send_status"),
     path("send-settings/", views.send_settings, name="send_settings"),
     path("chats/<int:pk>/pause/", views.toggle_pause, name="toggle_pause"),
+    path("chats/<int:pk>/keep/", views.toggle_keep, name="toggle_keep"),
 ]

@@ -41,12 +41,12 @@ def _card(account):
 
 @login_required
 def inbox(request):
-    """The Streaks page: chats with a streak, or the chats without one."""
+    """The Streaks page: the chats kept alive, or the other chats."""
     account = services.account_for(request.user)
     all_chats = account.conversations.all()
     other = request.GET.get("tab") == "other"
-    streak_chats = all_chats.filter(streak_days__gt=0)
-    other_chats = all_chats.filter(streak_days=0)
+    streak_chats = all_chats.filter(keep_alive=True)
+    other_chats = all_chats.filter(keep_alive=False)
     done = set()
     if not other:
         schedule = streak_services.schedule_for(account)

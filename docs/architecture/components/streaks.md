@@ -16,7 +16,7 @@ Built 2026-10-30; Send now added 2026-10-31. Code: `streaks/`.
 The job is `services.send_today(account, schedule)`: take the lock, check the inbox, send. Rules 2 to 5, 7 (lock) and 8 apply to it, so they hold for Send now and for the worker alike. Rules 1 and 6 belong to the worker only (`run_account`).
 
 1. The worker sends nothing when the schedule is off or before `send_time` in its time zone. Send now ignores both.
-2. The inbox is checked first; only chats a check made in the last 10 minutes saw **with a streak** are sent to.
+2. The inbox is checked first; only chats the owner ticked (**Keep alive** on the Streaks page) that a check made in the last 10 minutes listed are sent to. Chats are never picked by streak: TikTok's web inbox shows none.
 3. A chat gets at most one successful send per local day.
 4. A failed chat is retried on later rounds, at most 3 failures per day.
 5. A sticker that can't be sent falls back to the emoji when `emoji_fallback` is on; the `Send` row says `sent_emoji` and keeps the reason. With it off, the send is `failed`.

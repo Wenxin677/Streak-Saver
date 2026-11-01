@@ -32,7 +32,7 @@ def home(request):
     account = inbox_services.account_for(request.user)
     schedule = services.schedule_for(account)
     today = services.local_now(schedule).date()
-    chats = account.conversations.filter(streak_days__gt=0)
+    chats = account.conversations.filter(keep_alive=True)
     done = set(
         Send.objects.filter(conversation__in=chats, day=today)
         .exclude(status=Send.Status.FAILED)
@@ -71,7 +71,7 @@ def home(request):
             "waiting": waiting,
             "paused": paused,
             "reply_pct": round(100 * replied / total) if total else 0,
-            "other_chats": account.conversations.filter(streak_days=0).count(),
+            "other_chats": account.conversations.filter(keep_alive=False).count(),
             "best_streak": max([chat.streak_days for chat in chats] + [0]),
             "bars": bars,
             "top_chats": sorted(chats, key=lambda c: -c.streak_days)[:4],
@@ -150,6 +150,19 @@ def schedule(request):
             "schedule_enabled": settings.SCHEDULE_ENABLED,
         },
     )
+
+
+@login_required
+@require_POST
+def toggle_keep(request, pk):
+    """Tick a chat to get the daily message, or untick it."""
+    account = inbox_services.account_for(request.user)
+    chat = get_object_or_404(Conversation, pk=pk, account=account)
+    chat.keep_alive = not chat.keep_alive
+    chat.save(update_fields=["keep_alive"])
+    verb = "is kept alive" if chat.keep_alive else "is no longer kept alive"
+    messages.success(request, f"{chat.name} {verb}.")
+    return redirect("inbox:inbox")
 
 
 @login_required

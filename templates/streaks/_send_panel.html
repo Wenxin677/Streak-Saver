@@ -12,7 +12,7 @@
       {% endif %}
     {% endif %}
   </div>
-  <p class="sub">Checks your inbox, then sends today's message to every chat with a streak that hasn't had one yet.</p>
+  <p class="sub">Checks your inbox, then sends today's message to every chat you keep alive that hasn't had one yet.</p>
   {% if not account.is_connected %}
     <p class="alert alert-warn">TikTok isn't connected yet, so nothing can be sent. <a href="{% url 'inbox:connection' %}">Connect it on the TikTok tab</a>.</p>
   {% elif run.is_running %}

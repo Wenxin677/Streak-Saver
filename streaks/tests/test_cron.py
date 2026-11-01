@@ -10,7 +10,8 @@ from django.core.cache import cache
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 
 from core.limits import one_at_a_time
-from inbox.tests.helpers import make_account
+from inbox.adapters.fake import FakeConnector
+from inbox.tests.helpers import keep_streaks, make_account
 from streaks import cron, services
 from streaks.models import Schedule, Send
 
@@ -103,6 +104,7 @@ class ExecuteTests(TestCase):
         Schedule.objects.create(
             account=account, enabled=True, send_time="00:00", timezone="UTC"
         )
+        keep_streaks(account, FakeConnector())
         with mock.patch.object(services, "_pause", lambda: None):
             cron.execute()
         handles = {s.conversation.handle for s in Send.objects.all()}

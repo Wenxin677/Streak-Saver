@@ -1,6 +1,6 @@
 # Streak Saver
 
-Keeps your TikTok streaks alive. Connect one TikTok account, see which chats have a streak, and press **Send now**: the inbox is checked and a sticker goes to each chat with a streak. A daily schedule can run on the free plan through a protected cron endpoint and a GitHub Actions timer (`CRON_SECRET`, `SCHEDULE_ENABLED`), and optional Telegram alerts tell you when TikTok signs you out or a streak is lost. The site can be installed as an app from the browser.
+Keeps your TikTok streaks alive. Connect one TikTok account, tick the chats to keep alive (TikTok's web inbox does not show streaks), and press **Send now**: the inbox is checked and a sticker goes to each ticked chat. A daily schedule can run on the free plan through a protected cron endpoint and a GitHub Actions timer (`CRON_SECRET`, `SCHEDULE_ENABLED`), and optional Telegram alerts tell you when TikTok signs you out or a streak is lost. The site can be installed as an app from the browser.
 
 Read [docs/INDEX.md](docs/INDEX.md) first. Honest limits: TikTok has no official API for this, so a headless browser acts as you ([ADR-0001](docs/decisions/ADR-0001-tiktok-via-browser.md)); the TikTok page details have **not** been checked against the live site yet.
 

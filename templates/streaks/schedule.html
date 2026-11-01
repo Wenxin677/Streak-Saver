@@ -4,7 +4,7 @@
   <section class="intro">
     <p class="kicker">Auto-reply</p>
     <h1>Send the streak message for me</h1>
-    <p class="lead">{% if schedule_enabled %}Every day at the time you set, the worker (or the timer that calls the cron endpoint) checks your TikTok inbox and sends one sticker to each chat that has a streak.{% else %}Soon: set a time and a sticker goes to each chat with a streak every day. For now, use <a href="{% url 'home' %}">Send now</a> on the Streaks page.{% endif %}</p>
+    <p class="lead">{% if schedule_enabled %}Every day at the time you set, the worker (or the timer that calls the cron endpoint) checks your TikTok inbox and sends one sticker to each chat you keep alive.{% else %}Soon: set a time and a sticker goes to each chat you keep alive every day. For now, use <a href="{% url 'home' %}">Send now</a> on the Streaks page.{% endif %}</p>
   </section>
   <div class="narrow stack">
     {% if not account.is_connected %}

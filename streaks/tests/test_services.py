@@ -9,7 +9,7 @@ from inbox import services as inbox_services
 from inbox.adapters.base import EMOJI, Connector, TikTokError
 from inbox.adapters.fake import FakeConnector
 from inbox.models import Conversation
-from inbox.tests.helpers import chat, make_account
+from inbox.tests.helpers import chat, keep_streaks, make_account
 from streaks import services
 from streaks.models import Schedule, Send
 
@@ -32,6 +32,7 @@ class RunTests(TestCase):
             account=self.account, enabled=True, send_time="18:00", timezone="UTC"
         )
         self.fake = FakeConnector([chat("@mia", 5), chat("@leo", 2), chat("@sam")])
+        keep_streaks(self.account, self.fake)
         # "now" is always after the check, so the check counts as fresh.
         self.now = timezone.now()
         self.late = (

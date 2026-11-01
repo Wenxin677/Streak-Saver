@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from inbox.adapters.fake import FakeConnector
-from inbox.tests.helpers import chat, make_account
+from inbox.tests.helpers import chat, keep_streaks, make_account
 from streaks import runs
 from streaks.models import Schedule, SendRun
 
@@ -79,6 +79,7 @@ class ExecuteBeatTests(TestCase):
             seen.append(cache.get(key))
 
         fake = FakeConnector([chat("@mia", 5), chat("@leo", 2)])
+        keep_streaks(self.account, fake)
         runs.execute(run.pk, connector=fake, pause=pause)
         self.assertEqual(len(fake.sent), 2)
         self.assertTrue(seen)
@@ -93,5 +94,6 @@ class ExecuteBeatTests(TestCase):
         runs.beat = lambda run_id: calls.append(run_id)
         self.addCleanup(setattr, runs, "beat", original)
         fake = FakeConnector([chat("@mia", 5), chat("@leo", 2)])
+        keep_streaks(self.account, fake)
         runs.execute(run.pk, connector=fake, pause=lambda: None)
         self.assertGreaterEqual(len(calls), 2)  # start + at least one pause

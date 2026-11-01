@@ -202,6 +202,11 @@ class BrowserConnector(Connector):
             )
         if dropped:
             log.info("Dropped %d chat rows that repeat an earlier chat.", dropped)
+        if rows and not chats:
+            raise TikTokError(
+                "Found chat rows but couldn't read any. "
+                "TikTok may have changed its page."
+            )
         return chats
 
     @staticmethod

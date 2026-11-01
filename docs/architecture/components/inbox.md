@@ -39,6 +39,8 @@ The Inbox page has **Check inbox now** (the same background check as Test connec
 
 ## Streak detection
 
+**Superseded for sending (2026-11-01):** the owner reported that tiktok.com's web inbox shows no streak, so the daily send goes to chats the owner ticks (`Conversation.keep_alive`, off by default, kept across checks). The badge reader below still runs and fills `streak_days` if TikTok ever shows one, but nothing depends on it. See [changes/2026/2026-11-01-keep-alive-chats.md](../../changes/2026/2026-11-01-keep-alive-chats.md).
+
 `browser.py` runs one page script over every chat row. The streak badge is a small element of its own holding only a flame and a number. The script **skips the name, @name and last-message elements** and returns the first remaining element whose text (or image alt) is exactly flame plus number. `streak.parse_badge()` turns that text into days; text with anything around the flame and number is not a badge (a contact typing "🔥 99" cannot create a streak). Both are tested, the script in a real Chromium on a page shaped like the inbox (`inbox/tests/test_browser_page.py`).
 
 ## Not verified against the real TikTok

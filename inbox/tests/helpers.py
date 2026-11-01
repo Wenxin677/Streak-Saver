@@ -34,6 +34,15 @@ def chat(handle, streak=0, name=None):
     )
 
 
+def keep_streaks(account, connector):
+    """Read the inbox once and tick every chat that shows a streak, as the owner
+    would on the Streaks page. The daily send only goes to ticked chats."""
+    from inbox import services
+
+    services.check(account, connector)
+    account.conversations.filter(streak_days__gt=0).update(keep_alive=True)
+
+
 def chat_row(name, at="", link="", badge=""):
     """HTML for one chat row of a TikTok-shaped inbox page (browser tests)."""
     return (

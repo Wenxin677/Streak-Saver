@@ -18,6 +18,7 @@ class PauseTests(TestCase):
         self.account = make_account("ana")
         self.fake = FakeConnector([chat("@mia", 5), chat("@leo", 2)])
         inbox_services.check(self.account, connector=self.fake)
+        self.account.conversations.update(keep_alive=True)
         self.mia = Conversation.objects.get(handle="@mia")
         self.url = reverse("streaks:toggle_pause", args=[self.mia.pk])
         self.client.login(username="ana", password=PASSWORD)

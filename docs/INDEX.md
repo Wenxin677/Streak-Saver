@@ -35,6 +35,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-01-keep-alive-chats.md](changes/2026/2026-11-01-keep-alive-chats.md): the owner ticks the chats to keep alive (the web inbox shows no streaks); a check that finds rows but reads none now fails loudly.
 - [changes/2026/2026-11-01-keep-session-signed-in.md](changes/2026/2026-11-01-keep-session-signed-in.md): TikTok sign-out after connecting: whole Cookie header is the first choice, the browser sends a plain Chrome user agent.
 - [changes/2026/2026-11-01-stuck-checking-button.md](changes/2026/2026-11-01-stuck-checking-button.md): a check that dies mid-run frees the Checking button within a minute (heartbeat).
 - [changes/2026/2026-11-01-async-guard-stuck-lock.md](changes/2026/2026-11-01-async-guard-stuck-lock.md): a failed check no longer leaves its lock held (Django's async guard disabled for the browser threads).

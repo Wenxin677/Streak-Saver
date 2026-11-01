@@ -10,28 +10,32 @@
     {% if account.last_error %}<p class="alert alert-error" role="alert">{{ account.last_error }}</p>{% endif %}
     {% if account.is_connected %}{% include "inbox/_check_panel.html" %}{% endif %}
     <nav class="seg compact" aria-label="Filter">
-      <a href="{% url 'inbox:inbox' %}"{% if not other %} aria-current="page"{% endif %}>Streaks <span class="n">{{ streak_total }}</span></a>
-      <a href="?tab=other"{% if other %} aria-current="page"{% endif %}>No streak <span class="n">{{ other_total }}</span></a>
+      <a href="{% url 'inbox:inbox' %}"{% if not other %} aria-current="page"{% endif %}>Keeping alive <span class="n">{{ streak_total }}</span></a>
+      <a href="?tab=other"{% if other %} aria-current="page"{% endif %}>Other chats <span class="n">{{ other_total }}</span></a>
     </nav>
-    <section class="card pad list-card" aria-label="{% if other %}Chats without a streak{% else %}Chats with a streak{% endif %}">
+    <section class="card pad list-card" aria-label="{% if other %}Other chats{% else %}Chats kept alive{% endif %}">
       {% for chat in chats %}
         <div class="convo rise{% if chat.unread %} unread{% endif %}">
           <span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}</span>
           <span class="convo-text"><b>{{ chat.name }}</b><small>{{ chat.preview }}</small></span>
           <span class="convo-meta">
-            {% if chat.has_streak %}
-              <span class="tag">&#128293; {{ chat.streak_days }}</span>
+            {% if chat.has_streak %}<span class="tag">&#128293; {{ chat.streak_days }}</span>{% endif %}
+            {% if chat.keep_alive %}
               <span class="state {% if chat.pk in done %}ok{% endif %}">{% if chat.send_paused %}Paused{% elif chat.pk in done %}Sent today{% else %}Not sent today{% endif %}</span>
               <form method="post" action="{% url 'streaks:toggle_pause' chat.pk %}">
                 {% csrf_token %}
                 <button type="submit" class="btn sm line">{% if chat.send_paused %}Resume{% else %}Pause{% endif %}</button>
               </form>
             {% endif %}
+            <form method="post" action="{% url 'streaks:toggle_keep' chat.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn sm{% if not chat.keep_alive %} line{% endif %}">{% if chat.keep_alive %}Stop{% else %}Keep alive{% endif %}</button>
+            </form>
           </span>
         </div>
       {% empty %}
         <div class="empty">
-          <b>{% if other %}Every chat has a streak{% else %}No streaks yet{% endif %}</b>
+          <b>{% if other %}Every chat is kept alive{% else %}No chat picked yet{% endif %}</b>
           <p>{% if not account.is_connected %}<a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% elif account.checked_at %}Nothing to show here after the last check.{% else %}Nothing has been read yet. Press Check inbox now.{% endif %}</p>
         </div>
       {% endfor %}

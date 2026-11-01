@@ -16,13 +16,16 @@ from django.utils import timezone
 
 from inbox.adapters.base import EMOJI, TikTokError
 from inbox.adapters.fake import FakeConnector
-from inbox.tests.helpers import PASSWORD, chat, make_account
+from inbox.tests.helpers import PASSWORD, chat, keep_streaks, make_account
 from streaks import runs, services
 from streaks.models import Schedule, Send, SendRun
 
 
-def fake_chats():
-    return FakeConnector([chat("@mia", 5), chat("@leo", 2), chat("@sam")])
+def fake_chats(account):
+    """A fake inbox whose streak chats the owner has already ticked."""
+    fake = FakeConnector([chat("@mia", 5), chat("@leo", 2), chat("@sam")])
+    keep_streaks(account, fake)
+    return fake
 
 
 class SendTodayTests(TestCase):
@@ -33,7 +36,7 @@ class SendTodayTests(TestCase):
         self.schedule = Schedule.objects.create(
             account=self.account, enabled=False, send_time=later, timezone="UTC"
         )
-        self.fake = fake_chats()
+        self.fake = fake_chats(self.account)
 
     def go(self):
         return services.send_today(
@@ -96,7 +99,7 @@ class RunTests(TestCase):
 
     def test_execute_records_a_summary(self):
         run = SendRun.objects.create(account=self.account)
-        runs.execute(run.pk, connector=fake_chats(), pause=lambda: None)
+        runs.execute(run.pk, connector=fake_chats(self.account), pause=lambda: None)
         run.refresh_from_db()
         self.assertEqual(run.status, SendRun.Status.DONE)
         self.assertEqual(run.summary, "2 sent, 0 as emoji, 0 failed, 0 skipped.")
@@ -104,7 +107,7 @@ class RunTests(TestCase):
 
     def test_second_run_the_same_day_skips_everyone(self):
         first = SendRun.objects.create(account=self.account)
-        fake = fake_chats()
+        fake = fake_chats(self.account)
         runs.execute(first.pk, connector=fake, pause=lambda: None)
         second = SendRun.objects.create(account=self.account)
         runs.execute(second.pk, connector=fake, pause=lambda: None)
@@ -161,7 +164,7 @@ class RunTests(TestCase):
 class SendNowViewTests(TestCase):
     def setUp(self):
         self.account = make_account("ana")
-        self.fake = fake_chats()
+        self.fake = fake_chats(self.account)
         patcher = mock.patch.object(runs, "launcher", self.launch_now)
         patcher.start()
         self.addCleanup(patcher.stop)

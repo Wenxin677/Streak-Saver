@@ -59,6 +59,7 @@ class SendTimezoneTests(TestCase):
         inbox_services.check(self.account, FakeConnector([chat("@mia", 9)]))
         schedule = Schedule.objects.create(account=self.account, timezone=PHNOM_PENH)
         mia = self.account.conversations.get(handle="@mia")
+        mia.keep_alive = True
         mia.seen_at = utc(31, 13)
         mia.save()
         first = services.local_now(schedule, utc(31, 13)).date()
