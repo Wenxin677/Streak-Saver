@@ -18,6 +18,14 @@ if (env_file := BASE_DIR / ".env").exists():
             os.environ.setdefault(key.strip(), value.strip())
 
 
+# Playwright's sync API runs an event loop inside the thread that uses it, so
+# Django would refuse every database and cache call there with
+# SynchronousOnlyOperation: a failed check could not save its error or release
+# its lock. The app is served by WSGI (gunicorn) and has no async views, so the
+# guard has nothing to protect; the browser work runs in its own threads.
+os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "true")
+
+
 def env_bool(name, default):
     value = os.environ.get(name)
     if value is None:
