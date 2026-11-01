@@ -39,10 +39,25 @@ _READ_ROWS = """
       const own = el.tagName === "IMG" ? (el.alt || "") : text(el);
       if (flame.test(own)) { badge = own.trim(); break; }
     }
+    // TikTok's name label changes; fall back to the row's first line of text
+    // that is not the last message, the time, or the badge.
+    let name = text(row.querySelector(nameSel));
+    if (!name) {
+      const prev = new Set(row.querySelectorAll(previewSel));
+      for (const el of row.querySelectorAll("*")) {
+        if (el.children.length) continue;
+        let inPrev = false;
+        for (const p of prev) if (p.contains(el)) { inPrev = true; break; }
+        const own = text(el);
+        if (inPrev || !own || flame.test(own) || /^\d/.test(own)) continue;
+        name = own;
+        break;
+      }
+    }
     const a = row.querySelector(linkSel);
     const m = /@([A-Za-z0-9._-]+)/.exec(a ? a.getAttribute("href") || "" : "");
     return {
-      name: text(row.querySelector(nameSel)),
+      name,
       link: m ? m[1] : "",
       handle: text(row.querySelector(handleSel)),
       preview: text(row.querySelector(previewSel)),
@@ -211,6 +226,7 @@ class BrowserConnector(Connector):
 
     def inbox(self):
         page = self._messages_page()
+        self._wait_for_text(page)
         self._load_all_rows(page)
         rows = page.evaluate(
             _READ_ROWS,
@@ -248,7 +264,50 @@ class BrowserConnector(Connector):
             )
         if dropped:
             log.info("Dropped %d chat rows that repeat an earlier chat.", dropped)
+        if rows and not chats:
+            self._row_report(page, len(rows))
         return chats
+
+    @staticmethod
+    def _wait_for_text(page):
+        """Rows can show as empty placeholders first; wait until one has text."""
+        from playwright.sync_api import Error as PlaywrightError
+
+        try:
+            page.wait_for_function(
+                "(sel) => [...document.querySelectorAll(sel)]"
+                ".some((r) => r.textContent.trim())",
+                arg=sel.CHAT_ROW,
+                timeout=PAGE_WAIT_MS,
+            )
+        except PlaywrightError:  # a timeout is one too; inbox() reports it
+            pass
+
+    @staticmethod
+    def _row_report(page, count):
+        """Log the structure (no text) of a chat row that could not be read."""
+        try:
+            names = page.evaluate(
+                """(sel) => {
+                  const row = document.querySelector(sel);
+                  if (!row) return [];
+                  const out = new Set([row.tagName + "." + (row.className || "")
+                    .toString().slice(0, 60)]);
+                  for (const el of row.querySelectorAll("[data-e2e], [class]")) {
+                    out.add(el.getAttribute("data-e2e") ||
+                      ("." + el.className.toString().slice(0, 60)));
+                    if (out.size >= 40) break;
+                  }
+                  return [...out];
+                }""",
+                sel.CHAT_ROW,
+            )
+        except Exception as exc:  # noqa: BLE001 - a report must never raise
+            log.warning("Chat rows unreadable; report failed: %s", type(exc).__name__)
+            return
+        log.warning(
+            "Found %d chat rows but read no chat: row=%s", count, ",".join(names)
+        )
 
     @staticmethod
     def _chat_key(link, at, name):

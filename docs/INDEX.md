@@ -35,6 +35,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-01-read-rows-without-labels.md](changes/2026/2026-11-01-read-rows-without-labels.md): wait for rows to fill, fall back to the row's text for the name, log unreadable row structure.
 - [changes/2026/2026-11-01-inbox-load-report.md](changes/2026/2026-11-01-inbox-load-report.md): wait 45 s for the inbox; when it doesn't load, log the page's `data-e2e` names and spot a captcha.
 - [changes/2026/2026-11-01-live-chat-selectors.md](changes/2026/2026-11-01-live-chat-selectors.md): the chat list is found with TikTok's live `dm-new-conversation-*` names.
 - [changes/2026/2026-11-01-keep-session-signed-in.md](changes/2026/2026-11-01-keep-session-signed-in.md): TikTok sign-out after connecting: whole Cookie header is the first choice, the browser sends a plain Chrome user agent.
