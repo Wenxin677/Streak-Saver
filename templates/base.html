@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "historyCacheSize": 0}'>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <link rel="manifest" href="/manifest.json">
   <meta name="theme-color" content="#e9ebef">
@@ -31,7 +31,7 @@
       <div class="wrap">
         <header class="bar">
           <a href="{% url 'home' %}" class="brand"><span class="logo" aria-hidden="true">&#128293;</span><span>Streak Saver</span></a>
-          <nav class="tabs" aria-label="Main" data-tabs>
+          <nav class="tabs" aria-label="Main" data-tabs hx-boost="true">
             <span class="tab-ind" aria-hidden="true"></span>
             {% for item in nav_items %}
               <a href="{{ item.url }}"{% if nav_section == item.section %} aria-current="page"{% endif %}>{{ item.label }}</a>
@@ -64,7 +64,7 @@
       {% block content %}{% endblock %}
     </main>
     {% if user.is_authenticated %}
-      <nav class="tabbar" aria-label="Main" data-n="{{ nav_items|length }}">
+      <nav class="tabbar" aria-label="Main" data-n="{{ nav_items|length }}" hx-boost="true">
         {% for item in nav_items %}
           <a href="{{ item.url }}"{% if nav_section == item.section %} aria-current="page"{% endif %}>{{ item.label }}</a>
         {% endfor %}
