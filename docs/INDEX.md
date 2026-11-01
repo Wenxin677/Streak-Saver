@@ -53,3 +53,4 @@ These rules were carried over from the Computer Science A project, with its agen
 - [changes/2026/2026-10-31-connect-from-settings.md](changes/2026/2026-10-31-connect-from-settings.md): Settings page with a guided paste-cookie connect and Test connection.
 - [changes/2026/2026-10-31-send-now.md](changes/2026/2026-10-31-send-now.md): Send now button, schedule behind Coming soon, free Render deploy.
 - [changes/2026/2026-10-30-initial-build.md](changes/2026/2026-10-30-initial-build.md): first build, copied from the Computer Science A project.
+- [changes/2026/2026-11-01-boost-tab-links.md](changes/2026/2026-11-01-boost-tab-links.md): tab links swap the page body with htmx instead of reloading.

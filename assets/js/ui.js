@@ -85,12 +85,17 @@
     dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
   }
 
-  window.addEventListener("DOMContentLoaded", () => {
+  function init() {
     placeIndicator();
     animateNumbers();
     bars();
     tilt();
     profile();
+  }
+  window.addEventListener("DOMContentLoaded", init);
+  // Tab links are boosted by htmx: the body is swapped without a reload.
+  document.addEventListener("htmx:afterSettle", (event) => {
+    if (event.target === document.body) init();
   });
   window.addEventListener("resize", () => {
     const nav = document.querySelector(".tabs[data-tabs]");
