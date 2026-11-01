@@ -33,5 +33,11 @@ STICKER_ITEM = '[data-e2e="sticker-item"], [class*="Sticker"] img'
 # One message bubble in the open chat; counted to confirm a send (unverified).
 MESSAGE_ITEM = '[data-e2e="chat-item"], [class*="ChatItem"], [class*="MessageItem"]'
 
+# A captcha / "verify you are human" puzzle covering the page.
+CAPTCHA = (
+    '#captcha-verify-container, [id*="captcha" i], [class*="captcha" i], '
+    'iframe[src*="captcha"]'
+)
+
 # The cookie that says "signed in".
 SESSION_COOKIE = "sessionid"

@@ -13,7 +13,9 @@ from inbox.adapters.base import EMOJI, STICKER, Chat, Connector, TikTokError
 
 log = logging.getLogger(__name__)
 
-PAGE_WAIT_MS = 20_000
+# Long enough for a free Render instance (a fraction of a CPU) to render
+# TikTok's heavy Messages page; 20 s was not always enough.
+PAGE_WAIT_MS = 45_000
 STEP_WAIT_MS = 6_000
 MAX_CHATS = 200
 
@@ -48,6 +50,25 @@ _READ_ROWS = """
       badge,
     };
   });
+}
+"""
+
+
+# Runs in the page when the chat list never appeared. It reports only page
+# structure (title, data-e2e names, whether a captcha shows), never chat text,
+# so the log says what TikTok served instead without leaking messages.
+_PAGE_REPORT = """
+(captchaSel) => {
+  const names = new Set();
+  for (const el of document.querySelectorAll("[data-e2e]")) {
+    names.add(el.getAttribute("data-e2e").slice(0, 60));
+    if (names.size >= 80) break;
+  }
+  return {
+    title: (document.title || "").slice(0, 80),
+    e2e: [...names].sort(),
+    captcha: !!document.querySelector(captchaSel),
+  };
 }
 """
 
@@ -158,10 +179,33 @@ class BrowserConnector(Connector):
                 raise TikTokError(
                     "TikTok signed you out. Connect your account again."
                 ) from exc
+            report = self._page_report(page)
+            if report.get("captcha"):
+                raise TikTokError(
+                    "TikTok showed a captcha instead of your inbox. Open TikTok "
+                    "in your own browser, then connect your account again."
+                ) from exc
             raise TikTokError(
                 "The TikTok inbox didn't load. TikTok may have changed its page."
             ) from exc
         return page
+
+    @staticmethod
+    def _page_report(page):
+        """Log what the Messages page held when the chat list never showed."""
+        try:
+            report = page.evaluate(_PAGE_REPORT, sel.CAPTCHA)
+        except Exception as exc:  # noqa: BLE001 - a report must never raise
+            log.warning("Inbox didn't load; page report failed: %s", type(exc).__name__)
+            return {}
+        log.warning(
+            "Inbox didn't load: path=%s title=%r captcha=%s data-e2e=%s",
+            page.url.split("?")[0],
+            report.get("title"),
+            report.get("captcha"),
+            ",".join(report.get("e2e") or []) or "(none)",
+        )
+        return report
 
     # ---- the two calls ---------------------------------------------------
 
