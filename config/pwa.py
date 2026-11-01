@@ -8,7 +8,7 @@ from django.shortcuts import render
 from django.views.decorators.http import require_GET
 
 # Colours of app.css: --bg (light background) and --ink.
-BACKGROUND = "#f4f5f3"
+BACKGROUND = "#e9ebef"
 THEME = "#18212b"
 
 MANIFEST = {

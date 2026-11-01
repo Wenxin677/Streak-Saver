@@ -66,9 +66,9 @@ class PauseTests(TestCase):
         inbox_services.check(self.account, connector=self.fake)
         self.assertTrue(self.paused())
 
-    def test_the_home_row_says_paused(self):
-        self.assertContains(self.client.get(reverse("home")), "Not sent today")
+    def test_the_streaks_row_says_paused(self):
+        self.assertContains(self.client.get(reverse("inbox:inbox")), "Not sent today")
         self.client.post(self.url)
-        body = self.client.get(reverse("home")).content.decode()
+        body = self.client.get(reverse("inbox:inbox")).content.decode()
         self.assertIn("Paused", body)
         self.assertIn("Resume", body)

@@ -7,11 +7,12 @@
   <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <link rel="manifest" href="/manifest.json">
-  <meta name="theme-color" content="#f4f5f3">
+  <meta name="theme-color" content="#e9ebef">
   <link rel="apple-touch-icon" href="{% static 'img/apple-touch-icon.png' %}">
   <title>{% block title %}Streak Saver{% endblock %}</title>
   <script src="{% static 'js/htmx.min.js' %}" defer></script>
   <script src="{% static 'js/app.js' %}" defer></script>
+  <script src="{% static 'js/ui.js' %}" defer></script>
   <script src="{% static 'js/pwa.js' %}" defer></script>
 </head>
 <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
@@ -30,18 +31,39 @@
       <div class="wrap">
         <header class="bar">
           <a href="{% url 'home' %}" class="brand"><span class="logo" aria-hidden="true">&#128293;</span><span>Streak Saver</span></a>
-          <nav class="tabs" aria-label="Main">
+          <nav class="tabs" aria-label="Main" data-tabs>
+            <span class="tab-ind" aria-hidden="true"></span>
             {% for item in nav_items %}
               <a href="{{ item.url }}"{% if nav_section == item.section %} aria-current="page"{% endif %}>{{ item.label }}</a>
             {% endfor %}
           </nav>
-          <form method="post" action="{% url 'logout' %}" class="me">
-            {% csrf_token %}
-            <span class="name">{{ user.username }}</span>
-            <button type="submit" class="btn sm line">Log out</button>
-          </form>
+          <div class="me">
+            <button type="button" class="profile-chip" data-profile-open aria-haspopup="dialog" aria-label="Open profile">
+              <span class="avatar" aria-hidden="true">{{ user.username|slice:":1" }}</span>
+              <span class="name">{{ user.username }}</span>
+            </button>
+            <form method="post" action="{% url 'logout' %}">
+              {% csrf_token %}
+              <button type="submit" class="btn sm line">Log out</button>
+            </form>
+          </div>
         </header>
       </div>
+      <dialog class="profile" id="profile" aria-labelledby="profile-title">
+        <form method="dialog" class="profile-close"><button class="card-close" aria-label="Close profile">&times;</button></form>
+        <div class="profile-head">
+          <span class="avatar xl" aria-hidden="true">{{ user.username|slice:":1" }}</span>
+          <div><h2 id="profile-title">{{ user.username }}</h2><p class="muted">{% if profile.connected %}TikTok connected{% else %}TikTok not connected{% endif %}</p></div>
+        </div>
+        <dl class="profile-grid">
+          <div><dt>Streaks</dt><dd>{{ profile.streak_count }}</dd></div>
+          <div><dt>Best streak</dt><dd>&#128293; {{ profile.best_streak }}</dd></div>
+          <div><dt>Chats</dt><dd>{{ profile.chat_count }}</dd></div>
+          <div><dt>Last checked</dt><dd>{% if profile.checked_at %}{{ profile.checked_at|timesince }} ago{% else %}Never{% endif %}</dd></div>
+        </dl>
+        <p class="help">The TikTok handle is not read yet, so the app username is shown.</p>
+        <a href="{% url 'inbox:connection' %}" class="btn line block">TikTok settings</a>
+      </dialog>
     {% endif %}
     <main class="main wrap" id="main">
       {% block content %}{% endblock %}
