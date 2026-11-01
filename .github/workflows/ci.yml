@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [claude/focused-hamilton-raz7cr]
+    branches: [main]
 
 permissions:
   contents: read
