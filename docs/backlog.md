@@ -12,3 +12,4 @@
 | Chats beyond `MAX_CHATS` (200) lose their streak count after a check | An account with more than 200 chats |
 | The send settings form says "Pick an emoji." for any invalid field, also a bad time zone | Next change to `streaks/views.py` |
 | Khmer translation and a Get started checklist (as in the sister project) | After this batch is merged: both touch most templates |
+| A crash or restart mid-check leaves its lock held for 10 to 30 minutes, with no way to clear it | The next "already running" report with no job actually running (then a "Clear stuck run" action or a renewed lock) |
