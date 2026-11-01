@@ -120,7 +120,7 @@ def _read(html, fn):
 def _connector(page):
     connector = BrowserConnector(None)
     connector._messages_page = lambda: page
-    connector._pause = lambda page: page.wait_for_timeout(30)
+    connector._list_wait_ms = 30
     return connector
 
 
@@ -157,3 +157,27 @@ class InboxHandleTests(SimpleTestCase):
             _connector(page)._open_chat(page, "@late19")
 
         _read("", run)
+
+
+class SkipHeavyTests(SimpleTestCase):
+    def _blocked(self, checking, resource_type):
+        from unittest import mock
+
+        connector = BrowserConnector(None)
+        connector._checking = checking
+        route = mock.Mock()
+        route.request.resource_type = resource_type
+        connector._skip_heavy(route)
+        return route.abort.called and not route.continue_.called
+
+    def test_images_are_blocked_only_while_checking(self):
+        self.assertTrue(self._blocked(True, "image"))
+        self.assertFalse(self._blocked(False, "image"))
+
+    def test_media_and_fonts_are_always_blocked(self):
+        for kind in ("media", "font"):
+            self.assertTrue(self._blocked(False, kind))
+
+    def test_pages_and_scripts_are_never_blocked(self):
+        for kind in ("document", "script", "xhr", "fetch"):
+            self.assertFalse(self._blocked(True, kind))

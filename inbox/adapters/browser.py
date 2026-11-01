@@ -16,6 +16,13 @@ log = logging.getLogger(__name__)
 PAGE_WAIT_MS = 20_000
 STEP_WAIT_MS = 6_000
 MAX_CHATS = 200
+LIST_WAIT_MS = 1_000  # how long one scroll waits for more chat rows
+
+# Not needed to read the chat list or to look for the message box. Images are
+# blocked only while checking (their `alt` text stays in the page); a send
+# loads them, since the sticker panel is made of images.
+_ALWAYS_BLOCKED = {"media", "font"}
+_BLOCKED_WHILE_CHECKING = _ALWAYS_BLOCKED | {"image"}
 
 # Runs in the page. For each chat row it returns the name, @name, last message
 # and the text of the streak badge. The badge is a small element of its own that
@@ -85,7 +92,16 @@ class BrowserConnector(Connector):
     def __init__(self, state, headless=True):
         self._state = state
         self._headless = headless
+        self._list_wait_ms = LIST_WAIT_MS
+        self._checking = False  # True while reading the inbox or probing
         self._pw = self._browser = self._page = None
+
+    def _skip_heavy(self, route):
+        blocked = _BLOCKED_WHILE_CHECKING if self._checking else _ALWAYS_BLOCKED
+        if route.request.resource_type in blocked:
+            route.abort()
+        else:
+            route.continue_()
 
     # ---- browser ---------------------------------------------------------
 
@@ -104,6 +120,7 @@ class BrowserConnector(Connector):
                 locale="en-US",
                 viewport={"width": 1280, "height": 900},
             )
+            context.route("**/*", self._skip_heavy)
             self._page = context.new_page()
         except Exception as exc:
             self.close()
@@ -151,6 +168,7 @@ class BrowserConnector(Connector):
     # ---- the two calls ---------------------------------------------------
 
     def inbox(self):
+        self._checking = True
         page = self._messages_page()
         self._load_all_rows(page)
         rows = page.evaluate(
@@ -196,8 +214,19 @@ class BrowserConnector(Connector):
         """The key of a chat: its profile link, else its @name, else its name."""
         return (f"@{link}" if link else at or name)[:200]
 
-    def _pause(self, page):
-        page.wait_for_timeout(800)
+    def _wait_for_more_rows(self, page, count):
+        """Return as soon as the list has more than `count` rows, else after the
+        stall wait. New rows are noticed at once instead of after a fixed sleep."""
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+        try:
+            page.wait_for_function(
+                "([rowSel, n]) => document.querySelectorAll(rowSel).length > n",
+                arg=[sel.CHAT_ROW, count],
+                timeout=self._list_wait_ms,
+            )
+        except PlaywrightTimeout:
+            pass
 
     def _load_all_rows(self, page):
         """Scroll the chat list until it stops growing (or MAX_CHATS rows)."""
@@ -215,7 +244,7 @@ class BrowserConnector(Connector):
                 }""",
                 [sel.CHAT_ROW, sel.CHAT_LIST],
             )
-            self._pause(page)
+            self._wait_for_more_rows(page, count)
             grown = page.locator(sel.CHAT_ROW).count()
             still = 0 if grown > count else still + 1
             count = grown
@@ -253,6 +282,7 @@ class BrowserConnector(Connector):
     def send(self, handle, kind, text):
         from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
+        self._checking = False
         page = self._messages_page()
         self._open_chat(page, handle)
         try:
@@ -321,6 +351,7 @@ class BrowserConnector(Connector):
         """
         from playwright.sync_api import Error as PlaywrightError
 
+        self._checking = True
         page = self._messages_page()
         opened = box = button = False
         rows = page.query_selector_all(sel.CHAT_ROW)
