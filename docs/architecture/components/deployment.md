@@ -5,7 +5,7 @@
 ## Steps
 
 1. Create a Postgres database (Neon free, or Render Postgres). On Neon, `neon env pull` gives `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct); the project is linked by `neon.ts`.
-2. In Render: New, Blueprint, pick this repo and the branch named in `render.yaml` (`claude/focused-hamilton-raz7cr`). The service has `branch:` set to it, so it deploys from there; after merging, change it to the default branch.
+2. In Render: New, Blueprint, pick this repo and its default branch (`main`, as set by `branch:` in `render.yaml`). The service deploys from there.
 3. In the `streak-saver` environment group set `DATABASE_URL` and `FIELD_ENCRYPTION_KEY` (generate once, see `.env.example`). `SECRET_KEY` is generated.
 4. Open the web URL and sign up: the first account is allowed, later ones are closed unless `SIGNUP_OPEN=true`.
 5. Connect TikTok on the Settings page: sign in at tiktok.com in your browser, copy the `sessionid` cookie value (developer tools, Application or Storage, Cookies) and paste it there, then press **Test connection**. If checks or sends fail with "signed you out", or TikTok doesn't accept the pasted cookie, run `manage.py tiktok_login` on your own computer and upload `tiktok-session.json` under "Advanced" on the same page ([ADR-0004](../../decisions/ADR-0004-paste-cookie-connect.md)).
