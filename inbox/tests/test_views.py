@@ -25,10 +25,10 @@ class InboxViewTests(TestCase):
         self.client.login(username="ana", password=PASSWORD)
         body = self.client.get(reverse("inbox:inbox")).content.decode()
         self.assertIn("Mia", body)
-        self.assertIn("Sam", body)
-        only = self.client.get(reverse("inbox:inbox") + "?streaks=1").content.decode()
-        self.assertIn("Mia", only)
-        self.assertNotIn("Sam", only)
+        self.assertNotIn("Sam", body)
+        other = self.client.get(reverse("inbox:inbox") + "?tab=other").content.decode()
+        self.assertIn("Sam", other)
+        self.assertNotIn("Mia", other)
 
     def test_another_users_chats_are_never_shown(self):
         make_account("bob")

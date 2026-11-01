@@ -7,6 +7,8 @@ from django.views.decorators.http import require_GET, require_POST
 from inbox import checks, services
 from inbox.adapters import TikTokError
 from inbox.forms import PasteForm, SessionUploadForm
+from streaks import services as streak_services
+from streaks.models import Send
 
 
 def _is_htmx(request):
@@ -38,17 +40,31 @@ def _card(account):
 
 @login_required
 def inbox(request):
+    """The Streaks page: chats with a streak, or the chats without one."""
     account = services.account_for(request.user)
-    chats = account.conversations.all()
-    if request.GET.get("streaks"):
-        chats = chats.filter(streak_days__gt=0)
+    all_chats = account.conversations.all()
+    other = request.GET.get("tab") == "other"
+    streak_chats = all_chats.filter(streak_days__gt=0)
+    other_chats = all_chats.filter(streak_days=0)
+    done = set()
+    if not other:
+        schedule = streak_services.schedule_for(account)
+        today = streak_services.local_now(schedule).date()
+        done = set(
+            Send.objects.filter(conversation__in=streak_chats, day=today)
+            .exclude(status=Send.Status.FAILED)
+            .values_list("conversation_id", flat=True)
+        )
     return render(
         request,
         "inbox/inbox.html",
         {
             "account": account,
-            "chats": chats,
-            "only_streaks": bool(request.GET.get("streaks")),
+            "chats": other_chats if other else streak_chats,
+            "other": other,
+            "streak_total": streak_chats.count(),
+            "other_total": other_chats.count(),
+            "done": done,
             **_check_panel(account),
         },
     )
