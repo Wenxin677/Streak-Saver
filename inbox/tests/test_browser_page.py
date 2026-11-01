@@ -188,11 +188,34 @@ class UnknownLabelTests(SimpleTestCase):
             from unittest import mock
 
             from inbox.adapters import browser
+            from inbox.adapters.base import TikTokError
 
-            with mock.patch.object(browser, "PAGE_WAIT_MS", 300):
-                self.assertEqual(self._inbox(html), [])
+            with (
+                mock.patch.object(browser, "PAGE_WAIT_MS", 300),
+                self.assertRaisesMessage(TikTokError, "Found 0 chats (1 rows") as err,
+            ):
+                self._inbox(html)
         self.assertIn("Found 1 chat rows but read no chat", "\n".join(logs.output))
         self.assertIn(".Ic", "\n".join(logs.output))
+        self.assertIn(".Ic", err.exception.user_message)
+
+    def test_page_with_no_rows_shows_its_labels_on_the_card(self):
+        from unittest import mock
+
+        from inbox.adapters import browser
+        from inbox.adapters.base import TikTokError
+
+        html = '<title>Messages</title><div data-e2e="dm-x">private</div>'
+        with (
+            mock.patch.object(browser, "PAGE_WAIT_MS", 300),
+            self.assertLogs("inbox.adapters.browser", "WARNING"),
+            self.assertRaises(TikTokError) as err,
+        ):
+            self._inbox(html)
+        msg = err.exception.user_message
+        self.assertIn("0 rows", msg)
+        self.assertIn("dm-x", msg)
+        self.assertNotIn("private", msg)
 
 
 class ShadowDomTests(SimpleTestCase):
