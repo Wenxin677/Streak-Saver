@@ -45,3 +45,11 @@ envVarGroups:
         sync: false
       - key: TIKTOK_ADAPTER
         value: playwright
+      # Optional: secret for the cron endpoint (automatic sending on the free
+      # plan) and Telegram alerts. Leave empty to keep them off.
+      - key: CRON_SECRET
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false

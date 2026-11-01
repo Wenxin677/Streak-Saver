@@ -35,6 +35,17 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-10-31-local-day-timezone.md](changes/2026/2026-10-31-local-day-timezone.md): the time zone is in the "What to send" card, so "today" is the owner's day, not UTC.
+- [changes/2026/2026-10-31-send-run-heartbeat.md](changes/2026/2026-10-31-send-run-heartbeat.md): a long Send now run beats in the cache and is not marked failed while it still sends.
+- [changes/2026/2026-10-31-verify-sticker-send.md](changes/2026/2026-10-31-verify-sticker-send.md): a send is confirmed by counting messages; an unconfirmed sticker falls back to the emoji.
+- [changes/2026/2026-10-31-stale-streaks.md](changes/2026/2026-10-31-stale-streaks.md): chats missing from a check lose their streak count.
+- [changes/2026/2026-10-31-full-inbox-stable-handles.md](changes/2026/2026-10-31-full-inbox-stable-handles.md): the chat list is scrolled to the end; chats are keyed on the profile link.
+- [changes/2026/2026-10-31-reuse-messages-page.md](changes/2026/2026-10-31-reuse-messages-page.md): the Messages page is reused between sends.
+- [changes/2026/2026-10-31-cron-endpoint.md](changes/2026/2026-10-31-cron-endpoint.md): `POST /streaks/cron/run/` with a secret, called by a GitHub Actions timer, runs the schedule on the free plan.
+- [changes/2026/2026-10-31-telegram-alerts.md](changes/2026/2026-10-31-telegram-alerts.md): Telegram alerts for a sign-out, a chat that failed 3 times, and a lost streak.
+- [changes/2026/2026-10-31-check-inbox-dry-run.md](changes/2026/2026-10-31-check-inbox-dry-run.md): Check inbox now on the Inbox page; Test connection also does a dry run that sends nothing.
+- [changes/2026/2026-10-31-pause-chats-and-install.md](changes/2026/2026-10-31-pause-chats-and-install.md): pause one chat; the site is installable (manifest, service worker, offline page).
+- [changes/2026/2026-10-31-batch-docs-and-ci.md](changes/2026/2026-10-31-batch-docs-and-ci.md): shared docs, env vars and the CI workflow for the ten changes above.
 - [changes/2026/2026-10-31-connect-from-settings.md](changes/2026/2026-10-31-connect-from-settings.md): Settings page with a guided paste-cookie connect and Test connection.
 - [changes/2026/2026-10-31-send-now.md](changes/2026/2026-10-31-send-now.md): Send now button, schedule behind Coming soon, free Render deploy.
 - [changes/2026/2026-10-30-initial-build.md](changes/2026/2026-10-30-initial-build.md): first build, copied from the Computer Science A project.
