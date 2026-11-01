@@ -1,7 +1,4 @@
-from django.db.models import Max
 from django.urls import reverse
-
-from inbox.models import Conversation, TikTokAccount
 
 # (section, label, url name)
 NAV = (
@@ -10,20 +7,6 @@ NAV = (
     ("schedule", "Auto-reply", "streaks:schedule"),
     ("connection", "Settings", "inbox:connection"),
 )
-
-
-def _profile(user):
-    """What the profile card shows. The TikTok handle is not stored."""
-    account = TikTokAccount.objects.filter(owner=user).first()
-    chats = account.conversations.all() if account else Conversation.objects.none()
-    streaks = chats.filter(streak_days__gt=0)
-    return {
-        "connected": bool(account and account.is_connected),
-        "checked_at": account.checked_at if account else None,
-        "chat_count": chats.count(),
-        "streak_count": streaks.count(),
-        "best_streak": streaks.aggregate(best=Max("streak_days"))["best"] or 0,
-    }
 
 
 def nav_section(request):
@@ -41,8 +24,4 @@ def nav_section(request):
     items = tuple(
         {"section": s, "label": label, "url": reverse(url)} for s, label, url in NAV
     )
-    return {
-        "nav_section": section,
-        "nav_items": items,
-        "profile": _profile(user),
-    }
+    return {"nav_section": section, "nav_items": items}

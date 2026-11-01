@@ -38,7 +38,7 @@
             {% endfor %}
           </nav>
           <div class="me">
-            <button type="button" class="profile-chip" data-profile-open aria-haspopup="dialog" aria-label="Open profile">
+            <button type="button" class="profile-chip" data-profile-open aria-haspopup="dialog" aria-label="Open profile" hx-get="{% url 'inbox:profile' %}" hx-target="#profile-body" hx-trigger="click">
               <span class="avatar" aria-hidden="true">{{ user.username|slice:":1" }}</span>
               <span class="name">{{ user.username }}</span>
             </button>
@@ -53,14 +53,9 @@
         <form method="dialog" class="profile-close"><button class="card-close" aria-label="Close profile">&times;</button></form>
         <div class="profile-head">
           <span class="avatar xl" aria-hidden="true">{{ user.username|slice:":1" }}</span>
-          <div><h2 id="profile-title">{{ user.username }}</h2><p class="muted">{% if profile.connected %}TikTok connected{% else %}TikTok not connected{% endif %}</p></div>
+          <h2 id="profile-title">{{ user.username }}</h2>
         </div>
-        <dl class="profile-grid">
-          <div><dt>Streaks</dt><dd>{{ profile.streak_count }}</dd></div>
-          <div><dt>Best streak</dt><dd>&#128293; {{ profile.best_streak }}</dd></div>
-          <div><dt>Chats</dt><dd>{{ profile.chat_count }}</dd></div>
-          <div><dt>Last checked</dt><dd>{% if profile.checked_at %}{{ profile.checked_at|timesince }} ago{% else %}Never{% endif %}</dd></div>
-        </dl>
+        <div id="profile-body" aria-live="polite"><p class="muted profile-state">Loading&hellip;</p></div>
         <p class="help">The TikTok handle is not read yet, so the app username is shown.</p>
         <a href="{% url 'inbox:connection' %}" class="btn line block">TikTok settings</a>
       </dialog>

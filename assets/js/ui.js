@@ -1,32 +1,29 @@
 // Motion and small interactions. Everything here is optional: the pages work without it.
 (() => {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const store = {
-    get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
-    set: (k, v) => { try { sessionStorage.setItem(k, v); } catch { /* storage can be blocked */ } },
-  };
-
-  // The tab pill slides from the tab you left to the tab you are on.
+  
+  // The tab pill slides to a tab the moment it is clicked, before the next page
+  // arrives, so the switch feels instant even when the server is slow. The new
+  // page draws the pill already in place (the current link carries the same
+  // background until this script runs).
   function placeIndicator() {
     const nav = document.querySelector(".tabs[data-tabs]");
     const ind = nav && nav.querySelector(".tab-ind");
     const cur = nav && nav.querySelector('a[aria-current="page"]');
     if (!ind || !cur) return;
-    const at = (a) => `translateX(${a.offsetLeft}px)`;
+    ind.style.transition = "none";
     ind.style.width = cur.offsetWidth + "px";
-    const from = store.get("tab-from");
-    const prev = from && Array.from(nav.querySelectorAll("a")).find((a) => a.textContent.trim() === from);
-    if (prev && prev !== cur && !reduce) {
-      ind.style.transition = "none";
-      ind.style.transform = at(prev);
-      ind.style.width = prev.offsetWidth + "px";
-      ind.getBoundingClientRect();
-      ind.style.transition = "";
-    }
-    ind.style.transform = at(cur);
-    ind.style.width = cur.offsetWidth + "px";
+    ind.style.transform = `translateX(${cur.offsetLeft}px)`;
+    ind.getBoundingClientRect();
+    ind.style.transition = "";
     ind.classList.add("on");
-    store.set("tab-from", cur.textContent.trim());
+    nav.addEventListener("click", (e) => {
+      const link = e.target.closest("a");
+      if (!link || link === cur || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+      ind.style.width = link.offsetWidth + "px";
+      ind.style.transform = `translateX(${link.offsetLeft}px)`;
+      nav.querySelectorAll("a").forEach((a) => a.classList.toggle("pending", a === link));
+    });
   }
 
   // Numbers count up, the ring fills and the bars grow.
