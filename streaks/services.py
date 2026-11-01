@@ -16,7 +16,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from core.limits import one_at_a_time
+from core.limits import one_at_a_time, renew
 from inbox import services as inbox_services
 from inbox.adapters import TikTokError, connector_for
 from inbox.adapters.base import EMOJI, STICKER
@@ -29,7 +29,16 @@ MAX_TRIES = 3  # failed attempts per chat per day
 FRESH = timedelta(minutes=10)  # how old a check may be when we send
 RETRY_AFTER = timedelta(minutes=5)  # after a failed check, wait before the next
 PAUSE_SECONDS = (4.0, 9.0)  # between two sends, so it doesn't look like a bot
-RUN_LOCK_SECONDS = 30 * 60
+RUN_LOCK_SECONDS = 30 * 60  # longest a run may last (see streaks/runs.py)
+# The per-account lock is a lease the run renews at every step, so a run that
+# died frees it after this long, not after RUN_LOCK_SECONDS. Longer than the
+# slowest single step (a page load, a check, a pause).
+LOCK_LEASE_SECONDS = 3 * 60
+
+
+def lock_key(account):
+    """The per-account lock a send and a Test connection both take."""
+    return f"streak-run:{account.pk}"
 
 
 def local_now(schedule, now=None):
@@ -107,16 +116,23 @@ def send_today(account, schedule, now=None, connector=None, pause=None):
     always closed.
     """
     day = local_now(schedule, now).date()
-    with one_at_a_time(f"streak-run:{account.pk}", RUN_LOCK_SECONDS) as got:
+    key = lock_key(account)
+    with one_at_a_time(key, LOCK_LEASE_SECONDS) as got:
         if not got:
             return None
         own = connector is None
-        pause = pause if pause is not None else _pause
+        inner = pause if pause is not None else _pause
+
+        def pause():
+            renew(key, LOCK_LEASE_SECONDS)
+            inner()
+
         made = []
         try:
             connector = connector or connector_for(account)
             inbox_services.check(account, connector)
             for chat in pending(account, day):
+                renew(key, LOCK_LEASE_SECONDS)
                 if made:
                     pause()
                 made.append(send_one(schedule, connector, chat, day))

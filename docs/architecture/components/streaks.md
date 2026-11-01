@@ -5,7 +5,7 @@ Built 2026-10-30; Send now added 2026-10-31. Code: `streaks/`.
 ## Data
 
 - `Schedule` (one per account): `enabled`, `send_time` and `timezone` (the owner's), `kind` (sticker or emoji), `text` (the emoji), `emoji_fallback`, `last_done_day`.
-- `SendRun`: one press of Send now: `status` (running, done, failed), `started_at`, `finished_at`, a user-safe `summary`. A partial unique constraint allows one running row per account. The thread beats in the cache (`send-run-beat:<run id>`) at the start and before each pause; a run is reported failed when read after 10 minutes without a beat, or after 30 minutes in all (when the per-account lock expires).
+- `SendRun`: one press of Send now: `status` (running, done, failed), `started_at`, `finished_at`, a user-safe `summary`. A partial unique constraint allows one running row per account. The thread beats in the cache (`send-run-beat:<run id>`) at the start and before each pause; a run is reported failed when read after 10 minutes without a beat, or after 30 minutes in all.
 - `Send`: one try for one chat on one local day: `sent`, `sent_emoji` or `failed`, a safe error text, the streak length at the time.
 
 - `Conversation.send_paused` (inbox): a chat the owner paused with the Pause button on the Streaks page; the daily send skips it, and a check keeps the flag.
@@ -21,7 +21,7 @@ The job is `services.send_today(account, schedule)`: take the lock, check the in
 4. A failed chat is retried on later rounds, at most 3 failures per day.
 5. A sticker that can't be sent falls back to the emoji when `emoji_fallback` is on; the `Send` row says `sent_emoji` and keeps the reason. With it off, the send is `failed`.
 6. Once nobody is left to send to, `last_done_day` is set and the worker stops touching TikTok until tomorrow. Saving the schedule clears it.
-7. A failed check backs off 5 minutes; two runners never send at once (lock per account).
+7. A failed check backs off 5 minutes; two runners never send at once (lock per account). The lock is a 3-minute lease the run renews before each send and pause, so a run that died frees it within 3 minutes ([change](../../changes/2026/2026-11-01-lock-lease.md)).
 8. 4 to 9 seconds of pause between sends.
 
 ## Send now

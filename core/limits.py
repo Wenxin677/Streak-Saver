@@ -25,6 +25,17 @@ def one_at_a_time(key, seconds):
         cache.delete(key)
 
 
+def renew(key, seconds):
+    """Extend a lock this caller holds by `seconds` from now.
+
+    A job that renews often can hold a short lock for as long as it lives; if
+    the process dies, the lock lapses after `seconds` instead of the longest
+    run. Does nothing if the lock already lapsed (returns False), so it never
+    takes a lock someone else may hold now.
+    """
+    return cache.touch(key, seconds)
+
+
 def count_in_window(key, seconds):
     """Add one to the counter under `key` and return the new count.
 

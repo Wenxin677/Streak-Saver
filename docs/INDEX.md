@@ -35,6 +35,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-01-lock-lease.md](changes/2026/2026-11-01-lock-lease.md): the send lock is a 3-minute lease the run renews, so a dead run frees it sooner than 30 minutes.
 - [changes/2026/2026-10-31-local-day-timezone.md](changes/2026/2026-10-31-local-day-timezone.md): the time zone is in the "What to send" card, so "today" is the owner's day, not UTC.
 - [changes/2026/2026-10-31-send-run-heartbeat.md](changes/2026/2026-10-31-send-run-heartbeat.md): a long Send now run beats in the cache and is not marked failed while it still sends.
 - [changes/2026/2026-10-31-verify-sticker-send.md](changes/2026/2026-10-31-verify-sticker-send.md): a send is confirmed by counting messages; an unconfirmed sticker falls back to the emoji.

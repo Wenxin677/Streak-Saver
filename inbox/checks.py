@@ -14,7 +14,7 @@ import threading
 from django.core.cache import cache
 from django.db import connection
 
-from core.limits import one_at_a_time
+from core.limits import one_at_a_time, renew
 from inbox import services
 from inbox.adapters import TikTokError, connector_for
 from inbox.models import TikTokAccount
@@ -22,6 +22,9 @@ from inbox.models import TikTokAccount
 log = logging.getLogger(__name__)
 
 MARKER_SECONDS = services.CHECK_LOCK_SECONDS  # a dead process frees it by itself
+# The send lock taken here is a lease (the same length as in streaks/services.py)
+# renewed between steps, so a dead process frees it quickly.
+LOCK_LEASE_SECONDS = 3 * 60
 BUSY_NOTE = "A check or a send is already running. Try again in a minute."
 
 
@@ -89,9 +92,10 @@ def execute(account_id, connector=None, probe=False):
     try:
         # The key a send takes (streaks.services.send_today); inbox must not
         # import streaks, so the string is written out here.
-        with one_at_a_time(f"streak-run:{account.pk}", MARKER_SECONDS) as got:
+        key = f"streak-run:{account.pk}"
+        with one_at_a_time(key, LOCK_LEASE_SECONDS) as got:
             if got:
-                _check_and_probe(account, connector, probe)
+                _check_and_probe(account, connector, probe, key)
             else:
                 cache.set(_busy_key(account), BUSY_NOTE, MARKER_SECONDS)
     except Exception:  # noqa: BLE001 - the thread must never die loudly
@@ -100,7 +104,7 @@ def execute(account_id, connector=None, probe=False):
         cache.delete(_running_key(account))
 
 
-def _check_and_probe(account, connector, probe):
+def _check_and_probe(account, connector, probe, key):
     own = None
     try:
         if probe and connector is None:
@@ -109,6 +113,7 @@ def _check_and_probe(account, connector, probe):
             except TikTokError:
                 connector = None  # check() meets the same error and records it
         services.check(account, connector)
+        renew(key, LOCK_LEASE_SECONDS)
         if probe and connector is not None:
             _probe(account, connector)
     except TikTokError as exc:
