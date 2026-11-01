@@ -35,6 +35,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-01-log-login-redirect.md](changes/2026/2026-11-01-log-login-redirect.md): a signed-out check logs the login page path it was sent to.
 - [changes/2026/2026-11-01-async-guard-stuck-lock.md](changes/2026/2026-11-01-async-guard-stuck-lock.md): a failed check no longer leaves its lock held (Django's async guard disabled for the browser threads).
 - [changes/2026/2026-11-01-dashboard-and-streaks-page.md](changes/2026/2026-11-01-dashboard-and-streaks-page.md): Dashboard first, Inbox becomes Streaks (streak / no streak), profile card, tab and dashboard animations.
 - [changes/2026/2026-11-01-homeshare-gui.md](changes/2026/2026-11-01-homeshare-gui.md): new GUI: floating pill bar, blue pill buttons, highlighted headline, hero with a phone card.
