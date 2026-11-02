@@ -1238,3 +1238,9 @@ a.row.hoverable:hover { background: var(--soft); transform: translateX(4px); }
 .edit-days input { width: 5.5em; }
 .edit-check { display: inline-flex; align-items: center; gap: 6px; }
 @media (max-width: 720px) { .edit-row { flex-wrap: wrap; } .edit-fields { justify-content: flex-start; width: 100%; } }
+
+.laptop-card pre { margin: 6px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--soft); overflow-x: auto; font-size: 13px; }
+.server-connect summary { cursor: pointer; list-style: none; }
+.server-connect summary::-webkit-details-marker { display: none; }
+.server-connect summary h2 { display: inline; margin: 0; }
+.server-connect[open] summary { margin-bottom: 12px; }

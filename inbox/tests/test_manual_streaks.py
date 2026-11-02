@@ -201,3 +201,20 @@ class ShowsStateTests(TestCase):
         self.make(is_group=True)
         self.assertContains(self.client.get(reverse("inbox:inbox")), "Group")
         self.assertContains(self.client.get(reverse("home")), "Group")
+
+
+class SettingsPageTests(TestCase):
+    def test_laptop_bot_comes_first_and_the_cookie_form_is_still_there(self):
+        account = make_account("kim", connected=False)
+        self.client.force_login(account.owner)
+        body = self.client.get(reverse("inbox:connection")).content.decode()
+        self.assertIn("streak_bot.py --dry-run", body)
+        self.assertIn("laptop/images/", body)
+        self.assertLess(body.index("Laptop bot"), body.index('name="cookie"'))
+        self.assertNotIn('<details class="card pad server-connect" open', body)
+
+    def test_a_connected_account_keeps_the_server_section_open(self):
+        account = make_account("lou")
+        self.client.force_login(account.owner)
+        body = self.client.get(reverse("inbox:connection")).content.decode()
+        self.assertIn('server-connect" open', body)
