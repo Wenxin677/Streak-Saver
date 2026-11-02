@@ -18,6 +18,7 @@ These rules were carried over from the Computer Science A project, with its agen
 - [architecture/overview.md](architecture/overview.md): what the app does, stack, apps, layout, the one daily flow.
 - [architecture/components/inbox.md](architecture/components/inbox.md): the TikTok connection (paste cookie or saved session), Test connection, the browser connector, inbox checks, streak detection.
 - [architecture/components/streaks.md](architecture/components/streaks.md): Send now, the schedule (off by default), the daily send rules, the optional `streak_run` worker.
+- [architecture/components/laptop-bot.md](architecture/components/laptop-bot.md): experimental pyautogui bot that runs on the owner's laptop and clicks through the browser.
 - [architecture/components/deployment.md](architecture/components/deployment.md): Render (free web service, optional worker), env vars, connecting TikTok on a server.
 
 ## Decisions (`decisions/`)

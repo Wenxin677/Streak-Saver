@@ -12,3 +12,6 @@ snapshot.html
 snapshot.png
 .neon
 node_modules/
+
+# Screenshots may show contact names.
+laptop/images/*.png
