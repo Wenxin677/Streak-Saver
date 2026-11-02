@@ -18,7 +18,7 @@ These rules were carried over from the Computer Science A project, with its agen
 - [architecture/overview.md](architecture/overview.md): what the app does, stack, apps, layout, the one daily flow.
 - [architecture/components/inbox.md](architecture/components/inbox.md): the TikTok connection (paste cookie or saved session), Test connection, the browser connector, inbox checks, streak detection.
 - [architecture/components/streaks.md](architecture/components/streaks.md): Send now, the schedule (off by default), the daily send rules, the optional `streak_run` worker.
-- [architecture/components/laptop-bot.md](architecture/components/laptop-bot.md): experimental pyautogui bot that runs on the owner's laptop and clicks through the browser.
+- [architecture/components/laptop-bot.md](architecture/components/laptop-bot.md): experimental pyautogui bot that runs on the owner's laptop and clicks through the browser; the local helper behind the Settings buttons; guided capture.
 - [architecture/components/deployment.md](architecture/components/deployment.md): Render (free web service, optional worker), env vars, connecting TikTok on a server.
 
 ## Decisions (`decisions/`)
@@ -26,6 +26,7 @@ These rules were carried over from the Computer Science A project, with its agen
 - [decisions/ADR-0001-tiktok-via-browser.md](decisions/ADR-0001-tiktok-via-browser.md): TikTok has no inbox API, so a signed-in headless browser does the work.
 - [decisions/ADR-0002-worker-on-render.md](decisions/ADR-0002-worker-on-render.md): a separate always-on worker sends at the set time (partly superseded by ADR-0003).
 - [decisions/ADR-0004-paste-cookie-connect.md](decisions/ADR-0004-paste-cookie-connect.md): connect TikTok by pasting the login cookie on the Settings page; OAuth and a remote browser rejected.
+- [decisions/ADR-0005-local-laptop-helper.md](decisions/ADR-0005-local-laptop-helper.md): a token- and origin-guarded helper on 127.0.0.1 lets the Settings page start the laptop bot.
 - [decisions/ADR-0003-send-now-free-hosting.md](decisions/ADR-0003-send-now-free-hosting.md): Send now on the free web service; the schedule waits for a worker.
 
 ## Security, testing
@@ -36,6 +37,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-02-laptop-helper-button.md](changes/2026/2026-11-02-laptop-helper-button.md): "Run on my laptop" and "Test run" buttons on Settings, the local helper, and the guided picture capture.
 - [changes/2026/2026-11-02-settings-laptop-bot-first.md](changes/2026/2026-11-02-settings-laptop-bot-first.md): Settings leads with the laptop bot steps; the cookie connection is optional and collapsed.
 - [changes/2026/2026-11-02-set-streaks-by-hand.md](changes/2026/2026-11-02-set-streaks-by-hand.md): TikTok's web page shows no streaks, so the owner types them in; grey flame while a reply is owed; Group tag.
 - [changes/2026/2026-11-01-show-empty-inbox-report.md](changes/2026/2026-11-01-show-empty-inbox-report.md): a check with no chats is an error that shows rows, build and page labels on screen.
