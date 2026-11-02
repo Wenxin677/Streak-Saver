@@ -4,13 +4,29 @@
   <section class="intro">
     <p class="kicker">Settings</p>
     <h1>{% if account.is_connected %}Your TikTok account{% else %}Connect TikTok{% endif %}</h1>
-    <p class="lead">One TikTok account per user. Streak Saver acts as a browser signed in to it.</p>
+    <p class="lead">The recommended way is the laptop bot: it uses the TikTok you are already signed in to on your own computer, so nothing is stored here. Connecting the server with a cookie is optional.</p>
   </section>
   <div class="narrow stack">
+    <section class="card pad laptop-card" id="laptop" aria-label="Laptop bot">
+      <div class="card-head"><h2>Laptop bot</h2><span class="chip chip-ok">Recommended</span></div>
+      <p class="help why">It runs on your own laptop. It opens TikTok Messages in your normal browser, finds the chats with a streak flame by looking at the screen, and clicks the sticker in each one, like you would by hand. No cookie or password is sent to this site.</p>
+      <ol class="cookie-steps">
+        <li><b>Get the code.</b> On your laptop, in the project folder:<pre><code>git pull
+uv sync --group laptop</code></pre></li>
+        <li><b>Cut three small screenshots</b> from your own screen and save them in <code>laptop/images/</code>: <code>streak.png</code> (the flame next to a chat name), <code>sticker_button.png</code> (the sticker button beside the message box) and <code>sticker.png</code> (the sticker to send). Use the same browser zoom (100%) and screen scaling you will run with.</li>
+        <li><b>Sign in</b> to <code>tiktok.com</code> in your default browser.</li>
+        <li><b>Try it without sending.</b> It opens each streak chat and the sticker panel, and sends nothing:<pre><code>uv run --group laptop python laptop/streak_bot.py --dry-run</code></pre></li>
+        <li><b>Run it for real</b>, once a day:<pre><code>uv run --group laptop python laptop/streak_bot.py</code></pre></li>
+      </ol>
+      <p class="help">Keep your hands off the mouse while it runs. To stop it at once, push the mouse into a corner of the screen. The laptop has to be on and awake. Details: <code>docs/architecture/components/laptop-bot.md</code>.</p>
+      <p class="help">TikTok's web page does not show streak days. After a check you can <a href="{% url 'inbox:edit' %}">type them in by hand</a>.</p>
+      <p class="alert alert-warn honest">The bot has not been run against the real TikTok yet: the first run may need the screenshots recut or the waits adjusted. TikTok's terms don't allow automated use, so your account could be limited; keep to one send a day.</p>
+    </section>
+
     {% include "inbox/_account_card.html" %}
 
-    <section class="card pad" id="{% if account.is_connected %}replace{% else %}connect{% endif %}">
-      <div class="card-head"><h2>{% if account.is_connected %}Replace the connection{% else %}Connect your TikTok{% endif %}</h2></div>
+    <details class="card pad server-connect"{% if account.is_connected %} open{% endif %}>
+      <summary><h2 id="{% if account.is_connected %}replace{% else %}connect{% endif %}">{% if account.is_connected %}Replace the server connection{% else %}Optional: connect the server with a cookie{% endif %}</h2></summary>
       <p class="help why">Why a cookie? TikTok's official "Log in with TikTok" cannot read messages or streaks, so this app cannot use it. Instead you copy one login cookie from your own browser and paste it here. It works like your password: it is stored encrypted, only used to read your inbox and send the streak message, and Disconnect deletes it. Never paste it anywhere else.</p>
       <ol class="cookie-steps">
         <li><b>Sign in.</b> Open <code>tiktok.com</code> in a normal browser tab and sign in to the account you want to keep alive.</li>
@@ -36,6 +52,6 @@
           <div class="form-actions"><button type="submit" class="btn line">Upload</button></div>
         </form>
       </details>
-    </section>
+    </details>
   </div>
 {% endblock %}

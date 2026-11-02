@@ -36,6 +36,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-02-settings-laptop-bot-first.md](changes/2026/2026-11-02-settings-laptop-bot-first.md): Settings leads with the laptop bot steps; the cookie connection is optional and collapsed.
 - [changes/2026/2026-11-02-set-streaks-by-hand.md](changes/2026/2026-11-02-set-streaks-by-hand.md): TikTok's web page shows no streaks, so the owner types them in; grey flame while a reply is owed; Group tag.
 - [changes/2026/2026-11-01-show-empty-inbox-report.md](changes/2026/2026-11-01-show-empty-inbox-report.md): a check with no chats is an error that shows rows, build and page labels on screen.
 - [changes/2026/2026-11-01-shadow-dom-rows.md](changes/2026/2026-11-01-shadow-dom-rows.md): chat rows are read through Playwright locators, which reach into shadow DOM.
