@@ -10,10 +10,10 @@
 The server's headless browser may be refused by TikTok (datacenter address, headless browser). A real browser on the owner's own screen avoids that. Trade-off: it is slower and more fragile than Playwright, and takes over the mouse while it runs.
 
 ## Setup
-1. Install the optional dependencies (pyautogui, opencv-python, Pillow). Not yet added to `pyproject.toml`: needs the owner's approval.
+1. Install the optional `laptop` group (pyautogui, opencv-python, Pillow; approved by the owner): `uv sync --group laptop`. Plain `uv sync`, the Dockerfile and CI do not install it.
 2. Cut three small screenshots from your own screen into `laptop/images/`: `streak.png` (the flame beside a chat name), `sticker_button.png`, `sticker.png`. Cut them at the same browser zoom and screen scaling you run with.
 3. Sign in to tiktok.com in your default browser.
-4. `python laptop/streak_bot.py --dry-run` first (sends nothing), then without the flag.
+4. `uv run --group laptop python laptop/streak_bot.py --dry-run` first (sends nothing), then without the flag.
 
 ## Safety
 Push the mouse into a screen corner to stop it (pyautogui fail-safe). Once a day at most (ADR-0001). The pictures in `laptop/images/` may show contact names: do not commit them.

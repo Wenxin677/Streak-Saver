@@ -20,6 +20,12 @@ package = false
 dev = [
     "ruff>=0.16.10",
 ]
+# Only for laptop/streak_bot.py; the server and CI do not install it.
+laptop = [
+    "opencv-python>=4.10",
+    "pillow>=11",
+    "pyautogui>=0.9.54",
+]
 
 [tool.ruff]
 target-version = "py314"
