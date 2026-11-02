@@ -41,6 +41,14 @@ The Inbox page has **Check inbox now** (the same background check as Test connec
 
 `browser.py` runs one page script over every chat row. The streak badge is a small element of its own holding only a flame and a number. The script **skips the name, @name and last-message elements** and returns the first remaining element whose text (or image alt) is exactly flame plus number. `streak.parse_badge()` turns that text into days; text with anything around the flame and number is not a badge (a contact typing "🔥 99" cannot create a streak). Both are tested, the script in a real Chromium on a page shaped like the inbox (`inbox/tests/test_browser_page.py`).
 
+## Streaks set by hand, waiting for a reply, groups
+
+TikTok's web page shows no streak, so the **Set streaks** page (`inbox:edit`, linked from the Streaks page) lists every chat from the last check. The owner types the days for each chat that has one, ticks **Group** for group chats, and ticks "They sent a video, I haven't replied" where it applies. `services.set_streaks` saves it for the owner's own chats only; a value that is not a whole number from 0 to 9999 saves nothing.
+
+- A typed streak has `streak_manual = True`. A check keeps it when the page shows no badge; a badge TikTok does show replaces it; a chat missing from a check keeps it.
+- `awaiting_reply` shows the flame grey (`.flame.dim`) and the state "Waiting for your reply". A check sets it for an unread chat whose last-message line mentions a video (text guess, unverified); only a successful send or the owner clears it, so the flame lights up after the app replies.
+- Group chats show a **Group** tag (set by hand).
+
 ## Not verified against the real TikTok
 
 No TikTok account was available when this was built. The selectors in `selectors.py` are best guesses. If a check says "the TikTok inbox didn't load", run `manage.py tiktok_snapshot --user <name>`, read `snapshot.html`/`snapshot.png`, and fix `selectors.py`. Treat the first real run as a test.

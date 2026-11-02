@@ -72,6 +72,25 @@ def inbox(request):
 
 
 @login_required
+def edit_streaks(request):
+    """Every chat from the last check, so the owner can say which have a streak
+    (TikTok's web page does not show it), how many days, which are groups and
+    which are waiting for a reply."""
+    account = services.account_for(request.user)
+    if request.method == "POST":
+        try:
+            services.set_streaks(account, request.POST)
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Streaks saved.")
+            return redirect("inbox:inbox")
+        return redirect("inbox:edit")
+    chats = sorted(account.conversations.all(), key=lambda c: c.name.casefold())
+    return render(request, "inbox/edit.html", {"account": account, "chats": chats})
+
+
+@login_required
 @sensitive_post_parameters("cookie", "session")
 def connection(request):
     account = services.account_for(request.user)

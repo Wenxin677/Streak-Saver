@@ -9,6 +9,7 @@
   <div class="narrow stack">
     {% if account.last_error %}<p class="alert alert-error" role="alert">{{ account.last_error }}</p>{% endif %}
     {% if account.is_connected %}{% include "inbox/_check_panel.html" %}{% endif %}
+    {% if account.checked_at %}<p class="help">TikTok's web page does not show streaks. <a href="{% url 'inbox:edit' %}">Set streaks by hand</a>: pick the chats that have one and how many days.</p>{% endif %}
     <nav class="seg compact" aria-label="Filter">
       <a href="{% url 'inbox:inbox' %}"{% if not other %} aria-current="page"{% endif %}>Streaks <span class="n">{{ streak_total }}</span></a>
       <a href="?tab=other"{% if other %} aria-current="page"{% endif %}>No streak <span class="n">{{ other_total }}</span></a>
@@ -17,11 +18,11 @@
       {% for chat in chats %}
         <div class="convo rise{% if chat.unread %} unread{% endif %}">
           <span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}</span>
-          <span class="convo-text"><b>{{ chat.name }}</b><small>{{ chat.preview }}</small></span>
+          <span class="convo-text"><b>{{ chat.name }}{% if chat.is_group %} <span class="tag group">Group</span>{% endif %}</b><small>{{ chat.preview }}</small></span>
           <span class="convo-meta">
             {% if chat.has_streak %}
-              <span class="tag">&#128293; {{ chat.streak_days }}</span>
-              <span class="state {% if chat.pk in done %}ok{% endif %}">{% if chat.send_paused %}Paused{% elif chat.pk in done %}Sent today{% else %}Not sent today{% endif %}</span>
+              <span class="tag"><span class="flame{% if chat.awaiting_reply %} dim{% endif %}"{% if chat.awaiting_reply %} title="They sent something. Reply to light it up."{% endif %}>&#128293;</span> {{ chat.streak_days }}</span>
+              <span class="state {% if chat.pk in done %}ok{% endif %}">{% if chat.send_paused %}Paused{% elif chat.awaiting_reply and chat.pk not in done %}Waiting for your reply{% elif chat.pk in done %}Sent today{% else %}Not sent today{% endif %}</span>
               <form method="post" action="{% url 'streaks:toggle_pause' chat.pk %}">
                 {% csrf_token %}
                 <button type="submit" class="btn sm line">{% if chat.send_paused %}Resume{% else %}Pause{% endif %}</button>

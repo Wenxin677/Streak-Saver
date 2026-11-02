@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Set streaks - Streak Saver{% endblock %}
+{% block content %}
+  <section class="intro">
+    <p class="kicker">TikTok</p>
+    <h1>Set your <mark>streaks</mark></h1>
+    <p class="lead">TikTok's web page does not show streaks, so tell the app. Type the days next to each chat that has one and leave the rest empty.</p>
+  </section>
+  <div class="narrow stack">
+    {% if chats %}
+      <form method="post" class="card pad list-card" aria-label="Streaks by chat">
+        {% csrf_token %}
+        {% for chat in chats %}
+          <div class="convo edit-row">
+            <span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}</span>
+            <span class="convo-text"><b>{{ chat.name }}</b><small>{{ chat.preview }}</small></span>
+            <span class="edit-fields">
+              <label class="edit-days">&#128293; <input type="number" name="days-{{ chat.pk }}" min="0" max="9999" inputmode="numeric" placeholder="days"{% if chat.streak_days %} value="{{ chat.streak_days }}"{% endif %} aria-label="Streak days with {{ chat.name }}"></label>
+              <label class="edit-check"><input type="checkbox" name="group-{{ chat.pk }}"{% if chat.is_group %} checked{% endif %}> Group</label>
+              <label class="edit-check"><input type="checkbox" name="waiting-{{ chat.pk }}"{% if chat.awaiting_reply %} checked{% endif %}> They sent a video, I haven't replied</label>
+            </span>
+          </div>
+        {% endfor %}
+        <p class="help">A chat marked as waiting shows a grey flame. Once the app sends to it, the flame lights up again.</p>
+        <div class="form-actions"><button type="submit" class="btn">Save</button> <a href="{% url 'inbox:inbox' %}" class="btn line">Cancel</a></div>
+      </form>
+    {% else %}
+      <div class="empty">
+        <b>No chats yet</b>
+        <p>{% if account.is_connected %}Press Check inbox now on the <a href="{% url 'inbox:inbox' %}">Streaks page</a> first.{% else %}<a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p>
+      </div>
+    {% endif %}
+  </div>
+{% endblock %}

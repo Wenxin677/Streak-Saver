@@ -19,3 +19,12 @@ def parse_badge(text):
         return 0
     days = int(found.group(1) or found.group(2))
     return min(days, MAX_DAYS)
+
+
+_VIDEO = re.compile(r"\bvideo\b", re.IGNORECASE)
+
+
+def looks_like_video(preview):
+    """True when a chat's last-message line mentions a video ("[Video]",
+    "sent a video"). A guess from the preview text; the owner can correct it."""
+    return bool(_VIDEO.search(preview or ""))

@@ -43,6 +43,14 @@ class Conversation(models.Model):
     unread = models.BooleanField(default=False)
     # Days of the streak, 0 when the chat has none.
     streak_days = models.PositiveIntegerField(default=0)
+    # The owner typed the streak in (TikTok's web page shows none). A badge TikTok
+    # does show replaces it; a check without a badge leaves it alone.
+    streak_manual = models.BooleanField(default=False)
+    # A group chat (set by the owner).
+    is_group = models.BooleanField(default=False)
+    # They sent something (a video) that the owner has not answered yet: the flame
+    # shows grey until a send goes through.
+    awaiting_reply = models.BooleanField(default=False)
     seen_at = models.DateTimeField()  # last check that listed this chat
     # The owner left this chat out of the daily message.
     send_paused = models.BooleanField(default=False)

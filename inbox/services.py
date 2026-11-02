@@ -89,25 +89,61 @@ def _record(account, message):
 @transaction.atomic
 def _store(account, chats):
     now = timezone.now()
+    known = {c.handle: c for c in Conversation.objects.filter(account=account)}
     for chat in chats:
+        days = streak.parse_badge(chat.streak_badge)
+        old = known.get(chat.handle)
+        manual = bool(old and old.streak_manual)
+        if days:
+            manual = False  # TikTok's own badge wins over the owner's number
+        elif manual:
+            days = old.streak_days
+        defaults = {
+            "name": chat.name,
+            "preview": chat.preview,
+            "last_message_at": chat.last_at,
+            "unread": chat.unread,
+            "streak_days": days,
+            "streak_manual": manual,
+            "seen_at": now,
+        }
+        if chat.unread and streak.looks_like_video(chat.preview):
+            defaults["awaiting_reply"] = True  # cleared by a send or by the owner
         Conversation.objects.update_or_create(
-            account=account,
-            handle=chat.handle,
-            defaults={
-                "name": chat.name,
-                "preview": chat.preview,
-                "last_message_at": chat.last_at,
-                "unread": chat.unread,
-                "streak_days": streak.parse_badge(chat.streak_badge),
-                "seen_at": now,
-            },
+            account=account, handle=chat.handle, defaults=defaults
         )
     if chats:
         # A streak chat missing from a non-empty check has ended or left the list.
-        Conversation.objects.filter(account=account, streak_days__gt=0).exclude(
-            handle__in=[chat.handle for chat in chats]
-        ).update(streak_days=0)
+        # A streak the owner typed in stays until the owner changes it.
+        Conversation.objects.filter(
+            account=account, streak_days__gt=0, streak_manual=False
+        ).exclude(handle__in=[chat.handle for chat in chats]).update(streak_days=0)
     account.last_error = ""
     account.checked_at = now
     account.save(update_fields=["last_error", "checked_at"])
+    return len(chats)
+
+
+def set_streaks(account, data):
+    """Apply the owner's answers from the "Set streaks" page.
+
+    `data` holds `days-<pk>`, `group-<pk>` and `waiting-<pk>` per chat. Only the
+    account's own chats are touched. Raises ValueError (text safe to show) for a
+    days value that isn't a whole number from 0 to 9999; then nothing is saved.
+    """
+    chats = list(account.conversations.all())
+    for chat in chats:
+        raw = (data.get(f"days-{chat.pk}") or "").strip()
+        if raw and not (raw.isascii() and raw.isdigit() and len(raw) <= 4):
+            raise ValueError(
+                f"Streak days for {chat.name} must be a number, 0 to 9999."
+            )
+        days = int(raw) if raw else 0
+        chat.streak_days = days
+        chat.streak_manual = days > 0
+        chat.is_group = f"group-{chat.pk}" in data
+        chat.awaiting_reply = days > 0 and f"waiting-{chat.pk}" in data
+    Conversation.objects.bulk_update(
+        chats, ["streak_days", "streak_manual", "is_group", "awaiting_reply"]
+    )
     return len(chats)

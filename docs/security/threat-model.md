@@ -18,6 +18,7 @@ Assets: the saved TikTok session (as strong as the password), the TikTok account
 | T12 | Telegram alerts leak data or the bot token | Opt-in (both env vars set); only contact display names and user-safe errors are sent; the token is env-only, never logged (only the exception class is); sent on commit, at most once per kind per day | `streaks/tests/test_alerts.py` |
 | T13 | The service worker keeps a signed-in page, or a pause toggles someone else's chat | The worker stores only `/static/` files and the public offline page; navigations are network-only; POST and htmx requests are never handled. `toggle_pause` looks the chat up through the user's own account (404 otherwise) | `accounts/tests/test_pwa.py`, `streaks/tests/test_pause.py` |
 | T14 | The dry run in Test connection sends something | `probe()` opens a chat and looks for the box and the sticker button; it never clicks the button, types or presses Enter; it runs under the per-account send lock | `inbox/tests/test_check_dry_run.py` |
+| T15 | The Set streaks page changes someone else's chats, or bad input corrupts them | Login required; only `account.conversations` of the signed-in user are read and written (other pks in the POST are ignored); days must be ASCII digits, at most 4, else nothing is saved; CSRF on the form | `inbox/tests/test_manual_streaks.py` (another user untouched, bad numbers save nothing, login required) |
 
 Accepted risk: with Telegram alerts on, contact display names are sent to Telegram.
 

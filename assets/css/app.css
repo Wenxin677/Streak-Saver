@@ -1228,3 +1228,13 @@ a.row.hoverable:hover { background: var(--soft); transform: translateX(4px); }
 .tabs a.pending { color: var(--views); font-weight: 600; }
 .profile-state { margin: 0 0 14px; }
 .profile-head { margin-bottom: 8px; }
+
+/* Flame: grey while a reply is owed, lit once the app has answered. */
+.flame { display: inline-block; transition: filter .3s ease; }
+.flame.dim { filter: grayscale(1) brightness(.45); }
+.tag.group { padding: 1px 8px; font-size: 12px; background: var(--soft); color: var(--ink-2); vertical-align: middle; }
+.edit-row { align-items: center; }
+.edit-fields { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 14px; font-size: 13.5px; color: var(--ink-3); }
+.edit-days input { width: 5.5em; }
+.edit-check { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 720px) { .edit-row { flex-wrap: wrap; } .edit-fields { justify-content: flex-start; width: 100%; } }
