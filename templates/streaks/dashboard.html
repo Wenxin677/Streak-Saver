@@ -54,7 +54,7 @@
       <div class="card-head"><h2>Top streaks</h2><a href="{% url 'inbox:inbox' %}" class="link">All streaks</a></div>
       {% for chat in top_chats %}
         <a href="{% url 'inbox:inbox' %}" class="row hoverable">
-          <span class="t">&#128293; {{ chat.streak_days }} &middot; {{ chat.name }}</span>
+          <span class="t"><span class="flame{% if chat.awaiting_reply %} dim{% endif %}">&#128293;</span> {{ chat.streak_days }} &middot; {{ chat.name }}{% if chat.is_group %} <span class="tag group">Group</span>{% endif %}</span>
           <span class="v">{% if chat.send_paused %}Paused{% endif %}</span>
         </a>
       {% empty %}

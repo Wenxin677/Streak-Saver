@@ -74,6 +74,9 @@ def send_one(schedule, connector, chat, day):
             status, error = Send.Status.SENT_EMOJI, exc.user_message
     except TikTokError as exc:
         status, error = Send.Status.FAILED, exc.user_message
+    if status != Send.Status.FAILED and chat.awaiting_reply:
+        chat.awaiting_reply = False  # we answered: the flame lights up again
+        chat.save(update_fields=["awaiting_reply"])
     return Send.objects.create(
         conversation=chat,
         day=day,

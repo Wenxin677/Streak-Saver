@@ -13,3 +13,5 @@
 | The send settings form says "Pick an emoji." for any invalid field, also a bad time zone | Next change to `streaks/views.py` |
 | Khmer translation and a Get started checklist (as in the sister project) | After this batch is merged: both touch most templates |
 | A crash or restart mid-check leaves its lock held for 10 to 30 minutes, with no way to clear it | The next "already running" report with no job actually running (then a "Clear stuck run" action or a renewed lock) |
+| Detect group chats from the page instead of by hand | The first real check shows what a group row looks like (`manage.py tiktok_snapshot`) |
+| Grow a typed streak by one for each day a send goes through (it goes stale now) | The owner reports numbers drifting from TikTok's |
