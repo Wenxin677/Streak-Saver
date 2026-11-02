@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Max
@@ -90,6 +91,17 @@ def edit_streaks(request):
     return render(request, "inbox/edit.html", {"account": account, "chats": chats})
 
 
+def _helper_command(request):
+    """The one command that starts laptop/helper.py for this site."""
+    command = (
+        "uv run --group laptop python laptop/helper.py "
+        f"--site {request.scheme}://{request.get_host()}"
+    )
+    if settings.LAPTOP_HELPER_PORT != 8765:
+        command += f" --port {settings.LAPTOP_HELPER_PORT}"
+    return command
+
+
 @login_required
 @sensitive_post_parameters("cookie", "session")
 def connection(request):
@@ -118,7 +130,13 @@ def connection(request):
     return render(
         request,
         "inbox/connection.html",
-        {**_card(account), "paste": paste, "upload": upload},
+        {
+            **_card(account),
+            "paste": paste,
+            "upload": upload,
+            "helper_port": settings.LAPTOP_HELPER_PORT,
+            "helper_command": _helper_command(request),
+        },
     )
 
 

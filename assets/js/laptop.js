@@ -1,0 +1,165 @@
+// Settings page: talks to the laptop helper (laptop/helper.py) on 127.0.0.1.
+// Everything is written with textContent; nothing from the helper becomes HTML.
+(function () {
+  "use strict";
+  var box = document.getElementById("helper");
+  if (!box) return;
+
+  var KEY = "laptopHelperToken";
+  var base = box.dataset.url;
+  var input = document.getElementById("helper-token");
+  var out = document.getElementById("helper-status");
+  var runBtn = document.getElementById("helper-run");
+  var testBtn = document.getElementById("helper-test");
+  var forgetBtn = document.getElementById("helper-forget");
+  var timer = null;
+
+  function load() {
+    try { return window.localStorage.getItem(KEY) || ""; } catch (e) { return ""; }
+  }
+  function save(value) {
+    try {
+      if (value) window.localStorage.setItem(KEY, value);
+      else window.localStorage.removeItem(KEY);
+    } catch (e) { /* the page works without storage */ }
+  }
+
+  // show("text", state) or show([text, {code: "command"}, text], state)
+  function show(parts, state) {
+    out.textContent = "";
+    out.dataset.state = state || "";
+    [].concat(parts).forEach(function (part) {
+      if (typeof part === "string") {
+        out.appendChild(document.createTextNode(part));
+      } else {
+        var code = document.createElement("code");
+        code.textContent = part.code;
+        out.appendChild(code);
+      }
+    });
+  }
+
+  function busy(on) {
+    runBtn.disabled = on;
+    testBtn.disabled = on;
+  }
+
+  function call(method, path, body) {
+    var controller = new AbortController();
+    var stop = setTimeout(function () { controller.abort(); }, 6000);
+    var options = {
+      method: method,
+      signal: controller.signal,
+      headers: { Authorization: "Bearer " + input.value.trim() },
+    };
+    if (body !== undefined) {
+      options.headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(body);
+    }
+    return fetch(base + path, options)
+      .then(function (r) {
+        return r.text().then(function (text) {
+          var data = null;
+          try { data = text ? JSON.parse(text) : null; } catch (e) { /* not JSON */ }
+          return { status: r.status, data: data };
+        });
+      })
+      .finally(function () { clearTimeout(stop); });
+  }
+
+  function notRunning() {
+    show(["Cannot reach the helper. Start it on your laptop with ",
+      { code: box.dataset.start },
+      " and keep that window open. (If it is running, it was started for a different site address.)"], "error");
+  }
+  function wrongToken() {
+    show("The helper refused the token. Paste the token it printed when it first started " +
+      "(it is also in its config folder, file streak-saver/helper-token). " +
+      "If the token is right, the helper was started with a different --site.", "error");
+  }
+  function missingImages(names) {
+    show(["Pictures missing: " + names.join(", ") + ". Cut them with ",
+      { code: box.dataset.capture }, "."], "error");
+  }
+  function counts(r) {
+    var label = r.dry_run ? "Test run done: " : "Done: ";
+    var tail = r.dry_run ? " would be sent, " : " sent, ";
+    return label + r.sent + tail + r.skipped + " skipped or failed.";
+  }
+  function finished(r) {
+    if (r.problem) show(r.problem, "error");
+    else show(counts(r), r.ok ? "ok" : "error");
+  }
+
+  // Look at the helper and say what is wrong, or that it is ready.
+  function check(thenRunning) {
+    return call("GET", "/status").then(function (res) {
+      if (res.status === 403) { wrongToken(); return null; }
+      if (res.status !== 200 || !res.data) { show("The helper gave an unexpected answer.", "error"); return null; }
+      var s = res.data;
+      if (s.running) { poll(); return s; }
+      if (!s.gui_installed) {
+        show(["The laptop packages are missing. Run ", { code: "uv sync --group laptop" }, "."], "error");
+        return null;
+      }
+      var missing = Object.keys(s.images).filter(function (n) { return !s.images[n]; });
+      if (missing.length) { missingImages(missing); return null; }
+      if (!thenRunning) {
+        if (s.last) finished(s.last);
+        else show("Helper ready. Press a button.", "ok");
+      }
+      return s;
+    }, function () { notRunning(); return null; });
+  }
+
+  function poll() {
+    busy(true);
+    show("Running. Do not touch the mouse; a screen corner stops it.", "busy");
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      call("GET", "/status").then(function (res) {
+        if (res.status === 200 && res.data && res.data.running) { poll(); return; }
+        busy(false);
+        if (res.status === 200 && res.data && res.data.last) finished(res.data.last);
+        else if (res.status === 403) wrongToken();
+        else show("The run ended without a result. Look at the helper's window.", "error");
+      }, function () {
+        busy(false);
+        show("Lost contact with the helper. Is the laptop awake and the helper still running?", "error");
+      });
+    }, 2000);
+  }
+
+  function start(dryRun) {
+    if (!input.value.trim()) { show("Paste the helper token first.", "error"); return; }
+    if (!dryRun && !window.confirm("This takes over your mouse for a few minutes and sends the sticker in each streak chat. Continue?")) return;
+    save(input.value.trim());
+    busy(true);
+    show("Checking the helper...", "busy");
+    check(true).then(function (s) {
+      if (!s) { busy(false); return; }
+      if (s.running) return;
+      return call("POST", "/run", { dry_run: dryRun }).then(function (res) {
+        if (res.status === 202) poll();
+        else if (res.status === 409) poll();
+        else if (res.status === 403) { busy(false); wrongToken(); }
+        else if (res.status === 422 && res.data && res.data.missing) { busy(false); missingImages(res.data.missing); }
+        else { busy(false); show((res.data && res.data.error) || "The helper refused the request.", "error"); }
+      }, function () { busy(false); notRunning(); });
+    });
+  }
+
+  runBtn.addEventListener("click", function () { start(false); });
+  testBtn.addEventListener("click", function () { start(true); });
+  forgetBtn.addEventListener("click", function () {
+    save("");
+    input.value = "";
+    show("Token forgotten from this browser.", "");
+  });
+
+  var saved = load();
+  if (saved) {
+    input.value = saved;
+    check(false);
+  }
+})();

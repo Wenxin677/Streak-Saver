@@ -86,8 +86,12 @@ MIDDLEWARE = [
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
 ]
 
+# The Settings page talks to the laptop helper (laptop/helper.py) on this port.
+LAPTOP_HELPER_PORT = int(os.environ.get("LAPTOP_HELPER_PORT", "8765"))
+
 SECURE_CSP = {
     "default-src": [CSP.SELF],
+    "connect-src": [CSP.SELF, f"http://127.0.0.1:{LAPTOP_HELPER_PORT}"],
     "script-src": [CSP.SELF],
     "style-src": [CSP.SELF],
     "img-src": [CSP.SELF, "data:"],

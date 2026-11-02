@@ -1244,3 +1244,14 @@ a.row.hoverable:hover { background: var(--soft); transform: translateX(4px); }
 .server-connect summary::-webkit-details-marker { display: none; }
 .server-connect summary h2 { display: inline; margin: 0; }
 .server-connect[open] summary { margin-bottom: 12px; }
+
+.helper { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.helper h3 { margin: 0 0 6px; font-size: 16px; }
+.helper-token { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; align-items: center; margin: 12px 0; }
+.helper-token label { grid-column: 1 / -1; font-weight: 600; font-size: 15px; }
+.helper-token input { width: 100%; padding: 10px 12px; border-radius: 11px; background: var(--soft); font-size: 15px; }
+.helper-status { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--soft); font-size: 15px; }
+.helper-status[data-state="ok"] { background: var(--ok-soft); color: var(--ok); }
+.helper-status[data-state="error"] { background: var(--bad-soft); color: var(--bad); }
+.helper-status[data-state="busy"] { background: var(--sold-soft); color: var(--warn-ink); }
+.helper-status code { white-space: pre-wrap; word-break: break-all; }

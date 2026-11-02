@@ -1,7 +1,7 @@
 from dataclasses import replace
 from datetime import date
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -218,3 +218,38 @@ class SettingsPageTests(TestCase):
         self.client.force_login(account.owner)
         body = self.client.get(reverse("inbox:connection")).content.decode()
         self.assertIn('server-connect" open', body)
+
+
+class LaptopHelperCardTests(TestCase):
+    def page(self):
+        account = make_account("kim", connected=False)
+        self.client.force_login(account.owner)
+        return self.client.get(reverse("inbox:connection"))
+
+    def test_the_card_has_both_buttons_and_the_start_command(self):
+        body = self.page().content.decode()
+        self.assertIn("Run on my laptop", body)
+        self.assertIn("Test run (sends nothing)", body)
+        self.assertIn(
+            "uv run --group laptop python laptop/helper.py --site http://testserver",
+            body,
+        )
+        self.assertIn('data-url="http://127.0.0.1:8765"', body)
+        self.assertIn("laptop/helper.py capture", body)
+        self.assertIn("js/laptop.js", body)
+
+    def test_the_manual_steps_and_the_cookie_form_are_kept(self):
+        body = self.page().content.decode()
+        self.assertIn("streak_bot.py --dry-run", body)
+        self.assertIn('name="cookie"', body)
+
+    def test_the_script_may_reach_the_helper_and_only_it(self):
+        policy = self.page().headers["Content-Security-Policy"]
+        self.assertIn("connect-src 'self' http://127.0.0.1:8765", policy)
+        self.assertNotIn("'unsafe-inline'", policy)
+
+    def test_a_custom_port_changes_the_command(self):
+        with override_settings(LAPTOP_HELPER_PORT=9000):
+            body = self.page().content.decode()
+        self.assertIn("--port 9000", body)
+        self.assertIn('data-url="http://127.0.0.1:9000"', body)
