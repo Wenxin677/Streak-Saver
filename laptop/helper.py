@@ -1,0 +1,506 @@
+"""A small local helper so the Settings page can start the laptop bot.
+
+The website cannot move your mouse. This helper runs on your laptop, listens
+only on 127.0.0.1, and starts streak_bot when the Settings page asks it to.
+
+    uv run --group laptop python laptop/helper.py --site https://YOUR-SITE
+    uv run --group laptop python laptop/helper.py capture
+
+The first start makes a random token, saves it in your config folder (mode 600)
+and prints it once. Paste it into the Settings page. Every request must carry
+that token and come from the page at --site, and the Host header must be the
+loopback address, so a stranger's web page (or a DNS-rebinding trick) cannot
+make the mouse click.
+
+`capture` is a wizard that cuts the three pictures the bot needs from your
+screen (see docs/architecture/components/laptop-bot.md).
+"""
+
+import argparse
+import hmac
+import importlib.util
+import json
+import os
+import secrets
+import sys
+import threading
+import time
+import traceback
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+try:
+    from laptop import streak_bot
+except ImportError:  # run as `python laptop/helper.py`
+    import streak_bot
+
+HOST = "127.0.0.1"
+DEFAULT_PORT = 8765
+# The only body is {"dry_run": true}; anything bigger is refused unread.
+MAX_BODY = 1024
+SOCKET_TIMEOUT = 10
+TOKEN_MIN_LENGTH = 32
+
+# Sizes of a cut picture, in screenshot pixels, per side.
+MIN_SIDE = 8
+MAX_SIDE = 400
+COUNTDOWN = 5
+
+
+# ----- the token ---------------------------------------------------------
+
+
+def config_dir(environ=None, platform=None):
+    environ = os.environ if environ is None else environ
+    platform = platform or sys.platform
+    if platform == "win32" and environ.get("APPDATA"):
+        base = Path(environ["APPDATA"])
+    elif environ.get("XDG_CONFIG_HOME"):
+        base = Path(environ["XDG_CONFIG_HOME"])
+    else:
+        base = Path.home() / ".config"
+    return base / "streak-saver"
+
+
+def load_or_create_token(path):
+    """Return (token, created). A new token is written with mode 600."""
+    try:
+        existing = path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        existing = ""
+    if len(existing) >= TOKEN_MIN_LENGTH:
+        return existing, False
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    token = secrets.token_urlsafe(32)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    fd = os.open(path, flags, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(token + "\n")
+    os.chmod(path, 0o600)
+    return token, True
+
+
+def normalise_origin(value):
+    """`https://Example.com/` -> `https://example.com`, as a browser sends it.
+
+    Raises ValueError for anything that is not a plain origin. Plain http is
+    only accepted for the loopback address (local development).
+    """
+    parts = urlsplit((value or "").strip())
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("--site must look like https://your-site.example.com")
+    if parts.path not in ("", "/") or parts.query or parts.fragment:
+        raise ValueError("--site must be only the origin, with no path")
+    if parts.username or parts.password:
+        raise ValueError("--site must not contain a user name or password")
+    host = parts.hostname.lower()
+    if parts.scheme == "http" and host not in ("127.0.0.1", "localhost"):
+        raise ValueError("--site must be https (http only for localhost)")
+    default = 443 if parts.scheme == "https" else 80
+    port = parts.port
+    shown = f"[{host}]" if ":" in host else host
+    suffix = f":{port}" if port and port != default else ""
+    return f"{parts.scheme}://{shown}{suffix}"
+
+
+# ----- the request logic (no sockets) ------------------------------------
+
+
+@dataclass
+class Response:
+    status: int
+    body: dict | None = None
+    headers: dict = field(default_factory=dict)
+
+
+def _gui_installed():
+    return importlib.util.find_spec("pyautogui") is not None
+
+
+def safe_problem(exc):
+    """Words for the page. Never the exception text, only what to do."""
+    name = type(exc).__name__
+    if name == "FailSafeException":
+        return "Stopped: the mouse was moved into a screen corner."
+    if isinstance(exc, ImportError):
+        return "The laptop packages are missing. Run: uv sync --group laptop"
+    return "The run stopped on an error. Look at the helper's terminal window."
+
+
+class HelperCore:
+    """Auth, routing and run state. `run_bot(dry_run)` returns a streak_bot.Result."""
+
+    def __init__(
+        self, *, token, site, images, run_bot, port=DEFAULT_PORT, gui_installed=None
+    ):
+        if len(token) < TOKEN_MIN_LENGTH:
+            raise ValueError("token too short")
+        self._token = token.encode("utf-8")
+        self.site = normalise_origin(site)
+        self.images = Path(images)
+        self.run_bot = run_bot
+        self.port = port
+        self.gui_installed = gui_installed or _gui_installed
+        self._lock = threading.Lock()
+        self._running = False
+        self._last = None
+        self._thread = None
+
+    # -- checks
+
+    def _host_ok(self, headers):
+        allowed = {f"{HOST}:{self.port}", f"localhost:{self.port}"}
+        return headers.get("host", "").lower() in allowed
+
+    def _origin_ok(self, headers):
+        return headers.get("origin", "") == self.site
+
+    def _token_ok(self, headers):
+        scheme, _, given = headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer":
+            return False
+        return hmac.compare_digest(given.strip().encode("utf-8"), self._token)
+
+    def _cors(self):
+        return {
+            "Access-Control-Allow-Origin": self.site,
+            "Access-Control-Allow-Private-Network": "true",
+            "Vary": "Origin",
+        }
+
+    @staticmethod
+    def _denied(headers=None):
+        # No detail on purpose: it must not help a guesser.
+        return Response(403, None, headers or {})
+
+    # -- entry point
+
+    def handle(self, method, path, headers, read_body=lambda n: b""):
+        """`headers` has lower-case names; `read_body(n)` returns n body bytes."""
+        if not self._host_ok(headers) or not self._origin_ok(headers):
+            return self._denied()
+        cors = self._cors()
+        if method == "OPTIONS":
+            return Response(
+                204,
+                None,
+                {
+                    **cors,
+                    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+                    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+                    "Access-Control-Max-Age": "600",
+                },
+            )
+        if not self._token_ok(headers):
+            return self._denied(cors)
+        route = {
+            ("GET", "/status"): lambda: self._status(),
+            ("GET", "/result"): lambda: self._result(),
+            ("POST", "/run"): lambda: self._run(headers, read_body),
+        }.get((method, path))
+        if route is None:
+            known = path in ("/status", "/result", "/run")
+            response = Response(405 if known else 404, {"error": "Not available."})
+        else:
+            response = route()
+        response.headers = {**cors, **response.headers}
+        return response
+
+    # -- endpoints
+
+    def _status(self):
+        present = {name: (self.images / name).is_file() for name in streak_bot.NEEDED}
+        gui = bool(self.gui_installed())
+        with self._lock:
+            running, last = self._running, self._last
+        return Response(
+            200,
+            {
+                "ready": gui and all(present.values()),
+                "gui_installed": gui,
+                "running": running,
+                "images": present,
+                "last": last,
+            },
+        )
+
+    def _result(self):
+        with self._lock:
+            running, last = self._running, self._last
+        if running:
+            return Response(409, {"error": "A run is in progress."})
+        if last is None:
+            return Response(404, {"error": "No finished run yet."})
+        return Response(200, last)
+
+    def _run(self, headers, read_body):
+        length = headers.get("content-length", "")
+        if not length.isascii() or not length.isdigit():
+            return Response(400, {"error": "Send a JSON body."})
+        if int(length) > MAX_BODY:
+            return Response(413, {"error": "The request is too large."})
+        try:
+            data = json.loads(read_body(int(length)) or b"null")
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or not isinstance(data.get("dry_run"), bool):
+            return Response(400, {"error": "dry_run must be true or false."})
+        missing = streak_bot.missing_images(self.images)
+        if missing:
+            return Response(422, {"error": "Pictures are missing.", "missing": missing})
+        if not self.gui_installed():
+            return Response(422, {"error": "The laptop packages are missing."})
+        with self._lock:
+            if self._running:
+                return Response(409, {"error": "A run is already in progress."})
+            self._running = True
+            self._thread = threading.Thread(
+                target=self._work, args=(data["dry_run"],), daemon=True
+            )
+            self._thread.start()
+        return Response(202, {"started": True, "dry_run": data["dry_run"]})
+
+    def _work(self, dry_run):
+        try:
+            result = self.run_bot(dry_run)
+            last = {
+                "dry_run": dry_run,
+                "ok": result.ok,
+                "sent": len(result.sent),
+                "skipped": len(result.failed),
+                "problem": result.problem,
+            }
+        except Exception as exc:
+            traceback.print_exc()
+            last = {
+                "dry_run": dry_run,
+                "ok": False,
+                "sent": 0,
+                "skipped": 0,
+                "problem": safe_problem(exc),
+            }
+        with self._lock:
+            self._last = last
+            self._running = False
+
+    def wait(self, timeout=None):
+        """For tests: wait for the background run to end."""
+        thread = self._thread
+        if thread:
+            thread.join(timeout)
+
+
+# ----- the sockets -------------------------------------------------------
+
+
+def make_handler(core):
+    class Handler(BaseHTTPRequestHandler):
+        timeout = SOCKET_TIMEOUT
+        protocol_version = "HTTP/1.0"
+
+        def _dispatch(self):
+            headers = {k.lower(): v for k, v in self.headers.items()}
+            response = core.handle(
+                self.command, self.path, headers, lambda n: self.rfile.read(n)
+            )
+            payload = (
+                b"" if response.body is None else json.dumps(response.body).encode()
+            )
+            self.send_response(response.status)
+            if payload:
+                self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for name, value in response.headers.items():
+                self.send_header(name, value)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(payload)
+
+        do_GET = do_POST = do_OPTIONS = do_HEAD = _dispatch
+        do_PUT = do_DELETE = do_PATCH = _dispatch
+
+        def log_message(self, format, *args):
+            pass  # nothing about requests is printed or kept
+
+    return Handler
+
+
+def make_server(core, port):
+    """Bind to the loopback address only. Port 0 picks a free one (tests)."""
+    server = ThreadingHTTPServer((HOST, port), make_handler(core))
+    server.daemon_threads = True
+    core.port = server.server_address[1]
+    return server
+
+
+def real_runner(images, confidence):
+    def run(dry_run):
+        time.sleep(streak_bot.START_DELAY)
+        screen = streak_bot.RealScreen(confidence)
+        return streak_bot.Bot(screen, images, dry_run=dry_run).run()
+
+    return run
+
+
+# ----- guided capture ----------------------------------------------------
+
+CAPTURES = (
+    (
+        "streak.png",
+        "the streak FLAME next to a chat name",
+        "Open TikTok Messages with a streak chat visible.",
+    ),
+    (
+        "sticker_button.png",
+        "the STICKER BUTTON beside the message box",
+        "Open a streak chat so its message box is visible.",
+    ),
+    (
+        "sticker.png",
+        "the STICKER you want sent",
+        "Open a streak chat and click the sticker button so the sticker panel is open.",
+    ),
+)
+
+
+def order_corners(first, second):
+    """Two mouse positions in any order -> (left, top, right, bottom)."""
+    (x1, y1), (x2, y2) = first, second
+    return (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
+
+
+def screenshot_box(corners, scale):
+    """Mouse-space corners -> pixels of the screenshot, which can be larger."""
+    return tuple(round(value * scale) for value in corners)
+
+
+def check_size(box):
+    """None when the cut is a sensible size, else a sentence saying what is wrong."""
+    width, height = box[2] - box[0], box[3] - box[1]
+    if width <= 0 or height <= 0:
+        return "The two corners are the same spot. Try again."
+    if width < MIN_SIDE or height < MIN_SIDE:
+        return f"{width}x{height} px is too small. Include a little more around it."
+    if width > MAX_SIDE or height > MAX_SIDE:
+        return f"{width}x{height} px is too big. Cut only the item itself."
+    return None
+
+
+def capture_one(screen, name, what, intro, *, ask, say, sleep, folder):
+    """Cut one picture. Returns True when saved, False when the owner skips it."""
+    target = folder / name
+    while True:
+        say(f"\n=== {name}: {what} ===\n{intro}")
+        if target.is_file():
+            say(f"({name} exists; the new one replaces it only if you keep it.)")
+        points = []
+        for corner in ("TOP-LEFT", "BOTTOM-RIGHT"):
+            ask(
+                f"Hover the mouse over the {corner} corner of {what}, "
+                "then press Enter here: "
+            )
+            points.append(tuple(screen.gui.position()))
+        box = screenshot_box(order_corners(*points), screen.scale)
+        problem = check_size(box)
+        if problem:
+            say(problem)
+            continue
+        say(f"Click on the browser so it is in front. Cutting in {COUNTDOWN} s...")
+        sleep(COUNTDOWN)
+        image = screen.gui.screenshot().crop(box)
+        say(f"Cut a {image.size[0]}x{image.size[1]} px picture.")
+        answer = ask("Press Enter to keep it, r to redo, s to skip: ").strip().lower()
+        if answer == "r":
+            continue
+        if answer == "s":
+            return False
+        folder.mkdir(parents=True, exist_ok=True)
+        part = folder / (name + ".part.png")
+        image.save(part)
+        os.replace(part, target)
+        say(f"Saved {target}. It may show names: never commit it.")
+        return True
+
+
+def capture(folder, screen, *, ask=input, say=print, sleep=time.sleep):
+    say(
+        "Use the browser zoom (100%) and screen scaling you will run with.\n"
+        "Push the mouse into a screen corner to stop."
+    )
+    saved = [
+        capture_one(screen, n, w, i, ask=ask, say=say, sleep=sleep, folder=folder)
+        for n, w, i in CAPTURES
+    ]
+    left = streak_bot.missing_images(folder)
+    say(
+        "All three pictures are in place."
+        if not left
+        else f"Still missing: {', '.join(left)}"
+    )
+    return 0 if all(saved) and not left else 1
+
+
+# ----- command line ------------------------------------------------------
+
+
+def serve(args):
+    try:
+        site = normalise_origin(args.site or "")
+    except ValueError as exc:
+        print(exc)
+        return 2
+    token_path = config_dir() / "helper-token"
+    token, created = load_or_create_token(token_path)
+    core = HelperCore(
+        token=token,
+        site=site,
+        images=args.images,
+        run_bot=real_runner(args.images, args.confidence),
+        port=args.port,
+    )
+    try:
+        server = make_server(core, args.port)
+    except OSError as exc:
+        print(f"Cannot listen on {HOST}:{args.port}: {exc.strerror}")
+        return 2
+    if created:
+        print("Paste this token into the Settings page (shown once):")
+        print(token)
+    else:
+        print(f"Token: the one saved in {token_path}")
+    missing = streak_bot.missing_images(args.images)
+    if missing:
+        names = ", ".join(missing)
+        print(f"Missing pictures: {names}. Run: python laptop/helper.py capture")
+    where = f"http://{HOST}:{server.server_address[1]}"
+    print(f"Listening on {where} for {site}. Ctrl+C stops.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("Stopped.")
+    finally:
+        server.server_close()
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument(
+        "command", nargs="?", choices=("serve", "capture"), default="serve"
+    )
+    parser.add_argument("--site", help="the Settings page's origin, https://...")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--images", type=Path, default=streak_bot.IMAGES)
+    parser.add_argument("--confidence", type=float, default=streak_bot.CONFIDENCE)
+    args = parser.parse_args(argv)
+    if args.command == "capture":
+        return capture(args.images, streak_bot.RealScreen(args.confidence))
+    return serve(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

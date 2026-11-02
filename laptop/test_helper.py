@@ -1,0 +1,539 @@
+import http.client
+import json
+import tempfile
+import threading
+from pathlib import Path
+from unittest import TestCase
+
+from laptop import helper, streak_bot
+
+TOKEN = "t" * 43
+SITE = "https://streaks.example.com"
+PORT = 8765
+
+
+class FakeBot:
+    """Stands in for streak_bot: records calls, optionally waits to be released."""
+
+    def __init__(self, result=None, error=None, hold=False):
+        self.calls = []
+        self.result = result or streak_bot.Result(sent=[1, 2], failed=[3])
+        self.error = error
+        self.started = threading.Event()
+        self.release = threading.Event()
+        if not hold:
+            self.release.set()
+
+    def __call__(self, dry_run):
+        self.calls.append(dry_run)
+        self.started.set()
+        self.release.wait(5)
+        if self.error:
+            raise self.error
+        return self.result
+
+
+def make_images(names=streak_bot.NEEDED):
+    folder = Path(tempfile.mkdtemp())
+    for name in names:
+        (folder / name).write_bytes(b"x")
+    return folder
+
+
+def good_headers(**extra):
+    headers = {
+        "host": f"127.0.0.1:{PORT}",
+        "origin": SITE,
+        "authorization": f"Bearer {TOKEN}",
+    }
+    headers.update(extra)
+    return {k: v for k, v in headers.items() if v is not None}
+
+
+def post_headers(body, **extra):
+    return good_headers(**{"content-length": str(len(body)), **extra})
+
+
+class CoreCase(TestCase):
+    def make(self, *, bot=None, images=None, gui=True):
+        self.bot = bot or FakeBot()
+        self.core = helper.HelperCore(
+            token=TOKEN,
+            site=SITE,
+            images=images or make_images(),
+            run_bot=self.bot,
+            port=PORT,
+            gui_installed=lambda: gui,
+        )
+        return self.core
+
+    def call(self, method, path, headers=None, body=b""):
+        headers = good_headers() if headers is None else headers
+        return self.core.handle(method, path, headers, lambda n: body[:n])
+
+    def run_it(self, dry_run=True):
+        body = json.dumps({"dry_run": dry_run}).encode()
+        return self.call("POST", "/run", post_headers(body), body)
+
+
+class AuthTests(CoreCase):
+    def setUp(self):
+        self.make()
+
+    def test_a_request_with_token_origin_and_host_is_answered(self):
+        self.assertEqual(self.call("GET", "/status").status, 200)
+
+    def test_missing_or_wrong_token_is_refused_with_no_detail(self):
+        for value in (None, "", "Bearer", "Bearer nope", "Basic " + TOKEN, TOKEN):
+            headers = good_headers(authorization=value)
+            response = self.call("GET", "/status", headers)
+            self.assertEqual(response.status, 403, value)
+            self.assertIsNone(response.body)
+
+    def test_a_token_with_odd_characters_is_refused_not_a_crash(self):
+        headers = good_headers(authorization="Bearer éé")
+        self.assertEqual(self.call("GET", "/status", headers).status, 403)
+
+    def test_a_wrong_token_still_lets_the_page_read_the_refusal(self):
+        response = self.call("GET", "/status", good_headers(authorization="Bearer x"))
+        self.assertEqual(response.headers["Access-Control-Allow-Origin"], SITE)
+
+    def test_wrong_or_missing_origin_is_refused_everywhere(self):
+        for origin in (None, "", "null", "https://evil.example", SITE + ".evil.io"):
+            for method, path in (
+                ("GET", "/status"),
+                ("GET", "/result"),
+                ("POST", "/run"),
+            ):
+                headers = good_headers(origin=origin)
+                response = self.call(method, path, headers)
+                self.assertEqual(response.status, 403, (origin, method))
+                self.assertNotIn("Access-Control-Allow-Origin", response.headers)
+
+    def test_a_different_host_header_is_refused_dns_rebinding(self):
+        for host in (
+            None,
+            "evil.example",
+            "evil.example:8765",
+            "127.0.0.1",
+            "127.0.0.1:1",
+        ):
+            response = self.call("GET", "/status", good_headers(host=host))
+            self.assertEqual(response.status, 403, host)
+
+    def test_localhost_is_an_allowed_host(self):
+        headers = good_headers(host=f"localhost:{PORT}")
+        self.assertEqual(self.call("GET", "/status", headers).status, 200)
+
+    def test_nothing_runs_without_auth(self):
+        body = b'{"dry_run": true}'
+        headers = post_headers(body, authorization=None)
+        self.assertEqual(self.call("POST", "/run", headers, body).status, 403)
+        self.assertEqual(self.bot.calls, [])
+
+    def test_the_body_of_an_unauthenticated_request_is_not_read(self):
+        def read(n):
+            raise AssertionError("body read")
+
+        headers = good_headers(authorization=None, **{"content-length": "5"})
+        self.assertEqual(self.core.handle("POST", "/run", headers, read).status, 403)
+
+    def test_unknown_paths_and_wrong_methods(self):
+        self.assertEqual(self.call("GET", "/nope").status, 404)
+        self.assertEqual(self.call("GET", "/run").status, 405)
+        self.assertEqual(self.call("DELETE", "/status").status, 405)
+
+
+class PreflightTests(CoreCase):
+    def setUp(self):
+        self.make()
+
+    def test_preflight_for_the_site_allows_what_the_browser_needs(self):
+        headers = good_headers(authorization=None)
+        response = self.call("OPTIONS", "/run", headers)
+        self.assertEqual(response.status, 204)
+        sent = response.headers
+        self.assertEqual(sent["Access-Control-Allow-Origin"], SITE)
+        self.assertEqual(sent["Access-Control-Allow-Private-Network"], "true")
+        self.assertIn("POST", sent["Access-Control-Allow-Methods"])
+        self.assertIn("Authorization", sent["Access-Control-Allow-Headers"])
+        self.assertIn("Content-Type", sent["Access-Control-Allow-Headers"])
+        self.assertEqual(sent["Vary"], "Origin")
+
+    def test_preflight_from_another_origin_gets_nothing(self):
+        for origin in ("https://evil.example", None):
+            response = self.call("OPTIONS", "/run", good_headers(origin=origin))
+            self.assertEqual(response.status, 403)
+            self.assertEqual(response.headers, {})
+
+    def test_preflight_with_a_rebinding_host_is_refused(self):
+        response = self.call("OPTIONS", "/run", good_headers(host="evil.example"))
+        self.assertEqual(response.status, 403)
+
+    def test_answers_carry_the_cors_headers_for_the_site_only(self):
+        response = self.call("GET", "/status")
+        self.assertEqual(response.headers["Access-Control-Allow-Origin"], SITE)
+
+
+class RunTests(CoreCase):
+    def test_a_run_starts_in_the_background_and_reports_counts(self):
+        self.make()
+        response = self.run_it(dry_run=False)
+        self.assertEqual((response.status, response.body["dry_run"]), (202, False))
+        self.core.wait(5)
+        self.assertEqual(self.bot.calls, [False])
+        last = self.call("GET", "/result")
+        self.assertEqual(last.status, 200)
+        self.assertEqual(
+            last.body,
+            {"dry_run": False, "ok": False, "sent": 2, "skipped": 1, "problem": ""},
+        )
+
+    def test_a_dry_run_is_passed_on(self):
+        self.make()
+        self.run_it(dry_run=True)
+        self.core.wait(5)
+        self.assertEqual(self.bot.calls, [True])
+
+    def test_a_second_run_while_busy_is_409_and_does_not_start(self):
+        self.make(bot=FakeBot(hold=True))
+        self.assertEqual(self.run_it().status, 202)
+        self.bot.started.wait(5)
+        self.assertEqual(self.run_it().status, 409)
+        self.assertEqual(self.call("GET", "/result").status, 409)
+        self.assertTrue(self.call("GET", "/status").body["running"])
+        self.bot.release.set()
+        self.core.wait(5)
+        self.assertEqual(self.bot.calls, [True])
+        self.assertFalse(self.call("GET", "/status").body["running"])
+        self.assertEqual(self.run_it().status, 202)
+        self.core.wait(5)
+
+    def test_result_before_any_run_is_404(self):
+        self.make()
+        self.assertEqual(self.call("GET", "/result").status, 404)
+
+    def test_missing_pictures_stop_the_run_and_are_listed(self):
+        self.make(images=make_images(["streak.png"]))
+        response = self.run_it()
+        self.assertEqual(response.status, 422)
+        self.assertEqual(
+            response.body["missing"], ["sticker_button.png", "sticker.png"]
+        )
+        self.assertEqual(self.bot.calls, [])
+
+    def test_missing_gui_packages_stop_the_run(self):
+        self.make(gui=False)
+        self.assertEqual(self.run_it().status, 422)
+        self.assertEqual(self.bot.calls, [])
+
+    def test_the_run_needs_an_explicit_true_or_false(self):
+        self.make()
+        for body in (
+            b"",
+            b"{}",
+            b"[]",
+            b"nope",
+            b'{"dry_run": "yes"}',
+            b'{"dry_run": 1}',
+        ):
+            response = self.call("POST", "/run", post_headers(body), body)
+            self.assertEqual(response.status, 400, body)
+        self.assertEqual(self.bot.calls, [])
+
+    def test_a_missing_or_bad_content_length_is_400(self):
+        self.make()
+        for value in (None, "", "abc", "-1", "1.5"):
+            headers = good_headers(**{"content-length": value})
+            self.assertEqual(self.call("POST", "/run", headers).status, 400, value)
+
+    def test_a_body_over_the_cap_is_413_and_not_read(self):
+        self.make()
+
+        def read(n):
+            raise AssertionError("body read")
+
+        headers = good_headers(**{"content-length": str(helper.MAX_BODY + 1)})
+        self.assertEqual(self.core.handle("POST", "/run", headers, read).status, 413)
+        self.assertEqual(self.bot.calls, [])
+
+    def test_a_crash_in_the_bot_shows_safe_words_only(self):
+        self.make(bot=FakeBot(error=RuntimeError("secret path /home/me/x")))
+        self.run_it()
+        self.core.wait(5)
+        last = self.call("GET", "/result").body
+        self.assertFalse(last["ok"])
+        self.assertNotIn("secret", json.dumps(last))
+        self.assertIn("terminal", last["problem"])
+        self.assertEqual(self.run_it().status, 202)  # not stuck busy
+        self.core.wait(5)
+
+    def test_the_corner_stop_and_missing_packages_have_their_own_words(self):
+        class FailSafeException(Exception):
+            pass
+
+        self.assertIn("corner", helper.safe_problem(FailSafeException("x")))
+        self.assertIn("uv sync", helper.safe_problem(ImportError("x")))
+
+    def test_the_bots_own_problem_text_is_passed_on(self):
+        self.make(
+            bot=FakeBot(result=streak_bot.Result(problem="No streak flame found"))
+        )
+        self.run_it()
+        self.core.wait(5)
+        self.assertEqual(
+            self.call("GET", "/result").body["problem"], "No streak flame found"
+        )
+
+
+class StatusTests(CoreCase):
+    def test_status_says_which_pictures_exist(self):
+        self.make(images=make_images(["streak.png", "sticker.png"]))
+        body = self.call("GET", "/status").body
+        self.assertFalse(body["ready"])
+        self.assertEqual(
+            body["images"],
+            {"streak.png": True, "sticker_button.png": False, "sticker.png": True},
+        )
+        self.assertIsNone(body["last"])
+
+    def test_ready_when_everything_is_there(self):
+        self.make()
+        self.assertTrue(self.call("GET", "/status").body["ready"])
+
+    def test_not_ready_without_the_gui_packages(self):
+        self.make(gui=False)
+        body = self.call("GET", "/status").body
+        self.assertFalse(body["ready"])
+        self.assertFalse(body["gui_installed"])
+
+
+class SetupTests(TestCase):
+    def test_a_short_token_is_refused(self):
+        with self.assertRaises(ValueError):
+            helper.HelperCore(token="x" * 5, site=SITE, images=".", run_bot=None)
+
+    def test_site_origins_are_normalised_like_a_browser_sends_them(self):
+        n = helper.normalise_origin
+        self.assertEqual(n("https://Streaks.Example.com/"), SITE)
+        self.assertEqual(n("https://streaks.example.com:443"), SITE)
+        self.assertEqual(n("http://localhost:8000"), "http://localhost:8000")
+        self.assertEqual(n("http://127.0.0.1:80"), "http://127.0.0.1")
+
+    def test_bad_site_values_are_refused(self):
+        for value in (
+            "",
+            "*",
+            "streaks.example.com",
+            "http://streaks.example.com",
+            "https://streaks.example.com/settings",
+            "https://user:pw@streaks.example.com",
+            "ftp://streaks.example.com",
+        ):
+            with self.assertRaises(ValueError, msg=value):
+                helper.normalise_origin(value)
+
+    def test_the_token_is_created_once_with_mode_600(self):
+        path = Path(tempfile.mkdtemp()) / "cfg" / "helper-token"
+        token, created = helper.load_or_create_token(path)
+        self.assertTrue(created)
+        self.assertGreaterEqual(len(token), helper.TOKEN_MIN_LENGTH)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        again, created = helper.load_or_create_token(path)
+        self.assertEqual((again, created), (token, False))
+
+    def test_a_blank_token_file_is_replaced(self):
+        path = Path(tempfile.mkdtemp()) / "helper-token"
+        path.write_text("\n")
+        token, created = helper.load_or_create_token(path)
+        self.assertTrue(created)
+        self.assertEqual(path.read_text().strip(), token)
+
+    def test_config_dir_follows_the_platform(self):
+        d = helper.config_dir
+        self.assertEqual(d({"XDG_CONFIG_HOME": "/x"}, "linux"), Path("/x/streak-saver"))
+        self.assertEqual(d({"APPDATA": "/a"}, "win32"), Path("/a/streak-saver"))
+        self.assertEqual(d({}, "linux").name, "streak-saver")
+
+
+class SocketTests(TestCase):
+    """The real handler on a loopback port: headers, body cap, methods."""
+
+    def setUp(self):
+        self.bot = FakeBot()
+        self.core = helper.HelperCore(
+            token=TOKEN,
+            site=SITE,
+            images=make_images(),
+            run_bot=self.bot,
+            gui_installed=lambda: True,
+        )
+        self.server = helper.make_server(self.core, 0)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def request(self, method, path, headers=None, body=None):
+        headers = {
+            "Origin": SITE,
+            "Authorization": f"Bearer {TOKEN}",
+            **(headers or {}),
+        }
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        data = response.read()
+        connection.close()
+        return response, data
+
+    def test_it_listens_on_loopback_only(self):
+        self.assertEqual(self.server.server_address[0], "127.0.0.1")
+
+    def test_status_over_a_real_socket(self):
+        response, data = self.request("GET", "/status")
+        self.assertEqual(response.status, 200)
+        self.assertTrue(json.loads(data)["ready"])
+        self.assertEqual(response.getheader("Access-Control-Allow-Origin"), SITE)
+        self.assertEqual(response.getheader("Cache-Control"), "no-store")
+
+    def test_preflight_over_a_real_socket(self):
+        response, data = self.request(
+            "OPTIONS",
+            "/run",
+            {"Access-Control-Request-Method": "POST", "Authorization": ""},
+        )
+        self.assertEqual(response.status, 204)
+        self.assertEqual(data, b"")
+        self.assertEqual(
+            response.getheader("Access-Control-Allow-Private-Network"), "true"
+        )
+
+    def test_a_forged_host_header_is_refused(self):
+        response, data = self.request("GET", "/status", {"Host": "evil.example"})
+        self.assertEqual((response.status, data), (403, b""))
+
+    def test_a_missing_origin_is_refused(self):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        connection.request(
+            "GET", "/status", headers={"Authorization": f"Bearer {TOKEN}"}
+        )
+        response = connection.getresponse()
+        self.assertEqual((response.status, response.read()), (403, b""))
+        connection.close()
+
+    def test_a_run_over_a_real_socket(self):
+        body = json.dumps({"dry_run": True})
+        response, _ = self.request("POST", "/run", body=body)
+        self.assertEqual(response.status, 202)
+        self.core.wait(5)
+        self.assertEqual(self.bot.calls, [True])
+        response, data = self.request("GET", "/result")
+        self.assertEqual(json.loads(data)["sent"], 2)
+
+    def test_an_oversized_body_is_refused(self):
+        response, _ = self.request("POST", "/run", body="x" * (helper.MAX_BODY + 1))
+        self.assertEqual(response.status, 413)
+        self.assertEqual(self.bot.calls, [])
+
+
+class CornerTests(TestCase):
+    def test_corners_are_put_in_order_whichever_way_they_were_picked(self):
+        self.assertEqual(helper.order_corners((50, 60), (10, 20)), (10, 20, 50, 60))
+        self.assertEqual(helper.order_corners((10, 60), (50, 20)), (10, 20, 50, 60))
+
+    def test_the_box_is_scaled_to_screenshot_pixels(self):
+        self.assertEqual(
+            helper.screenshot_box((10, 20, 50, 60), 2.0), (20, 40, 100, 120)
+        )
+        self.assertEqual(helper.screenshot_box((10, 20, 50, 60), 1.5), (15, 30, 75, 90))
+        self.assertEqual(helper.screenshot_box((10, 20, 50, 60), 1), (10, 20, 50, 60))
+
+    def test_size_checks(self):
+        self.assertIsNone(helper.check_size((0, 0, 20, 20)))
+        self.assertIn("same spot", helper.check_size((5, 5, 5, 5)))
+        self.assertIn("same spot", helper.check_size((9, 9, 5, 5)))
+        self.assertIn("too small", helper.check_size((0, 0, 7, 40)))
+        self.assertIn("too big", helper.check_size((0, 0, 40, helper.MAX_SIDE + 1)))
+        self.assertIsNone(helper.check_size((0, 0, helper.MIN_SIDE, helper.MAX_SIDE)))
+
+
+class FakeImage:
+    def __init__(self, size):
+        self.size = size
+        self.saved = []
+
+    def crop(self, box):
+        return FakeImage((box[2] - box[0], box[3] - box[1]))
+
+    def save(self, path):
+        Path(path).write_bytes(b"png")
+
+
+class FakeGui:
+    def __init__(self, positions):
+        self.positions = list(positions)
+
+    def position(self):
+        return self.positions.pop(0)
+
+    def screenshot(self):
+        return FakeImage((4000, 3000))
+
+
+class FakeScreenFor:
+    def __init__(self, positions, scale=2.0):
+        self.gui = FakeGui(positions)
+        self.scale = scale
+
+
+class WizardTests(TestCase):
+    def run_wizard(self, positions, answers, folder=None):
+        folder = folder or Path(tempfile.mkdtemp())
+        answers = iter(answers)
+        said = []
+        code = helper.capture(
+            folder,
+            FakeScreenFor(positions),
+            ask=lambda prompt: next(answers),
+            say=said.append,
+            sleep=lambda s: None,
+        )
+        return code, folder, said
+
+    def test_it_cuts_and_saves_all_three_pictures(self):
+        box = [(10, 10), (30, 30)]
+        code, folder, _ = self.run_wizard(box * 3, [""] * 9)
+        self.assertEqual(code, 0)
+        self.assertEqual(streak_bot.missing_images(folder), [])
+        self.assertFalse(list(folder.glob("*.part.png")))
+
+    def test_redo_takes_the_corners_again(self):
+        first = [(10, 10), (30, 30)]
+        second = [(50, 50), (20, 20)]  # picked in the other order
+        # picture 1: corners, redo, corners, keep; pictures 2 and 3: skipped
+        answers = ["", "", "r", "", "", "", "", "", "s", "", "", "s"]
+        positions = first + second + first + first
+        code, folder, said = self.run_wizard(positions, answers)
+        self.assertEqual(code, 1)
+        self.assertTrue((folder / "streak.png").is_file())
+        self.assertEqual(
+            streak_bot.missing_images(folder), ["sticker_button.png", "sticker.png"]
+        )
+        self.assertTrue(any("40x40" in line for line in said))  # scaled by 2
+
+    def test_a_bad_size_asks_again_without_saving(self):
+        bad = [(10, 10), (10, 10)]
+        good = [(10, 10), (30, 30)]
+        code, folder, said = self.run_wizard(bad + good * 3, [""] * 11)
+        self.assertEqual(code, 0)
+        self.assertTrue(any("same spot" in line for line in said))
+
+    def test_a_skipped_picture_leaves_an_existing_one_alone(self):
+        folder = Path(tempfile.mkdtemp())
+        (folder / "streak.png").write_bytes(b"old")
+        box = [(10, 10), (30, 30)]
+        answers = ["", "", "s"] + [""] * 6
+        code, folder, _ = self.run_wizard(box * 3, answers, folder)
+        self.assertEqual((folder / "streak.png").read_bytes(), b"old")
+        self.assertEqual(code, 1)
