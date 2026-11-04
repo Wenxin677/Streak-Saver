@@ -20,6 +20,7 @@ from streaks.models import Send
 def inbox(request):
     """The Streaks page: chats with a streak, the chats without one, or all."""
     account = services.current_account(request)
+    services.hide_non_chats(account)
     all_chats = account.conversations.filter(removed=False)
     tab = request.GET.get("tab")
     tab = tab if tab in ("all", "other") else "streaks"
@@ -67,6 +68,7 @@ def edit_streaks(request):
             messages.success(request, "Streaks saved.")
             return redirect("inbox:inbox")
         return redirect("inbox:edit")
+    services.hide_non_chats(account)
     # TikTok's own order, so chats near the top (where streaks usually are) come first.
     chats = list(account.conversations.filter(removed=False).order_by("position", "pk"))
     return render(
