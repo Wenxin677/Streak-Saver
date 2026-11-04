@@ -29,6 +29,15 @@
               <span class="state">No streak</span>
             {% endif %}
             {% if chat.is_new %}<span class="tag new">New</span>{% endif %}
+            {% if chat.has_streak %}
+              <button type="button" class="btn sm line" popovertarget="days-{{ chat.pk }}" aria-label="Change streak days with {{ chat.name }}">Edit</button>
+              <form method="post" action="{% url 'inbox:edit_streak_days' chat.pk %}" class="days-pop card pad" id="days-{{ chat.pk }}" popover aria-label="Change streak days with {{ chat.name }}">{% csrf_token %}
+                <input type="hidden" name="tab" value="{{ tab }}">
+                <label for="days-input-{{ chat.pk }}"><b>{{ chat.name }}</b><small>Streak days</small></label>
+                <input type="number" class="input" id="days-input-{{ chat.pk }}" name="days" min="1" max="9999" inputmode="numeric" value="{{ chat.streak_days }}" required>
+                <div class="days-actions"><button type="submit" class="btn sm">Save</button><button type="button" class="btn sm line" popovertarget="days-{{ chat.pk }}" popovertargetaction="hide">Cancel</button></div>
+              </form>
+            {% endif %}
             <form method="post" action="{% url 'inbox:mark_streak' chat.pk %}" class="mark-streak">{% csrf_token %}<input type="hidden" name="tab" value="{{ tab }}"><input type="hidden" name="streak" value="{% if chat.has_streak %}0{% else %}1{% endif %}"><button type="submit" class="btn sm {% if chat.has_streak %}quiet{% else %}line{% endif %}" aria-label="{% if chat.has_streak %}{{ chat.name }} has no streak{% else %}{{ chat.name }} has a streak{% endif %}">{% if chat.has_streak %}Not a streak{% else %}&#128293; Has a streak{% endif %}</button></form>
             {% if not chat.has_streak %}<button type="button" class="btn sm quiet remove-chat" data-remove-chat data-url="{% url 'inbox:remove_chat' chat.pk %}" data-csrf="{{ csrf_token }}" data-name="{{ chat.name }}" aria-label="Remove {{ chat.name }} (no streak)">Remove</button>{% endif %}
           </span>

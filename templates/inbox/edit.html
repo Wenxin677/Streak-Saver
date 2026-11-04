@@ -1,35 +1,53 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% load static %}
 {% block title %}Pick streaks - Streak Saver{% endblock %}
 {% block content %}
   <section class="intro">
     <p class="kicker">TikTok</p>
     <h1>Which chats have a <mark>streak</mark>?</h1>
-    <p class="lead">TikTok's web page does not show streaks, so tick the chats that have one. The number of days is optional.</p>
+    <p class="lead">TikTok's web page does not show streaks, so tap the chats that have one. The number of days is optional.</p>
     {% if scan %}<p class="help scan-details">Last read: {{ scan.rows }} row{{ scan.rows|pluralize }} seen, {{ scan.chats }} chat{{ scan.chats|pluralize }} kept{% if scan.same_name %} ({{ scan.same_name }} with a name already used by another chat, kept apart){% endif %}{% if scan.skipped %}, {{ scan.skipped }} nameless row{{ scan.skipped|pluralize }} left out{% endif %}. {% if scan.stop == "end" %}The list stopped growing after {{ scan.rounds }} scroll{{ scan.rounds|pluralize }}: TikTok showed no more chats.{% elif scan.stop == "limit" %}Stopped at the limit of 1000 chats.{% else %}Stopped after the maximum number of scrolls.{% endif %}</p>{% endif %}
     {% if chats %}<p class="help">{{ chats|length }} chat{{ chats|length|pluralize }} read from TikTok{% if account.checked_at %}, {{ account.checked_at|timesince }} ago{% endif %}. Missing some? Press Connect on <a href="{% url 'inbox:connection' %}">Settings</a> to read again.</p>{% endif %}
   </section>
-  <div class="narrow stack">
+  <div class="pick-wrap stack">
     {% if chats %}
-      <form method="post" class="card pad list-card" aria-label="Streaks by chat">
+      <form method="post" class="pick-form" aria-label="Streaks by chat" data-picker>
         {% csrf_token %}
         <input type="hidden" name="picker" value="1">
-        {% for chat in chats %}
-          <div class="convo edit-row">
-            <span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}{% if chat.avatar_url %}<img src="{{ chat.avatar_url }}" alt="" width="40" height="40" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
-            <span class="convo-text"><b>{{ chat.name }}{% if chat.is_new %} <span class="tag new">New</span>{% endif %}</b><small>{{ chat.preview }}</small></span>
-            <span class="edit-fields">
-              <label class="edit-check"><input type="checkbox" name="streak-{{ chat.pk }}"{% if chat.streak_days %} checked{% endif %} aria-label="{{ chat.name }} has a streak"> Streak</label>
-              <label class="edit-days">&#128293; <input type="number" name="days-{{ chat.pk }}" min="0" max="9999" inputmode="numeric" placeholder="days (optional)"{% if chat.streak_days %} value="{{ chat.streak_days }}"{% endif %} aria-label="Streak days with {{ chat.name }}"></label>
-              <label class="edit-check"><input type="checkbox" name="group-{{ chat.pk }}"{% if chat.is_group %} checked{% endif %}> Group</label>
-              <label class="edit-check"><input type="checkbox" name="waiting-{{ chat.pk }}"{% if chat.awaiting_reply %} checked{% endif %}> They sent a video, I haven't replied</label>
-            </span>
-            <button type="button" class="btn sm quiet remove-chat" data-remove-chat data-url="{% url 'inbox:remove_chat' chat.pk %}" data-csrf="{{ csrf_token }}" data-name="{{ chat.name }}" aria-label="Remove {{ chat.name }} (no streak)">Remove</button>
+        <div class="pick-tools">
+          <div class="search"><input type="search" class="input" placeholder="Search {{ chats|length }} chat{{ chats|length|pluralize }}" aria-label="Search chats" data-pick-search autocomplete="off"></div>
+          <div class="seg compact" role="group" aria-label="Show">
+            <button type="button" aria-pressed="true" data-pick-filter="all">All</button>
+            <button type="button" aria-pressed="false" data-pick-filter="lit">Lit</button>
           </div>
-        {% endfor %}
-        <p class="help">Remove hides a chat that has no streak. You get 5 seconds to undo it. Chats with a streak cannot be removed.</p>
-        <p class="help">A chat marked as waiting shows a grey flame. Once the app sends to it, the flame lights up again.</p>
-        <div class="form-actions"><button type="submit" class="btn">Save</button> <a href="{% url 'inbox:inbox' %}" class="btn line">Cancel</a></div>
+        </div>
+        <div class="pick-grid">
+          {% for chat in chats %}
+            <div class="pick-tile" data-pick-tile data-name="{{ chat.name|lower }}">
+              <label class="pick-main">
+                <input type="checkbox" class="pick-streak" name="streak-{{ chat.pk }}"{% if chat.streak_days %} checked{% endif %} aria-label="{{ chat.name }} has a streak">
+                <span class="pick-flame" aria-hidden="true">&#128293;</span>
+                <span class="avatar xl" aria-hidden="true">{{ chat.name|slice:":1" }}{% if chat.avatar_url %}<img src="{{ chat.avatar_url }}" alt="" width="64" height="64" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
+                <b class="pick-name">{{ chat.name }}</b>
+                <span class="pick-state"><span class="on-text">Streak on</span><span class="off-text">No streak</span>{% if chat.is_new %} <span class="tag new">New</span>{% endif %}</span>
+              </label>
+              <div class="pick-opts">
+                <label class="pick-days">&#128293; <input type="number" name="days-{{ chat.pk }}" min="0" max="9999" inputmode="numeric" placeholder="days"{% if chat.streak_days %} value="{{ chat.streak_days }}"{% endif %} aria-label="Streak days with {{ chat.name }}"></label>
+                <label class="pick-chip"><input type="checkbox" name="group-{{ chat.pk }}"{% if chat.is_group %} checked{% endif %}><span>Group</span></label>
+                <label class="pick-chip" title="They sent a video and I haven't replied"><input type="checkbox" name="waiting-{{ chat.pk }}"{% if chat.awaiting_reply %} checked{% endif %}><span>Waiting on me</span></label>
+              </div>
+              <button type="button" class="btn sm quiet remove-chat" data-remove-chat data-url="{% url 'inbox:remove_chat' chat.pk %}" data-csrf="{{ csrf_token }}" data-name="{{ chat.name }}" aria-label="Remove {{ chat.name }} (no streak)">Remove</button>
+            </div>
+          {% endfor %}
+        </div>
+        <p class="pick-none" data-pick-none hidden>No chats match.</p>
+        <p class="help">Tap a chat to turn its streak on or off. Days are optional. Remove hides a chat that has no streak, with 5 seconds to undo. A chat marked Waiting on me shows a grey flame until the app sends to it.</p>
+        <div class="pick-bar">
+          <span class="pick-count"><b data-pick-count>0</b> lit</span>
+          <a href="{% url 'inbox:inbox' %}" class="btn line">Cancel</a>
+          <button type="submit" class="btn">Save</button>
+        </div>
       </form>
+      <script src="{% static 'js/picker.js' %}" defer></script>
     {% else %}
       <div class="empty">
         <b>No chats yet</b>

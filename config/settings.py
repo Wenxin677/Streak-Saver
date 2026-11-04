@@ -188,6 +188,10 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 # Sign-up is open only for the first account (the owner) unless this is true.
 SIGNUP_OPEN = env_bool("SIGNUP_OPEN", False)
 
+# The streak picker posts up to four fields for each of up to 1000 chats. Django's
+# default (1000) would refuse the save; request_size_limit still caps the body.
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 5000
+
 SESSION_COOKIE_AGE = 24 * 60 * 60
 SESSION_SAVE_EVERY_REQUEST = True
 

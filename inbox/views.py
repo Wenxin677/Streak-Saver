@@ -138,6 +138,12 @@ def remove_chat(request, pk):
     return JsonResponse({"removed": pk})
 
 
+def _back_to_list(request):
+    tab = request.POST.get("tab")
+    url = reverse("inbox:inbox")
+    return redirect(f"{url}?tab={tab}" if tab in ("all", "other") else url)
+
+
 @require_POST
 @login_required
 def mark_streak(request, pk):
@@ -146,9 +152,23 @@ def mark_streak(request, pk):
     chat = services.mark_streak(account, pk, request.POST.get("streak") == "1")
     if chat is None:
         raise Http404
-    tab = request.POST.get("tab")
-    url = reverse("inbox:inbox")
-    return redirect(f"{url}?tab={tab}" if tab in ("all", "other") else url)
+    return _back_to_list(request)
+
+
+@require_POST
+@login_required
+def edit_streak_days(request, pk):
+    """The Edit button on a chat in the list: fix the number of streak days."""
+    account = services.current_account(request)
+    try:
+        chat = services.set_streak_days(account, pk, request.POST.get("days"))
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    else:
+        if chat is None:
+            raise Http404
+        messages.success(request, f"{chat.name}: streak set to {chat.streak_days}.")
+    return _back_to_list(request)
 
 
 def _string_list(value):
