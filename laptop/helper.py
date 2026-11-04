@@ -66,6 +66,10 @@ MAX_SIDE = 400
 COUNTDOWN = 5
 # After `install` or `pair`, the Settings page may fetch the token once, this long.
 PAIR_WINDOW = 600
+# Without a window, the laptop asks the owner. How long the prompt waits, and how
+# long a refused or ignored prompt blocks the next one.
+APPROVE_WAIT = 60
+APPROVE_COOLDOWN = 20
 SETTINGS_PATH = "/inbox/tiktok/"
 LABEL = "com.streaksaver.helper"
 # Quit waits this long for a stopped run to close its tab before shutting down.
@@ -148,6 +152,46 @@ def resolve_site(given, path, ask=None):
     return site
 
 
+def ask_owner(site, platform=None, run=None):
+    """Show an Allow / Don't allow prompt on this laptop. True only on Allow.
+
+    Windows uses a message box, Mac a dialog from osascript; any other system,
+    a missing tool or a timeout means no. The default button is Don't allow.
+    """
+    platform = platform or sys.platform
+    run = run or subprocess.run
+    shown = "".join(c for c in site if c.isalnum() or c in ".-:/[]")
+    text = (
+        f"The Streak Saver page at {shown} wants to connect to this computer, "
+        "so it can send your streak stickers by moving the mouse. "
+        "Only allow this if you just pressed Connect."
+    )
+    try:
+        if platform == "win32":
+            import ctypes
+
+            # Yes/No, question icon, No is the default, always on top.
+            flags = 0x4 | 0x20 | 0x100 | 0x40000 | 0x10000
+            answer = ctypes.windll.user32.MessageBoxW(0, text, "Streak Saver", flags)
+            return answer == 6
+        if platform == "darwin":
+            script = (
+                f'display dialog "{text}" with title "Streak Saver" '
+                'buttons {"Don\'t allow", "Allow"} default button "Don\'t allow" '
+                f"with icon note giving up after {APPROVE_WAIT}"
+            )
+            done = run(
+                ["osascript", "-e", script],
+                capture_output=True,
+                text=True,
+                timeout=APPROVE_WAIT + 10,
+            )
+            return done.returncode == 0 and "button returned:Allow" in done.stdout
+    except OSError, AttributeError, subprocess.SubprocessError:
+        return False
+    return False
+
+
 def arm_pairing(path, now=None):
     """Open the pairing window: the page may fetch the token once, soon."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -204,12 +248,16 @@ class HelperCore:
         gui_installed=None,
         on_quit=None,
         pair_claim=None,
+        pair_approve=None,
     ):
         if len(token) < TOKEN_MIN_LENGTH:
             raise ValueError("token too short")
         self._token_text = token
         self._token = token.encode("utf-8")
         self.pair_claim = pair_claim
+        self.pair_approve = pair_approve
+        self._approving = threading.Lock()
+        self._approve_blocked_until = 0.0
         self.site = normalise_origin(site)
         self.images = Path(images)
         self.run_bot = run_bot
@@ -271,6 +319,9 @@ class HelperCore:
             # No token yet: the window `install`/`pair` opened is the proof.
             if self.pair_claim and self.pair_claim():
                 return Response(200, {"token": self._token_text}, cors)
+            # No window: ask the owner on this laptop. The page's request waits.
+            if self._owner_approves():
+                return Response(200, {"token": self._token_text}, cors)
             return self._denied(cors)
         if not self._token_ok(headers):
             return self._denied(cors)
@@ -288,6 +339,20 @@ class HelperCore:
             response = route()
         response.headers = {**cors, **response.headers}
         return response
+
+    def _owner_approves(self):
+        """Ask the person at the laptop; one prompt at a time, a pause after a no."""
+        if not self.pair_approve or time.monotonic() < self._approve_blocked_until:
+            return False
+        if not self._approving.acquire(blocking=False):
+            return False  # a prompt is already on screen
+        try:
+            if self.pair_approve():
+                return True
+            self._approve_blocked_until = time.monotonic() + APPROVE_COOLDOWN
+            return False
+        finally:
+            self._approving.release()
 
     # -- endpoints
 
@@ -833,6 +898,7 @@ def serve(args):
         run_bot=real_runner(args.images, args.confidence),
         port=args.port,
         pair_claim=lambda: claim_pairing(config_dir() / "helper-pair"),
+        pair_approve=lambda: ask_owner(site),
     )
     try:
         server = make_server(core, args.port)
