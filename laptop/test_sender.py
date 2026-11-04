@@ -109,3 +109,116 @@ class HandlesTests(unittest.TestCase):
         for bad in ("x", None, [1], [""], ["a" * 201], ["@a"] * 201 + ["@b"] * 0):
             with self.subTest(bad=bad):
                 self.assertIsNone(sender.clean_handles(bad))
+
+
+class FakePage:
+    def __init__(self):
+        self.waits = []
+
+    def wait_for_timeout(self, ms):
+        self.waits.append(ms)
+
+
+def fresh_out():
+    return {"sent": [], "emoji": [], "failed": [], "problem": ""}
+
+
+class SendLoopTests(unittest.TestCase):
+    def run_loop(self, handles, results, should_stop=lambda: False):
+        out, page = fresh_out(), FakePage()
+
+        def fake(page_, sel, handle, dry_run, emoji_only):
+            result = results[handle]
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        with mock.patch.object(sender, "handle_chat", fake):
+            sender.send_loop(page, None, handles, False, should_stop, False, out)
+        return out, page
+
+    def test_pauses_between_chats_but_not_before_the_first(self):
+        out, page = self.run_loop(["a", "b", "c"], dict(a="sent", b="sent", c="emoji"))
+        self.assertEqual(page.waits, [sender.PAUSE_MS] * 2)
+        self.assertEqual((out["sent"], out["emoji"]), (["a", "b"], ["c"]))
+
+    def test_stops_after_failures_in_a_row_and_leaves_the_rest_untried(self):
+        n = sender.MAX_FAILS_IN_A_ROW
+        handles = [f"h{i}" for i in range(n + 3)]
+        err = sender.SendError("x")
+        out, _ = self.run_loop(handles, {h: err for h in handles})
+        self.assertEqual(out["failed"], handles[:n])
+        self.assertIn("still to send", out["problem"])
+
+    def test_a_success_resets_the_failure_count(self):
+        err = sender.SendError("x")
+        handles = [f"h{i}" for i in range(2 * sender.MAX_FAILS_IN_A_ROW)]
+        results = {h: (err if i % 2 == 0 else "sent") for i, h in enumerate(handles)}
+        out, _ = self.run_loop(handles, results)
+        self.assertEqual(out["problem"], "")
+        self.assertEqual(len(out["failed"]), sender.MAX_FAILS_IN_A_ROW)
+
+    def test_stop_ends_the_loop(self):
+        out, _ = self.run_loop(["a"], dict(a="sent"), should_stop=lambda: True)
+        self.assertEqual(out["sent"], [])
+        self.assertIn("Stopped", out["problem"])
+
+
+class PartialResultTests(unittest.TestCase):
+    def send(self, loop):
+        class Pw:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        class Ctx:
+            pages = [mock.MagicMock()]
+
+            def close(self):
+                pass
+
+        with (
+            mock.patch("playwright.sync_api.sync_playwright", Pw),
+            mock.patch.object(sender, "send_loop", loop),
+            mock.patch.object(scan, "wait_for_chats"),
+        ):
+            return sender.send_chats(
+                "p",
+                ["a"],
+                False,
+                lambda: False,
+                selectors=mock.MagicMock(),
+                launcher=lambda pw, path: Ctx(),
+            )
+
+    def test_a_crash_after_some_sends_keeps_them(self):
+        def loop(page, sel, handles, dry, stop, emoji, out):
+            out["sent"].append("a")
+            raise RuntimeError("boom")
+
+        with mock.patch("traceback.print_exc"):
+            out = self.send(loop)
+        self.assertEqual(out["sent"], ["a"])
+        self.assertTrue(out["problem"])
+
+    def test_a_closed_window_after_some_sends_keeps_them(self):
+        from playwright.sync_api import Error as PlaywrightError
+
+        def loop(page, sel, handles, dry, stop, emoji, out):
+            out["sent"].append("a")
+            raise PlaywrightError("closed")
+
+        out = self.send(loop)
+        self.assertEqual(out["sent"], ["a"])
+        self.assertIn("closed", out["problem"])
+
+    def test_a_closed_window_before_any_send_is_an_error(self):
+        from playwright.sync_api import Error as PlaywrightError
+
+        def loop(page, sel, handles, dry, stop, emoji, out):
+            raise PlaywrightError("closed")
+
+        with self.assertRaises(scan.ScanError):
+            self.send(loop)

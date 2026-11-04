@@ -9,6 +9,7 @@ sticker button, and sends nothing.
 """
 
 import re
+import traceback
 from pathlib import Path
 
 try:
@@ -19,6 +20,29 @@ except ImportError:  # run as `python laptop/helper.py`
 EMOJI_TEXT = "\U0001f525"
 STEP_WAIT_MS = 6_000
 MAX_HANDLES = 200
+# A pause between chats, so a long list is not sent as one burst.
+PAUSE_MS = 2_500
+# The run ends early after this many chats in a row fail: the window is gone,
+# TikTok is refusing sends, or the list cannot be read. The chats not tried are
+# not marked failed, so the next Send now still offers them.
+MAX_FAILS_IN_A_ROW = 5
+# Looking for a chat: scroll from the top, give up after this many scrolls, or
+# after FIND_STALL scrolls that show the same last row.
+FIND_ROUNDS = 80
+FIND_STALL = 4
+
+# Back to the first row. The nearest scrollable parent of a row is the list.
+TOP_JS = """
+(row) => {
+  row.scrollIntoView({ block: "start" });
+  for (let el = row.parentElement; el; el = el.parentElement) {
+    if (el.scrollHeight > el.clientHeight + 4) {
+      el.scrollTop = 0;
+      break;
+    }
+  }
+}
+"""
 
 
 class SendError(Exception):
@@ -45,11 +69,44 @@ def find_row(page, sel, handle):
     return None
 
 
-def open_chat(page, sel, handle):
+def scroll_to_top(page, sel):
+    rows = page.locator(sel.CHAT_ROW)
+    if rows.count():
+        rows.first.evaluate(TOP_JS)
+    lists = page.locator(sel.CHAT_LIST)
+    if lists.count():
+        lists.first.evaluate("(list) => { list.scrollTop = 0; }")
+    page.wait_for_timeout(300)
+
+
+def last_row_text(page, sel):
+    rows = page.locator(sel.CHAT_ROW)
+    return rows.last.inner_text() if rows.count() else ""
+
+
+def find_in_list(page, sel, handle):
+    """Look from the top of the list, then scroll down a step at a time.
+
+    TikTok can drop rows that have scrolled out of view, so a chat found earlier
+    may not be on the page now; always start from the top."""
+    scroll_to_top(page, sel)
     row = find_row(page, sel, handle)
-    if row is None:
-        scan.load_all_rows(page, sel)
+    last, same = None, 0
+    for _ in range(FIND_ROUNDS):
+        if row is not None:
+            return row
+        scan._scroll_once(page, sel)
         row = find_row(page, sel, handle)
+        shown = last_row_text(page, sel)
+        same = same + 1 if shown == last else 0
+        last = shown
+        if same >= FIND_STALL:
+            break
+    return row
+
+
+def open_chat(page, sel, handle):
+    row = find_in_list(page, sel, handle)
     if row is None:
         raise SendError("That chat is not in your TikTok inbox any more.")
     row.click()
@@ -137,6 +194,34 @@ def clean_handles(handles):
     return list(dict.fromkeys(handles))
 
 
+def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
+    """Send to each handle in turn, filling `out`. Ends early on Stop or after
+    MAX_FAILS_IN_A_ROW failures in a row."""
+    from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
+
+    in_a_row = 0
+    for number, handle in enumerate(handles):
+        if should_stop():
+            out["problem"] = "Stopped from the Settings page."
+            break
+        if number:
+            page.wait_for_timeout(PAUSE_MS)
+        try:
+            kind = handle_chat(page, sel, handle, dry_run, emoji_only)
+        except SendError, PlaywrightError:
+            out["failed"].append(handle)
+            in_a_row += 1
+            if in_a_row >= MAX_FAILS_IN_A_ROW:
+                out["problem"] = (
+                    f"Stopped after {in_a_row} chats in a row could not be sent. "
+                    "The chats not tried are still to send."
+                )
+                break
+        else:
+            in_a_row = 0
+            out["sent" if kind == "sent" else "emoji"].append(handle)
+
+
 def send_chats(
     profile,
     handles,
@@ -162,20 +247,21 @@ def send_chats(
             page = context.pages[0] if context.pages else context.new_page()
             page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000)
             scan.wait_for_chats(page, context, sel, should_stop, lambda phase: None)
-            for handle in handles:
-                if should_stop():
-                    out["problem"] = "Stopped from the Settings page."
-                    break
-                try:
-                    kind = handle_chat(page, sel, handle, dry_run, emoji_only)
-                except SendError, PlaywrightError:
-                    out["failed"].append(handle)
-                else:
-                    out["sent" if kind == "sent" else "emoji"].append(handle)
+            send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out)
         except PlaywrightError as exc:
-            raise scan.ScanError(
-                "The browser window was closed or TikTok did not load."
-            ) from exc
+            if not (out["sent"] or out["emoji"] or out["failed"]):
+                raise scan.ScanError(
+                    "The browser window was closed or TikTok did not load."
+                ) from exc
+            # Keep what already went out, so the site can record it.
+            out["problem"] = "The browser window was closed or TikTok stopped loading."
+        except scan.ScanError:
+            raise
+        except Exception:  # noqa: BLE001 - a crash must not lose the sends so far
+            traceback.print_exc()
+            if not (out["sent"] or out["emoji"] or out["failed"]):
+                raise
+            out["problem"] = "The send stopped on an unexpected error."
         finally:
             try:
                 context.close()
