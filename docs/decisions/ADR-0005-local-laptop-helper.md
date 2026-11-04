@@ -7,7 +7,7 @@ The laptop bot (`laptop/streak_bot.py`) moves the owner's mouse, so the Render s
 
 ## Decision
 `laptop/helper.py` is a standard-library HTTP server the owner starts by hand (`--site <origin>`). It:
-- binds to `127.0.0.1` only, on port 8765 (`--port`; the site's CSP follows `LAPTOP_HELPER_PORT`);
+- binds to `127.0.0.1` only, on port 18765 (`--port`; the site's CSP follows `LAPTOP_HELPER_PORT`);
 - answers only when all three hold: `Host` is `127.0.0.1:<port>` or `localhost:<port>` (stops DNS rebinding), `Origin` equals `--site` exactly (a missing one is refused on every method), and `Authorization: Bearer <token>` matches in constant time. Anything else gets an empty 403;
 - keeps the token in `<config dir>/streak-saver/helper-token` (mode 600), prints it once on creation, and the owner pastes it into the page once (browser `localStorage`, optional);
 - answers the CORS preflight for the one origin, with `Access-Control-Allow-Private-Network: true`;

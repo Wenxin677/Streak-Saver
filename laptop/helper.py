@@ -36,6 +36,7 @@ import os
 import plistlib
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -53,7 +54,7 @@ except ImportError:  # run as `python laptop/helper.py`
     import streak_bot
 
 HOST = "127.0.0.1"
-DEFAULT_PORT = 8765
+DEFAULT_PORT = 18765
 # The only body is {"dry_run": true}; anything bigger is refused unread.
 MAX_BODY = 1024
 SOCKET_TIMEOUT = 10
@@ -634,10 +635,52 @@ def remove_autostart(*, platform, environ, home, run):
     return True
 
 
-def stop_running_helper(port, token, site):
-    """Ask a helper that is already running to quit, so the new one can start."""
+def helper_is_ours(port, site):
+    """True if a Streak Saver helper answers on this port.
+
+    Sends no token: only the preflight, which this helper answers for `site`
+    alone (204 with Allow-Private-Network). Anything else on the port, or
+    nothing, is False.
+    """
     import http.client
 
+    try:
+        connection = http.client.HTTPConnection(HOST, port, timeout=3)
+        connection.request(
+            "OPTIONS",
+            "/status",
+            headers={
+                "Origin": site,
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        response = connection.getresponse()
+        response.read()
+        connection.close()
+    except OSError, http.client.HTTPException:
+        return False
+    return (
+        response.status == 204
+        and response.getheader("Access-Control-Allow-Private-Network") == "true"
+        and response.getheader("Access-Control-Allow-Origin") == site
+    )
+
+
+def port_in_use(port):
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        return probe.connect_ex((HOST, port)) == 0
+
+
+def stop_running_helper(port, token, site):
+    """Ask a helper that is already running to quit, so the new one can start.
+
+    Only a helper that proves it is ours gets the token.
+    """
+    import http.client
+
+    if not helper_is_ours(port, site):
+        return False
     try:
         connection = http.client.HTTPConnection(HOST, port, timeout=3)
         connection.request(
@@ -647,10 +690,29 @@ def stop_running_helper(port, token, site):
         )
         connection.getresponse().read()
         connection.close()
-    except OSError:
+    except OSError, http.client.HTTPException:
         return False
     time.sleep(1.5)
     return True
+
+
+def wait_for_helper(port, site, seconds=15):
+    """Poll until the helper answers; True if it did within `seconds`."""
+    for _ in range(seconds):
+        if helper_is_ours(port, site):
+            return True
+        time.sleep(1)
+    return False
+
+
+def port_message(port):
+    return (
+        f"Another program is using port {port}, so the helper cannot start. "
+        "Find it (Windows: netstat -ano | findstr :" + str(port) + "; "
+        "Mac: lsof -i :" + str(port) + ") and close it, or tell the site's "
+        "owner to set LAPTOP_HELPER_PORT to a free port and run this again "
+        "with --port <that port>."
+    )
 
 
 def open_settings(site, config):
@@ -674,6 +736,9 @@ def install(args):
         return 2
     token, _ = load_or_create_token(config / "helper-token")
     stop_running_helper(args.port, token, site)
+    if port_in_use(args.port) and not helper_is_ours(args.port, site):
+        print(port_message(args.port))
+        return 2
     try:
         path = install_autostart(
             platform=sys.platform,
@@ -687,6 +752,12 @@ def install(args):
         )
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         print(f"Could not set up starting at login: {exc}")
+        return 2
+    if not wait_for_helper(args.port, site):
+        print(
+            "The helper did not start. To see why, run this in the same folder: "
+            f"uv run --group laptop python laptop/helper.py --site {site}"
+        )
         return 2
     print(f"The helper will start whenever you log in ({path}). It is running now.")
     missing = streak_bot.missing_images(args.images)

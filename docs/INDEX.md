@@ -40,6 +40,7 @@ These rules were carried over from the Computer Science A project, with its agen
 ## Changes (`changes/`)
 
 - [changes/2026/2026-11-02-laptop-helper-button.md](changes/2026/2026-11-02-laptop-helper-button.md): "Run on my laptop" and "Test run" buttons on Settings, the local helper, and the guided picture capture.
+- [changes/2026/2026-11-04-installer-port-clash.md](changes/2026/2026-11-04-installer-port-clash.md): the installer no longer crashes when another program holds the helper port; default port is now 18765.
 - [changes/2026/2026-11-04-downloadable-installer.md](changes/2026/2026-11-04-downloadable-installer.md): "Set up my Mac / Windows PC" buttons download an installer that fetches the helper from the site.
 - [changes/2026/2026-11-04-installer-autostart-connect.md](changes/2026/2026-11-04-installer-autostart-connect.md): double-click installer, helper starts at login, Connect button pairs itself, always-on "Stop the bot".
 - [changes/2026/2026-11-04-helper-stop-quit-launcher.md](changes/2026/2026-11-04-helper-stop-quit-launcher.md): Stop and Quit helper buttons, and double-click launchers for the laptop helper.
