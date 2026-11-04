@@ -5,8 +5,6 @@ cause these events are unchanged. Each alert is sent after the transaction
 commits, once per account, kind and key per UTC day.
 """
 
-import hashlib
-
 from django.core.cache import cache
 from django.db import transaction
 from django.db.models.signals import post_save, pre_save
@@ -14,7 +12,7 @@ from django.dispatch import receiver
 from django.utils import timezone
 
 from core import notify
-from inbox.models import Conversation, TikTokAccount
+from inbox.models import Conversation
 from streaks import services
 from streaks.models import Send
 
@@ -37,14 +35,6 @@ def alert(account_pk, kind, key, text):
             notify.send(text)
 
     transaction.on_commit(_send)
-
-
-@receiver(post_save, sender=TikTokAccount, dispatch_uid="alert_account_error")
-def account_error(sender, instance, update_fields=None, **kwargs):
-    if not (update_fields and "last_error" in update_fields and instance.last_error):
-        return
-    digest = hashlib.sha256(instance.last_error.encode()).hexdigest()[:16]
-    alert(instance.pk, "error", digest, f"Streak Saver: {instance.last_error}")
 
 
 @receiver(pre_save, sender=Conversation, dispatch_uid="alert_remember_streak")

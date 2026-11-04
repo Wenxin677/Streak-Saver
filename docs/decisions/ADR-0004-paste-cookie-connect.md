@@ -1,5 +1,5 @@
 # ADR-0004: Connect TikTok by pasting the login cookie
-- Status: accepted
+- Status: superseded by ADR-0010
 - Date: 2026-10-31
 
 ## Context

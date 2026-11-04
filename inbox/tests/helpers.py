@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
+from inbox import services
 from inbox.adapters.base import Chat
 from inbox.models import TikTokAccount
 
@@ -18,9 +19,14 @@ def make_account(name="ana", connected=True):
     user = make_user(name)
     account = TikTokAccount.objects.create(owner=user)
     if connected:
-        account.session = "x"
+        account.connected_at = timezone.now()
         account.save()
     return account
+
+
+def seed(account, chats):
+    """Store chats as the laptop import does (without going through the view)."""
+    return services._store(account, chats)
 
 
 def chat(handle, streak=0, name=None):
@@ -31,17 +37,4 @@ def chat(handle, streak=0, name=None):
         timezone.now() - timedelta(hours=1),
         False,
         f"{FLAME} {streak}" if streak else "",
-    )
-
-
-def chat_row(name, at="", link="", badge=""):
-    """HTML for one chat row of a TikTok-shaped inbox page (browser tests)."""
-    return (
-        '<div data-e2e="chat-list-item">'
-        + (f'<a href="https://www.tiktok.com/@{link}">x</a>' if link else "")
-        + f'<span data-e2e="chat-nickname">{name}</span>'
-        + (f'<span data-e2e="chat-uniqueid">{at}</span>' if at else "")
-        + '<p data-e2e="chat-lastmsg">hi</p>'
-        + (f'<span class="badge">{badge}</span>' if badge else "")
-        + "</div>"
     )

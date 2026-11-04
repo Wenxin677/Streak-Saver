@@ -14,7 +14,7 @@ Connect used to mean setting up the laptop bot and checking its pictures. TikTok
 ## Alternatives considered
 - OCR on screenshots of the owner's own browser: slower, less accurate, heavy install. Rejected.
 - A browser extension: no sign-in step, but a bigger setup than the owner wants. Rejected.
-- Reading the inbox on the server with an uploaded cookie: removed from the UI earlier (ADR-0004 stays for the code); the owner does not want to handle cookies.
+- Reading the inbox on the server with an uploaded cookie: removed from the UI earlier (ADR-0004, now removed with the code by ADR-0010); the owner does not want to handle cookies.
 
 ## Consequences
 - Good: one button, no pictures needed to connect, the same page script serves server and laptop.

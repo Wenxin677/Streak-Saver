@@ -16,22 +16,23 @@ These rules were carried over from the Computer Science A project, with its agen
 ## Architecture (`architecture/`)
 
 - [architecture/overview.md](architecture/overview.md): what the app does, stack, apps, layout, the one daily flow.
-- [architecture/components/inbox.md](architecture/components/inbox.md): the TikTok connection (paste cookie or saved session), Test connection, the browser connector, inbox checks, streak detection.
-- [architecture/components/streaks.md](architecture/components/streaks.md): Send now, the schedule (off by default), the daily send rules, the optional `streak_run` worker.
+- [architecture/components/inbox.md](architecture/components/inbox.md): the TikTok connection (laptop browser login only, no stored session), the chat import, the streak picker, streak detection.
+- [architecture/components/streaks.md](architecture/components/streaks.md): who is still to be sent to, the send log the laptop reports into, the send settings, alerts.
 - [architecture/components/laptop-bot.md](architecture/components/laptop-bot.md): experimental pyautogui bot that runs on the owner's laptop and clicks through the browser; the local helper behind the Settings buttons; guided capture.
-- [architecture/components/deployment.md](architecture/components/deployment.md): Render (free web service, optional worker), env vars, connecting TikTok on a server.
+- [architecture/components/deployment.md](architecture/components/deployment.md): Render (free web service only), env vars, connecting TikTok from the laptop.
 
 ## Decisions (`decisions/`)
 
 - [decisions/ADR-0001-tiktok-via-browser.md](decisions/ADR-0001-tiktok-via-browser.md): TikTok has no inbox API, so a signed-in headless browser does the work.
-- [decisions/ADR-0002-worker-on-render.md](decisions/ADR-0002-worker-on-render.md): a separate always-on worker sends at the set time (partly superseded by ADR-0003).
-- [decisions/ADR-0004-paste-cookie-connect.md](decisions/ADR-0004-paste-cookie-connect.md): connect TikTok by pasting the login cookie on the Settings page; OAuth and a remote browser rejected.
+- [decisions/ADR-0002-worker-on-render.md](decisions/ADR-0002-worker-on-render.md): a separate always-on worker sends at the set time (superseded by ADR-0010).
+- [decisions/ADR-0004-paste-cookie-connect.md](decisions/ADR-0004-paste-cookie-connect.md): connect TikTok by pasting the login cookie on the Settings page (superseded by ADR-0010).
 - [decisions/ADR-0005-local-laptop-helper.md](decisions/ADR-0005-local-laptop-helper.md): a token- and origin-guarded helper on 127.0.0.1 lets the Settings page start the laptop bot.
 - [decisions/ADR-0006-installer-autostart-pairing.md](decisions/ADR-0006-installer-autostart-pairing.md): a one-time installer starts the helper at login; the Connect button pairs with it through a short one-shot window.
 - [decisions/ADR-0007-downloadable-installer.md](decisions/ADR-0007-downloadable-installer.md): the Settings page hands out the installer; the helper code comes from the site, not a project folder.
 - [decisions/ADR-0008-approve-pairing-on-laptop.md](decisions/ADR-0008-approve-pairing-on-laptop.md): Connect pairs through an Allow prompt on the laptop when no pairing window is open.
 - [decisions/ADR-0009-connect-reads-chats-in-laptop-browser.md](decisions/ADR-0009-connect-reads-chats-in-laptop-browser.md): Connect opens a browser window on the laptop, reads every chat, and the site asks which chats have a streak.
-- [decisions/ADR-0003-send-now-free-hosting.md](decisions/ADR-0003-send-now-free-hosting.md): Send now on the free web service; the schedule waits for a worker.
+- [decisions/ADR-0003-send-now-free-hosting.md](decisions/ADR-0003-send-now-free-hosting.md): Send now on the free web service; the schedule waits for a worker (superseded by ADR-0010).
+- [decisions/ADR-0010-remove-server-side-tiktok.md](decisions/ADR-0010-remove-server-side-tiktok.md): the server-side TikTok connection (cookie, headless browser, worker, cron) is removed; only the laptop browser login stays.
 
 ## Security, testing
 
@@ -41,6 +42,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-04-remove-cookie-server-flow.md](changes/2026/2026-11-04-remove-cookie-server-flow.md): the cookie / saved-session flow and everything built on it (server Send now, checks, schedule, worker, cron) is removed; `TikTokAccount.session` dropped.
 - [changes/2026/2026-11-04-one-send-now-button.md](changes/2026/2026-11-04-one-send-now-button.md): one Send now button (dashboard and Streaks) sends to every streak chat from the laptop; the server-side "signed you out" path is no longer used by any page.
 - [changes/2026/2026-11-04-settings-redesign-trim-dashboard.md](changes/2026/2026-11-04-settings-redesign-trim-dashboard.md): Settings in the Reel Generator's look with sections, dashboard trimmed to the top figures, Auto-reply page removed, fire emoji by default, chats read when the site opens, tab switches swap only the page body.
 - [changes/2026/2026-11-04-send-now-per-chat-all-chats-avatars.md](changes/2026/2026-11-04-send-now-per-chat-all-chats-avatars.md): Send now button on every chat (flame via the laptop), an All chats tab, profile pictures from the scan.

@@ -1,5 +1,5 @@
 # ADR-0002: An always-on worker does the sending
-- Status: accepted, partly superseded by [ADR-0003](ADR-0003-send-now-free-hosting.md) (the worker is now optional)
+- Status: superseded by [ADR-0010](ADR-0010-remove-server-side-tiktok.md) (the worker was removed)
 - Date: 2026-10-30
 ## Context
 The send must happen at a set time. Render's free web service sleeps after 15 minutes without traffic, and the Chromium work is heavy for a request.

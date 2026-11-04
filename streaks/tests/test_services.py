@@ -1,154 +1,88 @@
-from datetime import timedelta
-from zoneinfo import ZoneInfo
+from datetime import date
 
-from django.core.cache import cache
 from django.test import TestCase
-from django.utils import timezone
 
-from inbox import services as inbox_services
-from inbox.adapters.base import EMOJI, STICKER, Connector, TikTokError
-from inbox.adapters.fake import FakeConnector
 from inbox.models import Conversation
-from inbox.tests.helpers import chat, make_account
+from inbox.tests.helpers import chat, make_account, seed
 from streaks import services
 from streaks.models import Schedule, Send
 
-
-def at(hour, minute=0, tz="UTC"):
-    """Today at hour:minute in `tz`, as an aware time close to now so that
-    the 'fresh check' window holds."""
-    local = (
-        timezone.now()
-        .astimezone(ZoneInfo(tz))
-        .replace(hour=hour, minute=minute, second=0, microsecond=0)
-    )
-    return local
+DAY = date(2026, 11, 4)
 
 
-class RunTests(TestCase):
+class PendingTests(TestCase):
     def setUp(self):
         self.account = make_account()
-        # The default message is now the emoji; these rules are about stickers.
-        self.schedule = Schedule.objects.create(
-            account=self.account,
-            enabled=True,
-            send_time="18:00",
-            timezone="UTC",
-            kind=STICKER,
-        )
-        self.fake = FakeConnector([chat("@mia", 5), chat("@leo", 2), chat("@sam")])
-        # "now" is always after the check, so the check counts as fresh.
-        self.now = timezone.now()
-        self.late = (
-            self.now.replace(hour=19, minute=0) if self.now.hour < 19 else self.now
+        seed(self.account, [chat("@mia", 5), chat("@leo", 2), chat("@sam")])
+
+    def handles(self, day=DAY):
+        return sorted(c.handle for c in services.pending(self.account, day))
+
+    def fail(self, handle, day=DAY):
+        return Send.objects.create(
+            conversation=Conversation.objects.get(handle=handle),
+            day=day,
+            status=Send.Status.FAILED,
         )
 
-    def run_at(self, when, **kw):
-        # Freshness is judged against real time, so shift only the clock the
-        # schedule reads, by moving the send time instead of the clock.
-        self.schedule.send_time = when
-        self.schedule.save()
-        return services.run_account(
-            self.account, connector=self.fake, pause=lambda: None, **kw
-        )
+    def test_only_streak_chats_are_pending(self):
+        self.assertEqual(self.handles(), ["@leo", "@mia"])
 
-    def test_sends_to_streak_chats_only(self):
-        made = self.run_at("00:00")
-        self.assertEqual(sorted(s.conversation.handle for s in made), ["@leo", "@mia"])
-        self.assertEqual({h for h, _, _ in self.fake.sent}, {"@mia", "@leo"})
-        self.assertTrue(all(s.status == Send.Status.SENT for s in made))
+    def test_a_chat_sent_to_today_is_not_pending_again(self):
+        services.record_laptop_sends(self.account, DAY, ["@mia"], [], [])
+        self.assertEqual(self.handles(), ["@leo"])
 
-    def test_nothing_before_the_set_time(self):
-        later = (timezone.now() + timedelta(hours=2)).strftime("%H:%M")
-        if timezone.now().hour >= 22:  # +2h wraps past midnight
-            self.skipTest("too close to midnight UTC")
-        self.assertEqual(self.run_at(later), [])
-        self.assertEqual(self.fake.sent, [])
+    def test_a_new_day_makes_it_pending_again(self):
+        services.record_laptop_sends(self.account, DAY, ["@mia"], [], [])
+        self.assertEqual(self.handles(date(2026, 11, 5)), ["@leo", "@mia"])
 
-    def test_disabled_schedule_sends_nothing(self):
-        self.schedule.enabled = False
-        self.assertEqual(self.run_at("00:00"), [])
-
-    def test_once_per_day(self):
-        self.run_at("00:00")
-        self.assertEqual(self.run_at("00:00"), [])
-        self.assertEqual(len(self.fake.sent), 2)
-
-    def test_a_new_day_sends_again(self):
-        self.run_at("00:00")
-        Send.objects.update(day=timezone.now().date() - timedelta(days=1))
-        Schedule.objects.update(last_done_day=timezone.now().date() - timedelta(days=1))
-        self.assertEqual(len(self.run_at("00:00")), 2)
-
-    def test_failed_chat_is_retried_but_only_up_to_the_limit(self):
-        self.fake.fail_for = {"@leo"}
-        first = self.run_at("00:00")
-        self.assertEqual(sorted(s.status for s in first), ["failed", "sent"])
+    def test_a_failed_chat_is_offered_again_only_up_to_the_limit(self):
         for _ in range(services.MAX_TRIES - 1):
-            Schedule.objects.update(last_done_day=None)
-            again = self.run_at("00:00")
-            self.assertEqual([s.status for s in again], ["failed"])
-        Schedule.objects.update(last_done_day=None)
-        self.assertEqual(self.run_at("00:00"), [])  # gave up for today
+            self.fail("@leo")
+        self.assertIn("@leo", self.handles())
+        self.fail("@leo")
+        self.assertNotIn("@leo", self.handles())
+
+    def test_a_paused_chat_is_left_out(self):
+        Conversation.objects.filter(handle="@mia").update(send_paused=True)
+        self.assertEqual(self.handles(), ["@leo"])
+
+    def test_an_old_read_still_counts(self):
+        Conversation.objects.update(seen_at="2026-01-01T00:00:00Z")
+        self.assertEqual(self.handles(), ["@leo", "@mia"])
+
+
+class RecordLaptopSendsTests(TestCase):
+    def setUp(self):
+        self.account = make_account()
+        seed(self.account, [chat("@mia", 5), chat("@leo", 2)])
+
+    def test_logs_each_kind_with_its_status(self):
+        made = services.record_laptop_sends(self.account, DAY, ["@mia"], [], ["@leo"])
+        self.assertEqual(made, 2)
+        statuses = {s.conversation.handle: s.status for s in Send.objects.all()}
         self.assertEqual(
-            Send.objects.filter(conversation__handle="@leo").count(), services.MAX_TRIES
+            statuses, {"@mia": Send.Status.SENT, "@leo": Send.Status.FAILED}
         )
 
-    def test_sticker_falls_back_to_the_emoji_and_says_so(self):
-        self.fake.sticker_works = False
-        made = self.run_at("00:00")
-        self.assertTrue(all(s.status == Send.Status.SENT_EMOJI for s in made))
-        self.assertIn("sticker", made[0].error)
-        self.assertEqual({kind for _, kind, _ in self.fake.sent}, {EMOJI})
-
-    def test_no_fallback_means_a_failed_send(self):
-        self.fake.sticker_works = False
-        self.schedule.emoji_fallback = False
-        made = self.run_at("00:00")
-        self.assertTrue(all(s.status == Send.Status.FAILED for s in made))
-        self.assertEqual(self.fake.sent, [])
-
-    def test_emoji_kind_sends_the_text(self):
-        self.schedule.kind = EMOJI
-        self.schedule.text = "❤"
-        self.run_at("00:00")
-        self.assertEqual({(k, t) for _, k, t in self.fake.sent}, {(EMOJI, "❤")})
-
-    def test_a_stale_inbox_is_never_sent_from(self):
-        inbox_services.check(self.account, self.fake)
-        Conversation.objects.update(seen_at=timezone.now() - timedelta(hours=1))
-        self.assertEqual(services.pending(self.account, timezone.now().date()), [])
-
-    def test_failed_check_sends_nothing_and_backs_off(self):
-        class Broken(Connector):
-            def inbox(self):
-                raise TikTokError("signed out")
-
-        self.schedule.send_time = "00:00"
-        self.schedule.save()
-        self.assertEqual(services.run_account(self.account, connector=Broken()), [])
-        self.account.refresh_from_db()
-        self.assertEqual(self.account.last_error, "signed out")
-        # Within RETRY_AFTER the runner doesn't touch TikTok again.
-        self.assertEqual(
-            services.run_account(self.account, connector=self.fake, pause=lambda: None),
-            [],
+    def test_other_accounts_and_unknown_handles_are_ignored(self):
+        other = make_account("bob")
+        seed(other, [chat("@zed", 3)])
+        made = services.record_laptop_sends(
+            self.account, DAY, ["@zed", "@nobody"], [], []
         )
-        self.assertEqual(self.fake.sent, [])
+        self.assertEqual(made, 0)
+        self.assertEqual(Send.objects.count(), 0)
 
-    def test_runs_in_the_schedules_own_time_zone(self):
-        zone = "Pacific/Kiritimati"  # UTC+14, so the local day differs from UTC's
-        self.schedule.timezone = zone
-        local = services.local_now(self.schedule)
-        self.schedule.send_time = (local - timedelta(minutes=5)).time()
-        if local.hour == 0 and local.minute < 5:
-            self.skipTest("local midnight edge")
-        self.schedule.save()
-        made = services.run_account(
-            self.account, connector=self.fake, pause=lambda: None
-        )
-        self.assertEqual(made[0].day, local.date())
+    def test_repeated_handles_are_logged_once(self):
+        services.record_laptop_sends(self.account, DAY, ["@mia", "@mia"], [], [])
+        self.assertEqual(Send.objects.count(), 1)
 
-    def test_two_runners_do_not_send_twice(self):
-        cache.add(f"streak-run:{self.account.pk}", True, 60)
-        self.assertEqual(self.run_at("00:00"), [])
+
+class ScheduleTests(TestCase):
+    def test_the_send_settings_row_is_created_with_the_emoji_default(self):
+        account = make_account()
+        schedule = services.schedule_for(account)
+        self.assertEqual(Schedule.objects.count(), 1)
+        self.assertEqual((schedule.kind, schedule.text), ("emoji", "\U0001f525"))
+        self.assertEqual(services.schedule_for(account).pk, schedule.pk)

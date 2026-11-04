@@ -1,34 +1,21 @@
 # Streak Saver
 
-Keeps your TikTok streaks alive. Connect one TikTok account, see which chats have a streak, and press **Send now**: the inbox is checked and a sticker goes to each chat with a streak. A daily schedule can run on the free plan through a protected cron endpoint and a GitHub Actions timer (`CRON_SECRET`, `SCHEDULE_ENABLED`), and optional Telegram alerts tell you when TikTok signs you out or a streak is lost. The site can be installed as an app from the browser.
+Keeps your TikTok streaks alive. A small helper on your laptop opens a browser window where you sign in to TikTok, reads your chats, and (when you press **Send now**) sends the fire emoji to each chat you marked as having a streak. The site stores the chat list and a log of what was sent; it never holds a TikTok login, cookie or password. Optional Telegram alerts tell you about a lost streak or a chat that keeps failing. The site can be installed as an app from the browser.
 
-Read [docs/INDEX.md](docs/INDEX.md) first. Honest limits: TikTok has no official API for this, so a headless browser acts as you ([ADR-0001](docs/decisions/ADR-0001-tiktok-via-browser.md)); the TikTok page details have **not** been checked against the live site yet.
+Read [docs/INDEX.md](docs/INDEX.md) first. Honest limits: TikTok has no official API for this, so a browser window on your laptop acts as you; the TikTok page details have **not** been checked against the live site yet.
 
-## Try it locally (no TikTok needed)
+## Try it locally
 
 ```bash
 uv sync
-cp .env.example .env        # set TIKTOK_ADAPTER=fake to use a pretend TikTok
+cp .env.example .env
 uv run python manage.py migrate && uv run python manage.py createcachetable
 uv run python manage.py runserver
 ```
 
 ## Use it with TikTok
 
-On the **Settings** page press **Connect TikTok**: sign in at tiktok.com in your browser, copy the `sessionid` cookie value from the developer tools (the page lists the steps for Chrome, Edge, Firefox and Safari) and paste it. Press **Test connection**, then Send now on the Streaks page. This paste method is **not yet tested against the real TikTok**; if it fails, use the fallback, which signs in in a real browser window on your own computer:
-
-```bash
-uv run playwright install chromium
-uv run python manage.py tiktok_login      # writes tiktok-session.json
-```
-
-Upload that file under "Advanced" on the Settings page. Optional, with `SCHEDULE_ENABLED=true`: set the time on the Auto-reply page and keep the worker running:
-
-```bash
-uv run python manage.py streak_run
-```
-
-Automatic sending on the free plan and alerts: see the env vars and steps in the deployment page.
+Sign in to the site, open **Settings**, and press **Set up my Mac** or **Set up my Windows PC** once (it installs the laptop helper; `uv` must be installed first). Then press **Connect**: a browser window opens on your laptop. Sign in to TikTok there (only the first time); your chats are read and the site asks which of them have a streak. **Send now** (dashboard or Streaks page) then sends from that same window. See [docs/architecture/components/laptop-bot.md](docs/architecture/components/laptop-bot.md).
 
 Deploying to Render: [docs/architecture/components/deployment.md](docs/architecture/components/deployment.md).
 

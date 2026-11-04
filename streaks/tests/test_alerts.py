@@ -37,34 +37,6 @@ class AlertCase(TestCase):
             conversation=conversation, day=day, status=Send.Status.FAILED
         )
 
-    def set_error(self, text):
-        self.account.last_error = text
-        self.account.save(update_fields=["last_error"])
-
-
-@override_settings(**ON)
-class ErrorAlertTests(AlertCase):
-    def test_error_alerts_once_per_day(self):
-        with self.captureOnCommitCallbacks(execute=True):
-            self.set_error("TikTok signed you out.")
-        with self.captureOnCommitCallbacks(execute=True):
-            self.set_error("TikTok signed you out.")
-        self.send.assert_called_once_with("Streak Saver: TikTok signed you out.")
-
-    def test_other_save_or_empty_error_does_not_alert(self):
-        with self.captureOnCommitCallbacks(execute=True):
-            self.account.save()
-            self.set_error("")
-        self.send.assert_not_called()
-
-    def test_uses_on_commit(self):
-        with self.captureOnCommitCallbacks(execute=False) as callbacks:
-            self.set_error("TikTok signed you out.")
-        self.send.assert_not_called()
-        self.assertEqual(len(callbacks), 1)
-        callbacks[0]()
-        self.send.assert_called_once()
-
 
 @override_settings(**ON)
 class StreakLostTests(AlertCase):
@@ -116,7 +88,6 @@ class OffTests(AlertCase):
     def test_nothing_is_sent_when_unset(self):
         bo = self.conversation(3)
         with self.captureOnCommitCallbacks(execute=True) as callbacks:
-            self.set_error("TikTok signed you out.")
             bo.streak_days = 0
             bo.save()
             for _ in range(services.MAX_TRIES):

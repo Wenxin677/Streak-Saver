@@ -1064,15 +1064,12 @@ a.setup-text:hover b { color: var(--views); }
 .acct-mark { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--ink); color: var(--on-ink); font-weight: 800; font-size: 20px; }
 .acct-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .acct-title h2 { margin: 0; }
-.tiktok-card .sub { margin-top: 14px; }
-.tiktok-card .alert { margin-bottom: 14px; }
 .acct-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .connect-btn { margin-top: 4px; }
 .chip { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 13.5px; font-weight: 600; }
 .chip-ok { background: var(--ok-soft); color: var(--ok); }
 .chip-bad { background: var(--bad-soft); color: var(--bad); }
 .chip-idle { background: var(--soft); color: var(--ink-2); }
-.mask { font-family: ui-monospace, monospace; }
 .cookie-steps { display: grid; gap: 12px; margin: 16px 0 20px; padding: 0; list-style: none; counter-reset: step; }
 .cookie-steps li { position: relative; padding-left: 40px; counter-increment: step; }
 .cookie-steps li::before { content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--views-soft); color: var(--views); font-weight: 700; font-size: 14px; }
@@ -1219,7 +1216,6 @@ a.row.hoverable:hover { background: var(--soft); transform: translateX(4px); }
 @media (max-width: 420px) { .stats { gap: 12px; } .stat-card { padding: 16px; } .stat-card b { font-size: 32px; } }
 @media (prefers-reduced-motion: reduce) { .ring-fill, .bar-fill, .tab-ind { transition: none; } .stat-card { transform: none !important; } }
 .stack > .seg { justify-self: center; }
-.stack > #inbox-check { justify-self: center; }
 .tabs a.pending { color: var(--views); font-weight: 600; }
 .profile-state { margin: 0 0 14px; }
 .profile-head { margin-bottom: 8px; }

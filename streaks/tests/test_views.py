@@ -1,18 +1,14 @@
 from django.test import TestCase
 from django.urls import reverse
 
-from inbox import services as inbox_services
-from inbox.adapters.fake import FakeConnector
-from inbox.tests.helpers import PASSWORD, chat, make_account
+from inbox.tests.helpers import PASSWORD, chat, make_account, seed
 from streaks.models import Schedule
 
 
 class StreakViewTests(TestCase):
     def setUp(self):
         self.account = make_account("ana")
-        inbox_services.check(
-            self.account, FakeConnector([chat("@mia", 9), chat("@sam")])
-        )
+        seed(self.account, [chat("@mia", 9), chat("@sam")])
 
     def test_login_required(self):
         for name in ("home", "inbox:connection"):

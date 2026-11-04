@@ -51,7 +51,6 @@
               <p class="set-meta">Mac: open the downloaded zip, then right-click <em>Streak Saver Setup</em> and choose Open (once). Or paste this in Terminal: <code>curl -fsSL {{ helper_site }}{% url 'inbox:laptop_install_sh' %} | bash</code>. Windows: open the file and choose Run anyway if it warns you. It needs <a href="https://docs.astral.sh/uv/">uv</a> installed first.</p>
             </div>
           </div>
-          {% if account.is_connected %}{% include "inbox/_account_card.html" %}{% endif %}
           <p class="set-note set-note-warn">Not yet run against the real TikTok: the first Connect may need the page names in <code>selectors.py</code> adjusted. TikTok's terms don't allow automated use, so your account could be limited; keep to one send a day.</p>
         </section>
 

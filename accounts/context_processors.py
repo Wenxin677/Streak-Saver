@@ -1,5 +1,4 @@
 from django.conf import settings
-from django.db.models import Q
 from django.urls import reverse
 
 from inbox.models import TikTokAccount
@@ -28,7 +27,7 @@ def nav_section(request):
         {"section": s, "label": label, "url": reverse(url)} for s, label, url in NAV
     )
     linked = TikTokAccount.objects.filter(
-        Q(connected_at__isnull=False) | ~Q(session=""), owner=user
+        connected_at__isnull=False, owner=user
     ).exists()
     return {
         "nav_section": section,
