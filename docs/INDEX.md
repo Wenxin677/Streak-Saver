@@ -38,6 +38,7 @@ These rules were carried over from the Computer Science A project, with its agen
 ## Changes (`changes/`)
 
 - [changes/2026/2026-11-02-laptop-helper-button.md](changes/2026/2026-11-02-laptop-helper-button.md): "Run on my laptop" and "Test run" buttons on Settings, the local helper, and the guided picture capture.
+- [changes/2026/2026-11-04-helper-stop-quit-launcher.md](changes/2026/2026-11-04-helper-stop-quit-launcher.md): Stop and Quit helper buttons, and double-click launchers for the laptop helper.
 - [changes/2026/2026-11-02-settings-laptop-bot-first.md](changes/2026/2026-11-02-settings-laptop-bot-first.md): Settings leads with the laptop bot steps; the cookie connection is optional and collapsed.
 - [changes/2026/2026-11-02-set-streaks-by-hand.md](changes/2026/2026-11-02-set-streaks-by-hand.md): TikTok's web page shows no streaks, so the owner types them in; grey flame while a reply is owed; Group tag.
 - [changes/2026/2026-11-01-show-empty-inbox-report.md](changes/2026/2026-11-01-show-empty-inbox-report.md): a check with no chats is an error that shows rows, build and page labels on screen.

@@ -11,6 +11,8 @@
   var out = document.getElementById("helper-status");
   var runBtn = document.getElementById("helper-run");
   var testBtn = document.getElementById("helper-test");
+  var stopBtn = document.getElementById("helper-stop");
+  var quitBtn = document.getElementById("helper-quit");
   var forgetBtn = document.getElementById("helper-forget");
   var timer = null;
 
@@ -42,6 +44,7 @@
   function busy(on) {
     runBtn.disabled = on;
     testBtn.disabled = on;
+    stopBtn.disabled = !on;
   }
 
   function call(method, path, body) {
@@ -149,7 +152,31 @@
     });
   }
 
+  function stop() {
+    show("Stopping after the current step...", "busy");
+    call("POST", "/stop").then(function (res) {
+      if (res.status === 403) { busy(false); wrongToken(); return; }
+      if (res.status === 200) { busy(false); show("Nothing is running.", "ok"); return; }
+      if (res.status !== 202) show((res.data && res.data.error) || "The helper refused the request.", "error");
+      // On 202 the poll in progress reports the stopped run.
+    }, function () { busy(false); notRunning(); });
+  }
+
+  function quit() {
+    if (!input.value.trim()) { show("Paste the helper token first.", "error"); return; }
+    if (!window.confirm("Close the helper? A run in progress is stopped first. Double-click the launcher to start it again.")) return;
+    clearTimeout(timer);
+    call("POST", "/quit").then(function (res) {
+      busy(false);
+      if (res.status === 202) show("Helper closed. Double-click the launcher on your laptop to start it again.", "ok");
+      else if (res.status === 403) wrongToken();
+      else show((res.data && res.data.error) || "The helper refused the request.", "error");
+    }, function () { busy(false); notRunning(); });
+  }
+
   runBtn.addEventListener("click", function () { start(false); });
+  stopBtn.addEventListener("click", stop);
+  quitBtn.addEventListener("click", quit);
   testBtn.addEventListener("click", function () { start(true); });
   forgetBtn.addEventListener("click", function () {
     save("");

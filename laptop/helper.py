@@ -6,6 +6,9 @@ only on 127.0.0.1, and starts streak_bot when the Settings page asks it to.
     uv run --group laptop python laptop/helper.py --site https://YOUR-SITE
     uv run --group laptop python laptop/helper.py capture
 
+Or double-click laptop/start-helper.command (Mac) or laptop/start-helper.bat
+(Windows). The site address is remembered after the first start.
+
 The first start makes a random token, saves it in your config folder (mode 600)
 and prints it once. Paste it into the Settings page. Every request must carry
 that token and come from the page at --site, and the Host header must be the
@@ -47,6 +50,8 @@ TOKEN_MIN_LENGTH = 32
 MIN_SIDE = 8
 MAX_SIDE = 400
 COUNTDOWN = 5
+# Quit waits this long for a stopped run to close its tab before shutting down.
+QUIT_WAIT = 20
 
 
 # ----- the token ---------------------------------------------------------
@@ -105,6 +110,26 @@ def normalise_origin(value):
     return f"{parts.scheme}://{shown}{suffix}"
 
 
+def resolve_site(given, path, ask=None):
+    """The Settings page's origin: --site, else the one saved last time, else ask.
+
+    A valid origin is saved so a double-click launcher needs no arguments.
+    Raises ValueError when there is none or it is not a plain origin.
+    """
+    value = given
+    if not value:
+        try:
+            value = path.read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            value = ""
+    if not value and ask:
+        value = ask("Address of your Streak Saver site (https://...): ")
+    site = normalise_origin(value)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.write_text(site + "\n", encoding="utf-8")
+    return site
+
+
 # ----- the request logic (no sockets) ------------------------------------
 
 
@@ -133,7 +158,15 @@ class HelperCore:
     """Auth, routing and run state. `run_bot(dry_run)` returns a streak_bot.Result."""
 
     def __init__(
-        self, *, token, site, images, run_bot, port=DEFAULT_PORT, gui_installed=None
+        self,
+        *,
+        token,
+        site,
+        images,
+        run_bot,
+        port=DEFAULT_PORT,
+        gui_installed=None,
+        on_quit=None,
     ):
         if len(token) < TOKEN_MIN_LENGTH:
             raise ValueError("token too short")
@@ -147,6 +180,8 @@ class HelperCore:
         self._running = False
         self._last = None
         self._thread = None
+        self._stop = threading.Event()
+        self.on_quit = on_quit
 
     # -- checks
 
@@ -199,9 +234,11 @@ class HelperCore:
             ("GET", "/status"): lambda: self._status(),
             ("GET", "/result"): lambda: self._result(),
             ("POST", "/run"): lambda: self._run(headers, read_body),
+            ("POST", "/stop"): lambda: self._stop_run(),
+            ("POST", "/quit"): lambda: self._quit(),
         }.get((method, path))
         if route is None:
-            known = path in ("/status", "/result", "/run")
+            known = path in ("/status", "/result", "/run", "/stop", "/quit")
             response = Response(405 if known else 404, {"error": "Not available."})
         else:
             response = route()
@@ -256,15 +293,34 @@ class HelperCore:
             if self._running:
                 return Response(409, {"error": "A run is already in progress."})
             self._running = True
+            self._stop.clear()
             self._thread = threading.Thread(
                 target=self._work, args=(data["dry_run"],), daemon=True
             )
             self._thread.start()
         return Response(202, {"started": True, "dry_run": data["dry_run"]})
 
+    def _stop_run(self):
+        """Ask the running bot to end at its next step. Nothing running is fine."""
+        with self._lock:
+            running = self._running
+            if running:
+                self._stop.set()
+        return Response(202 if running else 200, {"stopping": running})
+
+    def _quit(self):
+        """Stop any run, then ask the server to shut down after this answer."""
+        if self.on_quit is None:
+            return Response(404, {"error": "Not available."})
+        with self._lock:
+            if self._running:
+                self._stop.set()
+        self.on_quit()
+        return Response(202, {"quitting": True})
+
     def _work(self, dry_run):
         try:
-            result = self.run_bot(dry_run)
+            result = self.run_bot(dry_run, self._stop.is_set)
             last = {
                 "dry_run": dry_run,
                 "ok": result.ok,
@@ -338,10 +394,11 @@ def make_server(core, port):
 
 
 def real_runner(images, confidence):
-    def run(dry_run):
+    def run(dry_run, should_stop):
         time.sleep(streak_bot.START_DELAY)
         screen = streak_bot.RealScreen(confidence)
-        return streak_bot.Bot(screen, images, dry_run=dry_run).run()
+        bot = streak_bot.Bot(screen, images, dry_run=dry_run, should_stop=should_stop)
+        return bot.run()
 
     return run
 
@@ -447,9 +504,20 @@ def capture(folder, screen, *, ask=input, say=print, sleep=time.sleep):
 # ----- command line ------------------------------------------------------
 
 
+def _shut_down(core, server):
+    """After the Quit answer is sent and a stopped run has closed its tab."""
+    time.sleep(0.5)
+    core.wait(QUIT_WAIT)
+    server.shutdown()
+
+
 def serve(args):
     try:
-        site = normalise_origin(args.site or "")
+        site = resolve_site(
+            args.site,
+            config_dir() / "helper-site",
+            input if sys.stdin.isatty() else None,
+        )
     except ValueError as exc:
         print(exc)
         return 2
@@ -467,6 +535,9 @@ def serve(args):
     except OSError as exc:
         print(f"Cannot listen on {HOST}:{args.port}: {exc.strerror}")
         return 2
+    core.on_quit = lambda: threading.Thread(
+        target=_shut_down, args=(core, server), daemon=True
+    ).start()
     if created:
         print("Paste this token into the Settings page (shown once):")
         print(token)
@@ -477,7 +548,7 @@ def serve(args):
         names = ", ".join(missing)
         print(f"Missing pictures: {names}. Run: python laptop/helper.py capture")
     where = f"http://{HOST}:{server.server_address[1]}"
-    print(f"Listening on {where} for {site}. Ctrl+C stops.")
+    print(f"Listening on {where} for {site}. The Quit button or Ctrl+C stops it.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -492,7 +563,9 @@ def main(argv=None):
     parser.add_argument(
         "command", nargs="?", choices=("serve", "capture"), default="serve"
     )
-    parser.add_argument("--site", help="the Settings page's origin, https://...")
+    parser.add_argument(
+        "--site", help="the Settings page's origin, https://... (remembered)"
+    )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--images", type=Path, default=streak_bot.IMAGES)
     parser.add_argument("--confidence", type=float, default=streak_bot.CONFIDENCE)
