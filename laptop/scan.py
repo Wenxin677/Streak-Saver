@@ -78,6 +78,15 @@ ACTIVITY = re.compile(
 )
 
 
+def not_a_chat(row):
+    """A row with no profile link or @name whose text is an activity line ("You
+    shared a video") is not a chat: it is a notification or a stray message."""
+    if row.get("link") or row.get("handle"):
+        return False
+    name = " ".join(INVISIBLE.sub("", row.get("name") or "").split())
+    return bool(ACTIVITY.match(name))
+
+
 def display_name(row):
     """What to call a chat on the site. A name that is blank, only invisible
     characters, an activity line ("You sent a sticker") or a copy of the last
@@ -99,6 +108,8 @@ def chats_from_rows(rows):
     chats = []
     seen = set()
     for row in rows:
+        if not_a_chat(row):
+            continue
         name = (row.get("name") or "")[:200]
         handle = row.get("key") or chat_key(
             row.get("link", ""), row.get("handle", ""), name
@@ -202,7 +213,7 @@ def _snapshot(rows):
     out, count = [], {}
     for row in rows:
         key = _row_key(row)
-        if not key:
+        if not key or not_a_chat(row):
             continue
         count[key] = count.get(key, 0) + 1
         by_name = not (row.get("link") or row.get("handle"))

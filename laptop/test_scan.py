@@ -230,3 +230,15 @@ class ActivityNamePageTests(unittest.TestCase):
         except Exception as exc:  # noqa: BLE001
             self.skipTest(f"no browser: {exc}")
         self.assertEqual(rows[0]["name"], "Mia")
+
+
+class NotAChatTests(unittest.TestCase):
+    def test_activity_rows_without_a_link_are_left_out(self):
+        rows = [
+            {"name": "You shared a video", "key": "You shared a video"},
+            {"name": "You shared a video", "link": "mia", "preview": ""},
+            {"name": "Kyo", "key": "Kyo"},
+        ]
+        names = [c["name"] for c in scan.chats_from_rows(rows)]
+        self.assertEqual(names, ["@mia", "Kyo"])
+        self.assertEqual(scan._snapshot(rows[:1]), [])

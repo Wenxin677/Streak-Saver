@@ -4,6 +4,7 @@ import json
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from inbox import services
 from inbox.tests.helpers import PASSWORD, make_account
@@ -232,3 +233,37 @@ class MarkStreakTests(TestCase):
         mine = self.account.conversations.get(handle="@a")
         url = reverse("inbox:mark_streak", args=[mine.pk])
         self.assertEqual(self.client.get(url).status_code, 405)
+
+
+class NotAChatTests(TestCase):
+    def setUp(self):
+        self.account = make_account(connected=False)
+
+    def row(self, handle, name=None):
+        return {"handle": handle, "name": name or handle, "preview": ""}
+
+    def test_activity_lines_are_not_stored_as_chats(self):
+        count = services.import_chats(
+            self.account,
+            [
+                self.row("@a"),
+                self.row("You shared a video"),
+                self.row("sent a sticker"),
+            ],
+        )
+        self.assertEqual(count, 1)
+        self.assertEqual(self.account.conversations.count(), 1)
+
+    def test_a_read_of_only_activity_lines_is_refused(self):
+        with self.assertRaises(ValueError):
+            services.import_chats(self.account, [self.row("You shared a video")])
+
+    def test_ones_stored_earlier_are_hidden_on_the_next_read(self):
+        old = self.account.conversations.create(
+            handle="You shared a video",
+            name="You shared a video",
+            seen_at=timezone.now(),
+        )
+        services.import_chats(self.account, [self.row("@a")])
+        old.refresh_from_db()
+        self.assertTrue(old.removed)
