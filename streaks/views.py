@@ -5,7 +5,6 @@ from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from inbox import services as inbox_services
-from inbox.adapters.base import EMOJI
 from inbox.models import Conversation
 from streaks import runs, services
 from streaks.forms import SendSettingsForm
@@ -47,8 +46,8 @@ def home(request):
         request,
         "streaks/dashboard.html",
         {
-            **_panel(account, schedule),
-            "emoji_only": schedule.kind == EMOJI,
+            "account": account,
+            **services.send_all_context(account),
             "total": total,
             "replied": replied,
             "waiting": waiting,

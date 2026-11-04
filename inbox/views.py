@@ -76,6 +76,7 @@ def inbox(request):
             "all_total": all_chats.count(),
             "done": done,
             "helper_port": settings.LAPTOP_HELPER_PORT,
+            **streak_services.send_all_context(account),
             **_check_panel(account),
         },
     )

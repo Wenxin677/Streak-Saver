@@ -52,3 +52,22 @@ function hideBrokenAvatars() {
 }
 window.addEventListener("DOMContentLoaded", hideBrokenAvatars);
 document.addEventListener("htmx:afterSettle", hideBrokenAvatars);
+
+// A short message in the corner. Text only; used by scripts, not by templates.
+window.showToast = function (text, bad) {
+  const box = document.createElement("div");
+  box.className = "toasts";
+  box.setAttribute("aria-live", "polite");
+  const item = document.createElement("div");
+  item.className = "toast" + (bad ? " toast-error" : "");
+  item.setAttribute("role", bad ? "alert" : "status");
+  const dot = document.createElement("span");
+  dot.className = "toast-dot";
+  const label = document.createElement("span");
+  label.className = "toast-text";
+  label.textContent = text;
+  item.append(dot, label);
+  box.append(item);
+  document.body.append(box);
+  setTimeout(() => box.remove(), bad ? 12000 : 6000);
+};

@@ -1,0 +1,140 @@
+// The Send now button (dashboard and Streaks): asks the laptop helper on
+// 127.0.0.1 to send today's message to every streak chat not sent to yet, in the
+// signed-in TikTok window, then tells the site what went out. One press, no
+// questions. The sending happens on the laptop, never on the server: TikTok
+// signs out a server's browser, so the saved session on the site is not used.
+// Everything is written with textContent; nothing from the helper becomes HTML.
+(function () {
+  "use strict";
+  var KEY = "laptopHelperToken"; // the token Connect on Settings saves
+  var working = false;
+
+  function load() {
+    try { return window.localStorage.getItem(KEY) || ""; } catch (e) { return ""; }
+  }
+  function save(value) {
+    try {
+      if (value) window.localStorage.setItem(KEY, value);
+      else window.localStorage.removeItem(KEY);
+    } catch (e) { /* works without storage */ }
+  }
+  function buttons() { return document.querySelectorAll("[data-send-all]"); }
+  function busy(on) {
+    working = on;
+    buttons().forEach(function (b) {
+      if (on) { b.dataset.label = b.dataset.label || b.textContent; b.textContent = "Sending…"; }
+      else if (b.dataset.label) { b.textContent = b.dataset.label; delete b.dataset.label; }
+      b.disabled = on;
+    });
+  }
+  function say(text, bad) { window.showToast(text, bad); }
+  function fail(text) { busy(false); say(text, true); }
+
+  function handles() {
+    var node = document.getElementById("send-all-handles");
+    try { return JSON.parse(node.textContent); } catch (e) { return []; }
+  }
+
+  function call(base, method, path, token, body, seconds) {
+    var controller = new AbortController();
+    var stop = setTimeout(function () { controller.abort(); }, (seconds || 6) * 1000);
+    var options = { method: method, signal: controller.signal, headers: {} };
+    if (token) options.headers.Authorization = "Bearer " + token;
+    if (body !== undefined) {
+      options.headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(body);
+    }
+    return fetch(base + path, options)
+      .then(function (r) {
+        return r.text().then(function (text) {
+          var data = null;
+          try { data = text ? JSON.parse(text) : null; } catch (e) { /* not JSON */ }
+          return { status: r.status, data: data };
+        });
+      })
+      .finally(function () { clearTimeout(stop); });
+  }
+
+  // The saved token, or one fetched from the helper (the laptop shows an Allow prompt).
+  function token(base) {
+    var saved = load();
+    if (saved) return Promise.resolve(saved);
+    say("Look at your laptop: choose Allow on the Streak Saver prompt.");
+    return call(base, "GET", "/pair", "", undefined, 75).then(function (res) {
+      if (res.status === 200 && res.data && res.data.token) { save(res.data.token); return res.data.token; }
+      fail("The helper did not let this browser connect. Press Connect on Settings, then try again.");
+      return "";
+    }, function () {
+      fail("Cannot reach the helper on this laptop. Open Settings and press Connect first.");
+      return "";
+    });
+  }
+
+  function refresh() {
+    var path = window.location.pathname;
+    if ((path === "/" || path === "/inbox/") && window.htmx) {
+      return window.htmx.ajax("GET", path + window.location.search, { target: "#main", select: "#main", swap: "outerHTML" });
+    }
+    return Promise.resolve();
+  }
+
+  function finish(box, last) {
+    var sent = (last.sent_handles || []).length + (last.emoji_handles || []).length;
+    var failed = (last.failed_handles || []).length;
+    var recorded = Promise.resolve();
+    if (sent || failed) {
+      recorded = fetch(box.sends, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": box.csrf },
+        body: JSON.stringify({ sent: last.sent_handles || [], emoji: last.emoji_handles || [], failed: last.failed_handles || [] })
+      }).catch(function () { /* sent; only the page note is missing */ });
+    }
+    working = false;
+    recorded.then(refresh).then(function () {
+      busy(false);
+      if (last.problem && !sent) say(last.problem, true);
+      else if (failed) say("Sent to " + sent + ", " + failed + " could not be sent. Is the TikTok window signed in?", true);
+      else say("Sent \u{1F525} to " + sent + " chat" + (sent === 1 ? "" : "s") + ".");
+    });
+  }
+
+  function poll(box, tok) {
+    setTimeout(function () {
+      call(box.base, "GET", "/status", tok).then(function (res) {
+        if (res.status === 200 && res.data && res.data.running) { poll(box, tok); return; }
+        if (res.status === 200 && res.data && res.data.last) { finish(box, res.data.last); return; }
+        if (res.status === 403) { save(""); fail("The helper no longer trusts this browser. Press Connect on Settings."); return; }
+        fail("The send ended without a result. Look at the helper's window.");
+      }, function () {
+        fail("Lost contact with the helper. Is the laptop awake and the helper still running?");
+      });
+    }, 2000);
+  }
+
+  function start(button) {
+    var list = handles();
+    if (!list.length) { say("Nothing left to send today."); return; }
+    var box = { base: button.dataset.helper, sends: button.dataset.sends, csrf: button.dataset.csrf };
+    var body = { dry_run: false, handles: list };
+    if (button.dataset.emoji === "1") body.emoji = true; // the fire emoji is the default message
+    busy(true);
+    token(box.base).then(function (tok) {
+      if (!tok) return;
+      return call(box.base, "POST", "/run", tok, body).then(function (res) {
+        if (res.status === 202) { say("Sending in the TikTok window. Leave it open."); poll(box, tok); return; }
+        if (res.status === 403) { save(""); fail("The helper no longer trusts this browser. Press Connect on Settings."); }
+        else if (res.status === 409) fail("The helper is busy with another run. Try again in a minute.");
+        else fail((res.data && res.data.error) || "The helper refused the request (it may be out of date: run the setup again).");
+      }, function () {
+        fail("Cannot reach the helper on this laptop. Open Settings and press Connect first.");
+      });
+    });
+  }
+
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-send-all]");
+    if (!button || working) return;
+    start(button);
+  });
+})();

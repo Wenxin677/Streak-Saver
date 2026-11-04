@@ -62,6 +62,18 @@ def pending(account, day, now=None, fresh=True):
     return todo
 
 
+def send_all_context(account):
+    """What the one-button Send now needs: the @names of the streak chats not
+    sent to today, and whether the message is the emoji (the default)."""
+    schedule = schedule_for(account)
+    day = local_now(schedule).date()
+    todo = pending(account, day, fresh=False)
+    return {
+        "send_handles": [chat.handle for chat in todo],
+        "emoji_only": schedule.kind == EMOJI,
+    }
+
+
 def send_one(schedule, connector, chat, day):
     """Send to one chat and log the result. Returns the Send row."""
     kind, status, error = schedule.kind, Send.Status.SENT, ""

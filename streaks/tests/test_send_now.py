@@ -195,7 +195,8 @@ class SendNowViewTests(TestCase):
         response = self.client.post(reverse("streaks:send_now"))
         self.assertRedirects(response, reverse("home"))
         self.assertEqual(len(self.fake.sent), 2)
-        body = self.client.get(reverse("home")).content.decode()
+        # The result is read from the status card (no longer on the dashboard).
+        body = self.client.get(reverse("streaks:send_status")).content.decode()
         self.assertIn("2 sent", body)
         self.assertIn("Mia", body)
 
@@ -223,7 +224,7 @@ class SendNowViewTests(TestCase):
     def test_failed_chat_and_error_text_are_shown(self):
         self.fake.fail_for = {"@leo"}
         self.client.post(reverse("streaks:send_now"))
-        body = self.client.get(reverse("home")).content.decode()
+        body = self.client.get(reverse("streaks:send_status")).content.decode()
         self.assertIn("Failed", body)
         self.assertIn("TikTok didn&#x27;t let the message through.", body)
 

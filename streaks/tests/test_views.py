@@ -30,12 +30,16 @@ class StreakViewTests(TestCase):
 
     def test_dashboard_has_no_configuration_or_auto_reply(self):
         self.client.login(username="ana", password=PASSWORD)
-        body = self.client.get(reverse("home")).content.decode()
+        response = self.client.get(reverse("home"))
+        body = response.content.decode()
         self.assertNotIn("What to send", body)
         self.assertNotIn("Auto-reply", body)
         self.assertNotIn("Sends this week", body)
         self.assertIn("Top streaks", body)
-        self.assertIn('id="send-panel"', body)
+        # One Send now button (the laptop sends), no panel at the bottom.
+        self.assertNotIn('id="send-panel"', body)
+        self.assertEqual(body.count("data-send-all"), 1)
+        self.assertEqual(response.context["send_handles"], ["@mia"])
 
     def test_the_default_message_is_the_fire_emoji(self):
         self.client.login(username="ana", password=PASSWORD)
