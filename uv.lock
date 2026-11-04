@@ -606,6 +606,7 @@ dev = [
 laptop = [
     { name = "opencv-python" },
     { name = "pillow" },
+    { name = "playwright" },
     { name = "pyautogui" },
 ]
 
@@ -625,6 +626,7 @@ dev = [{ name = "ruff", specifier = ">=0.16.10" }]
 laptop = [
     { name = "opencv-python", specifier = ">=4.10" },
     { name = "pillow", specifier = ">=11" },
+    { name = "playwright", specifier = ">=1.50" },
     { name = "pyautogui", specifier = ">=0.9.54" },
 ]
 

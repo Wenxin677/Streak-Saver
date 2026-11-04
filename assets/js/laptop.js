@@ -15,6 +15,7 @@
   var quitBtn = document.getElementById("helper-quit");
   var forgetBtn = document.getElementById("helper-forget");
   var connectBtn = document.getElementById("helper-connect");
+  var setupBox = document.getElementById("helper-setup");
   var timer = null;
 
   function load() {
@@ -69,9 +70,13 @@
       .finally(function () { clearTimeout(stop); });
   }
 
+  function revealSetup() {
+    if (setupBox) setupBox.hidden = false;
+  }
   function notRunning() {
+    revealSetup();
     show(["Cannot reach the helper, so it is not set up on this laptop yet. Press ",
-      "Set up my Mac or Set up my Windows PC above, open the file you get once, ",
+      "Set up my Mac or Set up my Windows PC below, open the file you get once, ",
       "then press Connect. (Running by hand instead: ",
       { code: box.dataset.start }, ".)"], "error");
   }
@@ -120,19 +125,96 @@
   }
 
   // Make sure this browser has the token (fetching it once from a freshly
-  // installed helper), then look at the helper. Resolves to its status or null.
-  function connect(thenRunning) {
-    if (input.value.trim()) return check(thenRunning);
+  // installed helper). Resolves to true when it has it.
+  function ensureToken() {
+    if (input.value.trim()) return Promise.resolve(true);
     show("Look at your laptop: choose Allow on the Streak Saver prompt.", "busy");
     return call("GET", "/pair", undefined, true, 75).then(function (res) {
       if (res.status === 200 && res.data && res.data.token) {
         input.value = res.data.token;
         save(res.data.token);
-        return check(thenRunning);
+        return true;
       }
       notPaired();
-      return null;
-    }, function () { notRunning(); return null; });
+      return false;
+    }, function () { notRunning(); return false; });
+  }
+
+  // The token, then a look at the helper (for the bot buttons). Resolves to
+  // the helper's status or null.
+  function connect(thenRunning) {
+    return ensureToken().then(function (ok) { return ok ? check(thenRunning) : null; });
+  }
+
+  // Connect: open TikTok in a window on the laptop, read the chats, hand them
+  // to this site, then go to the page where the owner ticks the streaks.
+  function sendChats(chats) {
+    show("Found " + chats.length + " chats. Saving them...", "busy");
+    fetch(box.dataset.import, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": box.dataset.csrf },
+      body: JSON.stringify({ chats: chats })
+    }).then(function (r) {
+      return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+    }).then(function (res) {
+      busy(false);
+      var next = res.data && res.data.next;
+      if (res.ok && typeof next === "string" && next.charAt(0) === "/" && next.charAt(1) !== "/") {
+        show("Saved " + res.data.count + " chats. Now pick which have a streak.", "ok");
+        window.location.href = next;
+      } else {
+        show((res.data && res.data.error) || "The site could not save the chats.", "error");
+      }
+    }, function () {
+      busy(false);
+      show("The site could not be reached. Press Connect to try again.", "error");
+    });
+  }
+
+  var PHASES = {
+    opening: "Opening TikTok in a new window...",
+    login: "Sign in to TikTok in the window that opened. This is only needed the first time.",
+    reading: "Reading your chats. Leave the window open."
+  };
+
+  function pollScan() {
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      call("GET", "/scan").then(function (res) {
+        if (res.status === 403) { busy(false); wrongToken(); return; }
+        var d = res.data;
+        if (res.status !== 200 || !d) { busy(false); show("The helper gave an unexpected answer.", "error"); return; }
+        if (d.running) { show(PHASES[d.phase] || PHASES.opening, "busy"); pollScan(); return; }
+        if (d.chats && d.chats.length) sendChats(d.chats);
+        else { busy(false); show(d.problem || "No chats were read.", "error"); }
+      }, function () {
+        busy(false);
+        show("Lost contact with the helper. Is the laptop awake and the helper still running?", "error");
+      });
+    }, 2000);
+  }
+
+  function scanChats() {
+    busy(true);
+    show("Connecting...", "busy");
+    ensureToken().then(function (ok) {
+      if (!ok) { busy(false); return; }
+      show(PHASES.opening, "busy");
+      return call("POST", "/scan").then(function (res) {
+        if (res.status === 202 || res.status === 409) { pollScan(); return; }
+        busy(false);
+        if (res.status === 403) wrongToken();
+        else if (res.status === 404 || res.status === 405) {
+          revealSetup();
+          show("The helper on this laptop is out of date. Run the setup below again, then press Connect.", "error");
+        } else if (res.status === 422) {
+          revealSetup();
+          show(["The laptop packages are missing. Run the setup below again, or run ",
+            { code: "uv sync --group laptop" }, "."], "error");
+        } else show((res.data && res.data.error) || "The helper refused the request.", "error");
+      }, function () { busy(false); notRunning(); });
+    });
   }
 
   function poll() {
@@ -193,11 +275,7 @@
     }, function () { busy(false); notRunning(); });
   }
 
-  connectBtn.addEventListener("click", function () {
-    busy(true);
-    show("Connecting...", "busy");
-    connect(false).then(function () { busy(false); });
-  });
+  connectBtn.addEventListener("click", scanChats);
   runBtn.addEventListener("click", function () { start(false); });
   stopBtn.addEventListener("click", stop);
   quitBtn.addEventListener("click", quit);
@@ -209,10 +287,7 @@
   });
 
   var saved = load();
-  // Only a browser that already has the key checks by itself on load; everyone
-  // else presses Connect, so the Allow prompt never appears unasked.
-  if (saved) {
-    input.value = saved;
-    connect(false);
-  }
+  // Nothing is contacted on load: the Allow prompt and the TikTok window only
+  // ever appear after the owner presses Connect.
+  if (saved) input.value = saved;
 })();

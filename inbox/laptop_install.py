@@ -18,7 +18,15 @@ from django.conf import settings
 
 BASE = Path(settings.BASE_DIR)
 # Only these files go to the laptop. Never laptop/images (they may show names).
-BUNDLE_FILES = ("laptop/__init__.py", "laptop/helper.py", "laptop/streak_bot.py")
+# (file in the project, name in the zip). The chat reader needs TikTok's page
+# names, so selectors.py goes along under a name of its own.
+BUNDLE_FILES = (
+    ("laptop/__init__.py", "laptop/__init__.py"),
+    ("laptop/helper.py", "laptop/helper.py"),
+    ("laptop/scan.py", "laptop/scan.py"),
+    ("laptop/streak_bot.py", "laptop/streak_bot.py"),
+    ("inbox/adapters/selectors.py", "laptop/tiktok_selectors.py"),
+)
 # The script goes into a shell, so the address must be a plain origin.
 _SITE = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
 
@@ -54,8 +62,8 @@ def bundle_zip():
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("pyproject.toml", pyproject)
-        for name in BUNDLE_FILES:
-            archive.write(BASE / name, name)
+        for source, name in BUNDLE_FILES:
+            archive.write(BASE / source, name)
     return buffer.getvalue()
 
 

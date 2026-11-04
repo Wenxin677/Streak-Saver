@@ -9,7 +9,7 @@ from django.utils import timezone
 from core import crypto
 from core.limits import one_at_a_time
 from inbox import cookies, streak
-from inbox.adapters import TikTokError, connector_for
+from inbox.adapters import Chat, TikTokError, connector_for
 from inbox.adapters.browser import session_is_valid
 from inbox.models import Conversation, TikTokAccount
 
@@ -125,12 +125,16 @@ def _store(account, chats):
 
 
 def set_streaks(account, data):
-    """Apply the owner's answers from the "Set streaks" page.
+    """Apply the owner's answers from the "Which chats have a streak" page.
 
-    `data` holds `days-<pk>`, `group-<pk>` and `waiting-<pk>` per chat. Only the
-    account's own chats are touched. Raises ValueError (text safe to show) for a
-    days value that isn't a whole number from 0 to 9999; then nothing is saved.
+    `data` holds `streak-<pk>` (ticked = this chat has a streak), `days-<pk>`
+    (optional), `group-<pk>` and `waiting-<pk>` per chat. When the form says
+    `picker`, the ticks decide; without it (older forms) a number of days above
+    zero is the streak. Only the account's own chats are touched. Raises
+    ValueError (text safe to show) for a days value that isn't a whole number
+    from 0 to 9999; then nothing is saved.
     """
+    ticks = "picker" in data
     chats = list(account.conversations.all())
     for chat in chats:
         raw = (data.get(f"days-{chat.pk}") or "").strip()
@@ -139,6 +143,10 @@ def set_streaks(account, data):
                 f"Streak days for {chat.name} must be a number, 0 to 9999."
             )
         days = int(raw) if raw else 0
+        if ticks:
+            ticked = f"streak-{chat.pk}" in data
+            # Ticked without a number: keep the old count, else start at 1.
+            days = (days or chat.streak_days or 1) if ticked else 0
         chat.streak_days = days
         chat.streak_manual = days > 0
         chat.is_group = f"group-{chat.pk}" in data
@@ -147,3 +155,38 @@ def set_streaks(account, data):
         chats, ["streak_days", "streak_manual", "is_group", "awaiting_reply"]
     )
     return len(chats)
+
+
+MAX_IMPORT = 200
+
+
+def import_chats(account, raw):
+    """Store the chat list the laptop helper read from TikTok's Messages page.
+
+    `raw` is a list of {handle, name, preview}. Anything else is refused with a
+    ValueError (text safe to show). The page shows no streaks, so none are set
+    here; the owner ticks them on the next page. Returns the number of chats.
+    """
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("No chats came back from TikTok.")
+    if len(raw) > MAX_IMPORT:
+        raise ValueError("Too many chats.")
+    chats = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError("The chat list was not understood.")
+        handle, name, preview = (
+            item.get("handle"),
+            item.get("name"),
+            item.get("preview", ""),
+        )
+        if not all(isinstance(v, str) for v in (handle, name, preview)):
+            raise ValueError("The chat list was not understood.")
+        handle = handle.strip()[:200]
+        if not handle:
+            raise ValueError("The chat list was not understood.")
+        chats.append(Chat(handle, name.strip()[:200] or handle, preview.strip()[:300]))
+    count = _store(account, chats)
+    account.connected_at = timezone.now()
+    account.save(update_fields=["connected_at"])
+    return count

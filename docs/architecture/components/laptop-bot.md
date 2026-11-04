@@ -6,6 +6,9 @@
 ## What it is
 `laptop/streak_bot.py` runs on the owner's laptop, outside the server. It opens TikTok's Messages page in the default browser (already signed in), finds chats with a streak flame by matching a picture on the screen, and clicks the chat, the sticker button and the sticker. It does not touch the Django app or its database.
 
+## Connect: reading the chat list (ADR-0009)
+The Settings page's single **Connect** button calls the helper's `POST /scan`; `laptop/scan.py` opens a visible Chrome/Edge/Chromium window (Playwright) on TikTok's Messages page using the profile folder `<config dir>/streak-saver/tiktok-profile` (mode 700, holds the TikTok login, never leaves the laptop). The first time the owner signs in in that window (up to 5 minutes; if TikTok lands on the home page after sign-in it is sent back to Messages). The list is scrolled to the end and read with the page script in `inbox/adapters/selectors.py` (`READ_ROWS`, shared with the server connector; shipped in the bundle as `laptop/tiktok_selectors.py`). `GET /scan` returns `{running, phase (opening|login|reading|done|error), chats, problem}`; the page then posts the chats to `POST /inbox/import/` and opens the picker. `/status` has `can_scan`; `/stop` and `/quit` also end a scan; a scan and a bot run never overlap (409). Needs no pictures. Unverified against the real site.
+
 ## Why
 The server's headless browser may be refused by TikTok (datacenter address, headless browser). A real browser on the owner's own screen avoids that. Trade-off: it is slower and more fragile than Playwright, and takes over the mouse while it runs.
 

@@ -21,6 +21,9 @@ Two ways to connect, both ending in `services.connect()`, which validates with `
 
 One `TikTokAccount` per user (`OneToOneField`).
 
+## Connect from the laptop (current way, ADR-0009)
+The Connect button on Settings is the normal path: the laptop helper reads the chat list in its own browser window and the page posts it to `POST /inbox/import/` (`services.import_chats`: at most 200 chats, 400 KB, fields cut to 200/200/300 characters, own account only, CSRF required). No session is stored on the server (`TikTokAccount.linked` is true once `connected_at` is set; `is_connected` still means a saved session, which Send now and Check inbox now need). Then the picker (`inbox:edit`, "Which chats have a streak?") ticks the streak chats; with the form's `picker` field the ticks decide (a tick with no days keeps the old count or starts at 1, no tick clears the streak), without it the days number decides as before. Picked streaks are `streak_manual` and survive a later scan.
+
 ## Checking the inbox
 
 `services.check(account)`: take a per-account lock (`core/limits.one_at_a_time`), ask the connector for `inbox()`, upsert one `Conversation` per chat (`handle` is the @name, else the display name), set `streak_days`, record `checked_at` or `last_error`.

@@ -1,0 +1,156 @@
+import json
+
+from django.test import TestCase
+from django.urls import reverse
+
+from inbox import services
+from inbox.models import Conversation
+from inbox.tests.helpers import PASSWORD, make_account
+
+CHATS = [
+    {"handle": "@mia", "name": "Mia", "preview": "hi"},
+    {"handle": "@sam", "name": "Sam", "preview": ""},
+]
+
+
+class ImportChatsTests(TestCase):
+    def setUp(self):
+        self.account = make_account(connected=False)
+
+    def test_stores_chats_without_streaks_and_links_the_account(self):
+        self.assertFalse(self.account.linked)
+        self.assertEqual(services.import_chats(self.account, CHATS), 2)
+        self.account.refresh_from_db()
+        self.assertTrue(self.account.linked)
+        self.assertFalse(self.account.is_connected)  # no session was saved
+        self.assertEqual(
+            list(self.account.conversations.values_list("streak_days", flat=True)),
+            [0, 0],
+        )
+
+    def test_a_picked_streak_survives_reading_the_chats_again(self):
+        services.import_chats(self.account, CHATS)
+        Conversation.objects.filter(handle="@mia").update(
+            streak_days=5, streak_manual=True
+        )
+        services.import_chats(self.account, CHATS[:1])
+        self.assertEqual(Conversation.objects.get(handle="@mia").streak_days, 5)
+
+    def test_bad_lists_are_refused(self):
+        too_many = [{"handle": f"@u{i}", "name": "x"} for i in range(201)]
+        for bad in (None, [], "x", {"a": 1}, [1], [{"name": "x"}], too_many):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                services.import_chats(self.account, bad)
+        bad_types = [{"handle": "@a", "name": 5}, {"handle": " ", "name": "x"}]
+        for item in bad_types:
+            with self.subTest(item=item), self.assertRaises(ValueError):
+                services.import_chats(self.account, [item])
+        self.assertEqual(self.account.conversations.count(), 0)
+
+    def test_long_fields_are_cut(self):
+        long = {"handle": "@" + "a" * 500, "name": "n" * 500, "preview": "p" * 500}
+        services.import_chats(self.account, [long])
+        chat = self.account.conversations.get()
+        self.assertEqual(
+            (len(chat.handle), len(chat.name), len(chat.preview)), (200, 200, 300)
+        )
+
+
+class ImportViewTests(TestCase):
+    def setUp(self):
+        self.account = make_account(connected=False)
+        self.url = reverse("inbox:import")
+
+    def post(self, payload, **extra):
+        return self.client.post(
+            self.url, json.dumps(payload), content_type="application/json", **extra
+        )
+
+    def test_needs_login_and_post(self):
+        self.assertEqual(self.post({"chats": CHATS}).status_code, 302)
+        self.client.login(username="ana", password=PASSWORD)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+
+    def test_imports_and_points_at_the_picker(self):
+        self.client.login(username="ana", password=PASSWORD)
+        response = self.post({"chats": CHATS})
+        self.assertEqual(response.json(), {"count": 2, "next": reverse("inbox:edit")})
+
+    def test_refuses_bad_input_without_saving(self):
+        self.client.login(username="ana", password=PASSWORD)
+        self.assertEqual(self.post({"chats": []}).status_code, 400)
+        self.assertEqual(self.post([1]).status_code, 400)
+        bad = self.client.post(self.url, "not json", content_type="application/json")
+        self.assertEqual(bad.status_code, 400)
+        huge = self.post({"chats": CHATS}, CONTENT_LENGTH="999999999")
+        self.assertEqual(huge.status_code, 413)
+        self.assertEqual(self.account.conversations.count(), 0)
+
+    def test_needs_the_csrf_token(self):
+        from django.test import Client
+
+        client = Client(enforce_csrf_checks=True)
+        client.login(username="ana", password=PASSWORD)
+        response = client.post(
+            self.url, json.dumps({"chats": CHATS}), content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_another_users_account_is_untouched(self):
+        other = make_account("bo", connected=False)
+        self.client.login(username="ana", password=PASSWORD)
+        self.post({"chats": CHATS})
+        self.assertEqual(other.conversations.count(), 0)
+
+
+class PickerTests(TestCase):
+    def setUp(self):
+        self.account = make_account(connected=False)
+        services.import_chats(self.account, CHATS)
+        self.mia = self.account.conversations.get(handle="@mia")
+        self.sam = self.account.conversations.get(handle="@sam")
+        self.client.force_login(self.account.owner)
+
+    def test_page_offers_a_tick_per_chat(self):
+        page = self.client.get(reverse("inbox:edit"))
+        self.assertContains(page, f'name="streak-{self.mia.pk}"')
+        self.assertContains(page, 'name="picker"')
+
+    def test_ticked_chats_get_a_streak_unticked_do_not(self):
+        self.client.post(
+            reverse("inbox:edit"),
+            {"picker": "1", f"streak-{self.mia.pk}": "on", f"days-{self.mia.pk}": ""},
+        )
+        mia = Conversation.objects.get(pk=self.mia.pk)
+        self.assertEqual((mia.streak_days, mia.streak_manual), (1, True))
+        self.assertEqual(Conversation.objects.get(pk=self.sam.pk).streak_days, 0)
+
+    def test_typed_days_are_kept_and_unticking_clears_even_with_days_left(self):
+        url = reverse("inbox:edit")
+        self.client.post(
+            url,
+            {"picker": "1", f"streak-{self.mia.pk}": "on", f"days-{self.mia.pk}": "40"},
+        )
+        self.assertEqual(Conversation.objects.get(pk=self.mia.pk).streak_days, 40)
+        self.client.post(url, {"picker": "1", f"days-{self.mia.pk}": "40"})
+        self.assertEqual(Conversation.objects.get(pk=self.mia.pk).streak_days, 0)
+
+    def test_ticking_again_without_days_keeps_the_old_count(self):
+        url = reverse("inbox:edit")
+        self.client.post(
+            url,
+            {"picker": "1", f"streak-{self.mia.pk}": "on", f"days-{self.mia.pk}": "40"},
+        )
+        self.client.post(url, {"picker": "1", f"streak-{self.mia.pk}": "on"})
+        self.assertEqual(Conversation.objects.get(pk=self.mia.pk).streak_days, 40)
+
+    def test_a_bad_number_still_saves_nothing(self):
+        self.client.post(
+            reverse("inbox:edit"),
+            {
+                "picker": "1",
+                f"streak-{self.mia.pk}": "on",
+                f"days-{self.mia.pk}": "abc",
+            },
+        )
+        self.assertEqual(Conversation.objects.get(pk=self.mia.pk).streak_days, 0)

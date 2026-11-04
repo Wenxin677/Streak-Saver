@@ -21,13 +21,15 @@ class ScriptTests(SimpleTestCase):
                 "pyproject.toml",
                 "laptop/__init__.py",
                 "laptop/helper.py",
+                "laptop/scan.py",
                 "laptop/streak_bot.py",
+                "laptop/tiktok_selectors.py",
             },
         )
         project = archive.read("pyproject.toml").decode()
-        for package in ("pyautogui", "opencv-python", "pillow"):
+        for package in ("pyautogui", "opencv-python", "pillow", "playwright"):
             self.assertIn(package, project)
-        for server_only in ("django", "playwright", "psycopg"):
+        for server_only in ("django", "psycopg"):
             self.assertNotIn(server_only, project)
 
     def test_mac_zip_holds_an_executable_script_with_the_site(self):

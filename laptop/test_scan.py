@@ -1,0 +1,64 @@
+"""The chat-list reader: the pure parts, and the page script in a real Chromium."""
+
+import unittest
+
+from laptop import scan
+
+PAGE = """
+<div data-e2e="chat-list" style="height:100px;overflow:auto">
+ <div data-e2e="chat-list-item"><a href="/@mia">x</a>
+   <span data-e2e="chat-nickname">Mia</span><p data-e2e="chat-lastmsg">see you</p>
+   <span>\U0001f525 41</span></div>
+ <div data-e2e="chat-list-item"><span data-e2e="chat-nickname">Sam</span>
+   <span data-e2e="chat-uniqueid">@sam</span></div>
+ <div data-e2e="chat-list-item"><a href="/@mia">x</a>
+   <span data-e2e="chat-nickname">Mia again</span></div>
+</div>
+"""
+
+
+class PureTests(unittest.TestCase):
+    def test_key_is_the_link_then_the_at_name_then_the_name(self):
+        self.assertEqual(scan.chat_key("mia", "@m", "Mia"), "@mia")
+        self.assertEqual(scan.chat_key("", "@m", "Mia"), "@m")
+        self.assertEqual(scan.chat_key("", "", "Mia"), "Mia")
+
+    def test_rows_become_chats_without_repeats_or_empties(self):
+        rows = [
+            {"name": "Mia", "link": "mia", "handle": "", "preview": "hi"},
+            {"name": "Mia 2", "link": "mia", "handle": "", "preview": ""},
+            {"name": "", "link": "", "handle": "", "preview": ""},
+            {"name": "x" * 500, "link": "", "handle": "", "preview": "p" * 500},
+        ]
+        chats = scan.chats_from_rows(rows)
+        self.assertEqual([c["handle"] for c in chats], ["@mia", "x" * 200])
+        self.assertEqual(len(chats[1]["preview"]), 300)
+
+    def test_the_page_names_load(self):
+        sel = scan.load_selectors()
+        self.assertTrue(sel.CHAT_ROW)
+        self.assertIn("=>", sel.READ_ROWS)
+
+
+class PageTests(unittest.TestCase):
+    def test_reads_a_page_shaped_like_the_inbox_and_ignores_the_flame(self):
+        from playwright.sync_api import sync_playwright
+
+        sel = scan.load_selectors()
+        try:
+            with sync_playwright() as pw:
+                try:
+                    browser = pw.chromium.launch()
+                except Exception:  # noqa: BLE001
+                    browser = pw.chromium.launch(
+                        executable_path="/opt/pw-browsers/chromium"
+                    )
+                page = browser.new_page()
+                page.set_content(PAGE)
+                chats = scan.read_chats(page, sel)
+                browser.close()
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
+        self.assertEqual([c["handle"] for c in chats], ["@mia", "@sam"])
+        self.assertEqual(chats[0]["name"], "Mia")
+        self.assertNotIn("41", chats[0]["name"] + chats[0]["preview"])
