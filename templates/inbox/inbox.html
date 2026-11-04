@@ -24,10 +24,6 @@
             {% if chat.has_streak %}
               <span class="tag"><span class="flame{% if chat.awaiting_reply %} dim{% endif %}"{% if chat.awaiting_reply %} title="They sent something. Reply to light it up."{% endif %}>&#128293;</span> {{ chat.streak_days }}</span>
               <span class="state {% if chat.pk in done %}ok{% endif %}">{% if chat.send_paused %}Paused{% elif chat.awaiting_reply and chat.pk not in done %}Waiting for your reply{% elif chat.pk in done %}Sent today{% else %}Not sent today{% endif %}</span>
-              <form method="post" action="{% url 'streaks:toggle_pause' chat.pk %}">
-                {% csrf_token %}
-                <button type="submit" class="btn sm line">{% if chat.send_paused %}Resume{% else %}Pause{% endif %}</button>
-              </form>
             {% elif tab == 'all' %}
               <span class="state">No streak</span>
             {% endif %}
