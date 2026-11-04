@@ -14,7 +14,7 @@
   }
 
   function start(button) {
-    var row = button.closest(".convo");
+    var row = button.closest(".convo, .pick-tile");
     if (!row || row.classList.contains("removing")) return;
     var name = button.dataset.name || "this chat";
     var left = SECONDS;

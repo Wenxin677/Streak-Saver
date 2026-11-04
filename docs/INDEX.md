@@ -42,6 +42,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-04-picker-tile-grid.md](changes/2026/2026-11-04-picker-tile-grid.md): the streak picker is a grid of tiles; tap to light a streak, search, All / Lit, sticky Save bar.
 - [changes/2026/2026-11-04-send-raises-streak-count.md](changes/2026/2026-11-04-send-raises-streak-count.md): a good send raises the chat's streak by one, once per local day.
 - [changes/2026/2026-11-04-leave-out-non-chat-rows.md](changes/2026/2026-11-04-leave-out-non-chat-rows.md): rows with no profile link whose text is an activity line ("You shared a video") are not chats and are left out.
 - [changes/2026/2026-11-04-streak-button-and-chat-names.md](changes/2026/2026-11-04-streak-button-and-chat-names.md): a Has a streak / Not a streak button on every chat; activity lines ("You sent a sticker") are not read as names (helper version 6).
