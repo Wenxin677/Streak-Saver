@@ -94,6 +94,7 @@
     recorded.then(refresh).then(function () {
       busy(false);
       if (last.problem && !sent) say(last.problem, true);
+      else if (last.problem) say("Sent to " + sent + (failed ? ", " + failed + " could not be sent" : "") + ". " + last.problem, true);
       else if (failed) say("Sent to " + sent + ", " + failed + " could not be sent. Is the TikTok window signed in?", true);
       else say("Sent \u{1F525} to " + sent + " chat" + (sent === 1 ? "" : "s") + ".");
     });
