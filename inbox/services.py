@@ -2,6 +2,7 @@
 
 import json
 import logging
+from urllib.parse import urlsplit
 
 from django.db import transaction
 from django.utils import timezone
@@ -17,6 +18,30 @@ log = logging.getLogger(__name__)
 
 CHECK_LOCK_SECONDS = 10 * 60  # longer than the slowest check
 BUSY = "A check is already running."
+
+
+# Profile pictures are only taken from TikTok's own image hosts, over https, so
+# a bad import cannot make the Streaks page load a picture from anywhere else.
+AVATAR_HOSTS = ("tiktokcdn.com", "tiktokcdn-us.com", "tiktokcdn-eu.com")
+MAX_AVATAR = 1000
+
+
+def clean_avatar(value):
+    """The picture link if it is a short https link on a TikTok image host, else ""."""
+    if not isinstance(value, str) or not value or len(value) > MAX_AVATAR:
+        return ""
+    try:
+        parts = urlsplit(value)
+        host, port = parts.hostname or "", parts.port
+    except ValueError:
+        return ""
+    ok = (
+        parts.scheme == "https"
+        and port in (None, 443)
+        and not parts.username
+        and any(host == h or host.endswith("." + h) for h in AVATAR_HOSTS)
+    )
+    return value if ok else ""
 
 
 def account_for(user):
@@ -109,6 +134,9 @@ def _store(account, chats):
         }
         if chat.unread and streak.looks_like_video(chat.preview):
             defaults["awaiting_reply"] = True  # cleared by a send or by the owner
+        avatar = clean_avatar(chat.avatar)
+        if avatar:  # a scan that found no picture keeps the one we have
+            defaults["avatar_url"] = avatar
         Conversation.objects.update_or_create(
             account=account, handle=chat.handle, defaults=defaults
         )
@@ -163,9 +191,11 @@ MAX_IMPORT = 200
 def import_chats(account, raw):
     """Store the chat list the laptop helper read from TikTok's Messages page.
 
-    `raw` is a list of {handle, name, preview}. Anything else is refused with a
-    ValueError (text safe to show). The page shows no streaks, so none are set
-    here; the owner ticks them on the next page. Returns the number of chats.
+    `raw` is a list of {handle, name, preview, avatar}; `avatar` is optional and
+    dropped unless it is an https link on a TikTok image host. Anything else is
+    refused with a ValueError (text safe to show). The page shows no streaks, so
+    none are set here; the owner ticks them on the next page. Returns the number
+    of chats.
     """
     if not isinstance(raw, list) or not raw:
         raise ValueError("No chats came back from TikTok.")
@@ -185,7 +215,14 @@ def import_chats(account, raw):
         handle = handle.strip()[:200]
         if not handle:
             raise ValueError("The chat list was not understood.")
-        chats.append(Chat(handle, name.strip()[:200] or handle, preview.strip()[:300]))
+        chats.append(
+            Chat(
+                handle,
+                name.strip()[:200] or handle,
+                preview.strip()[:300],
+                avatar=clean_avatar(item.get("avatar", "")),
+            )
+        )
     count = _store(account, chats)
     account.connected_at = timezone.now()
     account.save(update_fields=["connected_at"])

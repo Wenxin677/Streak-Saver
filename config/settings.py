@@ -94,7 +94,14 @@ SECURE_CSP = {
     "connect-src": [CSP.SELF, f"http://127.0.0.1:{LAPTOP_HELPER_PORT}"],
     "script-src": [CSP.SELF],
     "style-src": [CSP.SELF],
-    "img-src": [CSP.SELF, "data:"],
+    # Profile pictures come from TikTok's image hosts (inbox.services.AVATAR_HOSTS).
+    "img-src": [
+        CSP.SELF,
+        "data:",
+        "https://*.tiktokcdn.com",
+        "https://*.tiktokcdn-us.com",
+        "https://*.tiktokcdn-eu.com",
+    ],
     "frame-ancestors": [CSP.NONE],
 }
 

@@ -56,6 +56,59 @@ class ImportChatsTests(TestCase):
         )
 
 
+class AvatarTests(TestCase):
+    GOOD = "https://p16-sign.tiktokcdn.com/obj/a.jpeg?x=1"
+
+    def setUp(self):
+        self.account = make_account(connected=False)
+
+    def test_a_tiktok_picture_link_is_stored(self):
+        item = {"handle": "@mia", "name": "Mia", "avatar": self.GOOD}
+        services.import_chats(self.account, [item])
+        self.assertEqual(self.account.conversations.get().avatar_url, self.GOOD)
+
+    def test_other_links_are_dropped(self):
+        bad = [
+            "http://p16.tiktokcdn.com/a.jpeg",
+            "https://evil.example/a.jpeg",
+            "https://tiktokcdn.com.evil.example/a.jpeg",
+            "https://eviltiktokcdn.com/a.jpeg",
+            "https://user@p16.tiktokcdn.com/a.jpeg",
+            "https://p16.tiktokcdn.com:8443/a.jpeg",
+            "javascript:alert(1)",
+            "data:image/png;base64,AAAA",
+            "https://p16.tiktokcdn.com/" + "a" * 1000,
+            "https://[bad",
+            5,
+            None,
+            "",
+        ]
+        for value in bad:
+            with self.subTest(value=value):
+                self.assertEqual(services.clean_avatar(value), "")
+        item = {"handle": "@mia", "name": "Mia", "avatar": bad[1]}
+        services.import_chats(self.account, [item])
+        self.assertEqual(self.account.conversations.get().avatar_url, "")
+
+    def test_a_scan_without_a_picture_keeps_the_old_one(self):
+        item = {"handle": "@mia", "name": "Mia", "avatar": self.GOOD}
+        services.import_chats(self.account, [item])
+        services.import_chats(self.account, [{"handle": "@mia", "name": "Mia"}])
+        self.assertEqual(self.account.conversations.get().avatar_url, self.GOOD)
+
+    def test_the_page_shows_the_picture_and_keeps_the_letter(self):
+        item = {"handle": "@mia", "name": "Mia", "avatar": self.GOOD}
+        services.import_chats(self.account, [item])
+        Conversation.objects.update(streak_days=3)
+        self.client.login(username="ana", password=PASSWORD)
+        body = self.client.get(reverse("inbox:inbox")).content.decode()
+        self.assertIn(f'src="{self.GOOD.replace("&", "&amp;")}"', body)
+        self.assertIn('referrerpolicy="no-referrer"', body)
+        csp = self.client.get(reverse("inbox:inbox"))["Content-Security-Policy"]
+        self.assertIn("https://*.tiktokcdn.com", csp)
+        self.assertNotIn("https://*;", csp)
+
+
 class ImportViewTests(TestCase):
     def setUp(self):
         self.account = make_account(connected=False)

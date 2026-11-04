@@ -1266,3 +1266,9 @@ a.row.hoverable:hover { background: var(--soft); transform: translateX(4px); }
 .theme-toggle:active { transform: scale(.94); }
 .theme-toggle .icon-sun, .theme-toggle[data-mode="dark"] .icon-moon { display: none; }
 .theme-toggle[data-mode="dark"] .icon-sun { display: block; }
+
+/* ---- Profile pictures: the letter shows until the picture loads (or if it fails) ---- */
+.avatar { position: relative; overflow: hidden; }
+.avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+.avatar img.failed { display: none; }
+.convo-meta .btn[data-send-chat][disabled] { opacity: .6; cursor: progress; }

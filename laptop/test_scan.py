@@ -7,6 +7,8 @@ from laptop import scan
 PAGE = """
 <div data-e2e="chat-list" style="height:100px;overflow:auto">
  <div data-e2e="chat-list-item"><a href="/@mia">x</a>
+   <span data-e2e="dm-avatar">
+     <img src="https://p16.tiktokcdn.com/mia.jpeg" alt=""></span>
    <span data-e2e="chat-nickname">Mia</span><p data-e2e="chat-lastmsg">see you</p>
    <span>\U0001f525 41</span></div>
  <div data-e2e="chat-list-item"><span data-e2e="chat-nickname">Sam</span>
@@ -33,6 +35,18 @@ class PureTests(unittest.TestCase):
         chats = scan.chats_from_rows(rows)
         self.assertEqual([c["handle"] for c in chats], ["@mia", "x" * 200])
         self.assertEqual(len(chats[1]["preview"]), 300)
+
+    def test_only_https_picture_links_are_kept(self):
+        rows = [
+            {"name": "A", "link": "a", "avatar": "https://p16.tiktokcdn.com/a.jpeg"},
+            {"name": "B", "link": "b", "avatar": "http://p16.tiktokcdn.com/b.jpeg"},
+            {"name": "C", "link": "c", "avatar": "javascript:alert(1)"},
+            {"name": "D", "link": "d", "avatar": "https://x.com/" + "a" * 1000},
+            {"name": "E", "link": "e", "avatar": 5},
+            {"name": "F", "link": "f"},
+        ]
+        avatars = [c["avatar"] for c in scan.chats_from_rows(rows)]
+        self.assertEqual(avatars, ["https://p16.tiktokcdn.com/a.jpeg"] + [""] * 5)
 
     def test_the_page_names_load(self):
         sel = scan.load_selectors()
@@ -62,3 +76,5 @@ class PageTests(unittest.TestCase):
         self.assertEqual([c["handle"] for c in chats], ["@mia", "@sam"])
         self.assertEqual(chats[0]["name"], "Mia")
         self.assertNotIn("41", chats[0]["name"] + chats[0]["preview"])
+        self.assertEqual(chats[0]["avatar"], "https://p16.tiktokcdn.com/mia.jpeg")
+        self.assertEqual(chats[1]["avatar"], "")

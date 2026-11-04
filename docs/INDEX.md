@@ -41,6 +41,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-04-send-now-per-chat-all-chats-avatars.md](changes/2026/2026-11-04-send-now-per-chat-all-chats-avatars.md): Send now button on every chat (flame via the laptop), an All chats tab, profile pictures from the scan.
 - [changes/2026/2026-11-04-send-from-connect-window.md](changes/2026/2026-11-04-send-from-connect-window.md): Run on my laptop sends from the Connect window; no pictures, results logged as Sent today.
 - [changes/2026/2026-11-04-one-button-connect.md](changes/2026/2026-11-04-one-button-connect.md): one Connect button reads your chats on the laptop; the Streaks picker asks which have a streak.
 - [changes/2026/2026-11-04-theme-toggle.md](changes/2026/2026-11-04-theme-toggle.md): light / dark switch button next to the name in the header; choice saved in the browser.
