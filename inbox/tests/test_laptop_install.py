@@ -22,6 +22,7 @@ class ScriptTests(SimpleTestCase):
                 "laptop/__init__.py",
                 "laptop/helper.py",
                 "laptop/scan.py",
+                "laptop/sender.py",
                 "laptop/streak_bot.py",
                 "laptop/tiktok_selectors.py",
             },

@@ -120,6 +120,36 @@ def import_chat_list(request):
     return JsonResponse({"count": count, "next": reverse("inbox:edit")})
 
 
+def _string_list(value):
+    ok = isinstance(value, list) and len(value) <= services.MAX_IMPORT
+    return value if ok and all(isinstance(v, str) for v in value) else None
+
+
+@require_POST
+@login_required
+def record_laptop_sends(request):
+    """The page reports what the laptop sent, so the Streaks page can say so."""
+    account = services.account_for(request.user)
+    length = request.headers.get("content-length", "0")
+    if not length.isascii() or not length.isdigit() or int(length) > MAX_IMPORT_BYTES:
+        return JsonResponse({"error": "Too large."}, status=413)
+    try:
+        data = json.loads(request.body or b"null")
+    except ValueError:
+        data = None
+    lists = (
+        [_string_list(data.get(k, [])) for k in ("sent", "emoji", "failed")]
+        if (isinstance(data, dict))
+        else [None]
+    )
+    if None in lists:
+        return JsonResponse({"error": "Bad request."}, status=400)
+    schedule = streak_services.schedule_for(account)
+    day = streak_services.local_now(schedule).date()
+    made = streak_services.record_laptop_sends(account, day, *lists)
+    return JsonResponse({"count": made})
+
+
 def _helper_command(request):
     """The one command that starts laptop/helper.py for this site."""
     command = (
@@ -135,6 +165,9 @@ def _helper_command(request):
 @sensitive_post_parameters("cookie", "session")
 def connection(request):
     account = services.account_for(request.user)
+    schedule = streak_services.schedule_for(account)
+    today = streak_services.local_now(schedule).date()
+    todo = streak_services.pending(account, today, fresh=False)
     paste = PasteForm()
     upload = SessionUploadForm()
     if request.method == "POST":
@@ -163,6 +196,7 @@ def connection(request):
             **_card(account),
             "paste": paste,
             "upload": upload,
+            "send_handles": [chat.handle for chat in todo],
             "helper_port": settings.LAPTOP_HELPER_PORT,
             "helper_command": _helper_command(request),
             "helper_site": _site(request),

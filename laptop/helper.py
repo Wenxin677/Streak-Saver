@@ -49,15 +49,16 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 try:
-    from laptop import scan, streak_bot
+    from laptop import scan, sender, streak_bot
 except ImportError:  # run as `python laptop/helper.py`
     import scan
+    import sender
     import streak_bot
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 18765
-# The only body is {"dry_run": true}; anything bigger is refused unread.
-MAX_BODY = 1024
+# The body is {"dry_run": true, "handles": [...]}; anything bigger is refused unread.
+MAX_BODY = 32 * 1024
 SOCKET_TIMEOUT = 10
 TOKEN_MIN_LENGTH = 32
 
@@ -252,6 +253,7 @@ class HelperCore:
         port=DEFAULT_PORT,
         gui_installed=None,
         scan_chats=None,
+        send_chats=None,
         scan_installed=None,
         on_quit=None,
         pair_claim=None,
@@ -271,6 +273,7 @@ class HelperCore:
         self.port = port
         self.gui_installed = gui_installed or _gui_installed
         self.scan_chats = scan_chats
+        self.send_chats = send_chats
         self.scan_installed = scan_installed or _scan_installed
         self._scan = {"running": False, "phase": "", "chats": None, "problem": ""}
         self._lock = threading.Lock()
@@ -390,6 +393,7 @@ class HelperCore:
                 "running": running,
                 "scanning": self._scan["running"],
                 "can_scan": bool(self.scan_chats) and bool(self.scan_installed()),
+                "can_send": bool(self.send_chats) and bool(self.scan_installed()),
                 "images": present,
                 "last": last,
             },
@@ -416,18 +420,30 @@ class HelperCore:
             data = None
         if not isinstance(data, dict) or not isinstance(data.get("dry_run"), bool):
             return Response(400, {"error": "dry_run must be true or false."})
-        missing = streak_bot.missing_images(self.images)
-        if missing:
-            return Response(422, {"error": "Pictures are missing.", "missing": missing})
-        if not self.gui_installed():
-            return Response(422, {"error": "The laptop packages are missing."})
+        handles = None
+        if "handles" in data:  # the browser-window way: no pictures needed
+            handles = sender.clean_handles(data["handles"])
+            if handles is None or not self.send_chats:
+                return Response(400, {"error": "handles must be a list of chat names."})
+            if not handles:
+                return Response(422, {"error": "No streak chats to send to."})
+            if not self.scan_installed():
+                return Response(422, {"error": "The laptop packages are missing."})
+        else:
+            missing = streak_bot.missing_images(self.images)
+            if missing:
+                return Response(
+                    422, {"error": "Pictures are missing.", "missing": missing}
+                )
+            if not self.gui_installed():
+                return Response(422, {"error": "The laptop packages are missing."})
         with self._lock:
             if self._running or self._scan["running"]:
                 return Response(409, {"error": "A run is already in progress."})
             self._running = True
             self._stop.clear()
             self._thread = threading.Thread(
-                target=self._work, args=(data["dry_run"],), daemon=True
+                target=self._work, args=(data["dry_run"], handles), daemon=True
             )
             self._thread.start()
         return Response(202, {"started": True, "dry_run": data["dry_run"]})
@@ -495,28 +511,53 @@ class HelperCore:
                 "problem": problem,
             }
 
-    def _work(self, dry_run):
+    def _work(self, dry_run, handles=None):
         try:
-            result = self.run_bot(dry_run, self._stop.is_set)
-            last = {
-                "dry_run": dry_run,
-                "ok": result.ok,
-                "sent": len(result.sent),
-                "skipped": len(result.failed),
-                "problem": result.problem,
-            }
+            if handles is not None:
+                last = self._work_handles(dry_run, handles)
+            else:
+                last = self._work_pictures(dry_run)
+        except scan.ScanError as exc:
+            last = self._failed(dry_run, str(exc))
         except Exception as exc:
             traceback.print_exc()
-            last = {
-                "dry_run": dry_run,
-                "ok": False,
-                "sent": 0,
-                "skipped": 0,
-                "problem": safe_problem(exc),
-            }
+            last = self._failed(dry_run, safe_problem(exc))
         with self._lock:
             self._last = last
             self._running = False
+
+    @staticmethod
+    def _failed(dry_run, problem):
+        return {
+            "dry_run": dry_run,
+            "ok": False,
+            "sent": 0,
+            "skipped": 0,
+            "problem": problem,
+        }
+
+    def _work_handles(self, dry_run, handles):
+        out = self.send_chats(dry_run, self._stop.is_set, handles)
+        return {
+            "dry_run": dry_run,
+            "ok": not out["failed"] and not out["problem"],
+            "sent": len(out["sent"]) + len(out["emoji"]),
+            "skipped": len(out["failed"]),
+            "problem": out["problem"],
+            "sent_handles": out["sent"],
+            "emoji_handles": out["emoji"],
+            "failed_handles": out["failed"],
+        }
+
+    def _work_pictures(self, dry_run):
+        result = self.run_bot(dry_run, self._stop.is_set)
+        return {
+            "dry_run": dry_run,
+            "ok": result.ok,
+            "sent": len(result.sent),
+            "skipped": len(result.failed),
+            "problem": result.problem,
+        }
 
     def wait(self, timeout=None):
         """For tests: wait for the background run to end."""
@@ -568,6 +609,15 @@ def make_server(core, port):
     server.daemon_threads = True
     core.port = server.server_address[1]
     return server
+
+
+def real_sender():
+    def run(dry_run, should_stop, handles):
+        return sender.send_chats(
+            config_dir() / "tiktok-profile", handles, dry_run, should_stop
+        )
+
+    return run
 
 
 def real_scanner():
@@ -972,6 +1022,7 @@ def serve(args):
         images=args.images,
         run_bot=real_runner(args.images, args.confidence),
         scan_chats=real_scanner(),
+        send_chats=real_sender(),
         port=args.port,
         pair_claim=lambda: claim_pairing(config_dir() / "helper-pair"),
         pair_approve=lambda: ask_owner(site),

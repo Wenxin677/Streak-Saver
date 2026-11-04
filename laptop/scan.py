@@ -113,7 +113,7 @@ def read_chats(page, sel):
     return chats_from_rows(rows)
 
 
-def _launch(pw, profile):
+def launch(pw, profile):
     """A visible browser with its own folder, so the sign-in is remembered."""
     profile.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(profile, 0o700)  # noqa: PTH101 - holds the TikTok login
@@ -137,7 +137,7 @@ def _signed_in(context, sel):
     return any(c.get("name") == sel.SESSION_COOKIE for c in context.cookies())
 
 
-def _wait_for_chats(page, context, sel, should_stop, say, wait=LOGIN_WAIT):
+def wait_for_chats(page, context, sel, should_stop, say, wait=LOGIN_WAIT):
     """Wait for the chat list, while the owner signs in if they have to."""
     start = time.monotonic()
     said = False
@@ -159,7 +159,7 @@ def _wait_for_chats(page, context, sel, should_stop, say, wait=LOGIN_WAIT):
     raise ScanError("TikTok did not show your chats. Press Connect to try again.")
 
 
-def scan(profile, should_stop, say, *, selectors=None, launcher=_launch):
+def scan(profile, should_stop, say, *, selectors=None, launcher=launch):
     """Open TikTok in a browser window and return the chat list.
 
     `say("login")` is called when the owner has to sign in, `say("reading")`
@@ -176,7 +176,7 @@ def scan(profile, should_stop, say, *, selectors=None, launcher=_launch):
             page.goto(
                 sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=PAGE_WAIT_MS
             )
-            _wait_for_chats(page, context, sel, should_stop, say)
+            wait_for_chats(page, context, sel, should_stop, say)
             say("reading")
             try:
                 page.locator(sel.CHAT_ROW).filter(
