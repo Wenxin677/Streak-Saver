@@ -57,4 +57,7 @@ class PauseTests(TestCase):
         self.client.post(self.url)
         body = self.client.get(reverse("inbox:inbox")).content.decode()
         self.assertIn("Paused", body)
-        self.assertIn("Resume", body)
+
+    def test_the_streaks_row_has_no_pause_button(self):
+        body = self.client.get(reverse("inbox:inbox")).content.decode()
+        self.assertNotIn(self.url, body)
