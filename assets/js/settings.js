@@ -3,7 +3,7 @@
 // this script every panel shows. The auto-read switch is saved in this browser.
 (function () {
   "use strict";
-  var SECTIONS = ["connect", "sending", "helper"];
+  var SECTIONS = ["start", "sending", "help", "advanced"];
 
   function pick(root, name) {
     if (SECTIONS.indexOf(name) < 0) name = SECTIONS[0];

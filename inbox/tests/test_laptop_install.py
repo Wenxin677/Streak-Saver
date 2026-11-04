@@ -112,6 +112,21 @@ class ViewTests(TestCase):
             self.client.post(reverse("inbox:laptop_bundle")).status_code, 405
         )
 
+    def test_the_site_knows_the_version_of_the_helper_it_hands_out(self):
+        self.assertGreaterEqual(laptop_install.helper_version(), 3)
+        self.client.force_login(make_account("kim", connected=False).owner)
+        body = self.client.get(reverse("inbox:connection")).content.decode()
+        self.assertIn(f'data-version="{laptop_install.helper_version()}"', body)
+
+    def test_the_settings_page_has_steps_help_and_advanced(self):
+        self.client.force_login(make_account("kim", connected=False).owner)
+        body = self.client.get(reverse("inbox:connection")).content.decode()
+        for section in ("start", "sending", "help", "advanced"):
+            self.assertIn(f'data-set-section="{section}"', body)
+            self.assertIn(f'id="set-{section}"', body)
+        self.assertIn('id="helper-check"', body)
+        self.assertIn("Pictures are missing", body)  # a Help answer
+
     def test_the_settings_page_links_the_downloads(self):
         self.client.force_login(make_account("kim", connected=False).owner)
         body = self.client.get(reverse("inbox:connection")).content.decode()

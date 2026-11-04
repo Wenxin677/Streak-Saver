@@ -125,6 +125,7 @@
         if (res.status === 202) { say("Sending in the TikTok window. Leave it open."); poll(box, tok); return; }
         if (res.status === 403) { save(""); fail("The helper no longer trusts this browser. Press Connect on Settings."); }
         else if (res.status === 409) fail("The helper is busy with another run. Try again in a minute.");
+        else if (res.status === 422 && res.data && res.data.missing) fail("The helper on this laptop is out of date. Open Settings and press Check helper, then Update.");
         else fail((res.data && res.data.error) || "The helper refused the request (it may be out of date: run the setup again).");
       }, function () {
         fail("Cannot reach the helper on this laptop. Open Settings and press Connect first.");

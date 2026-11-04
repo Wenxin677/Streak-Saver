@@ -8,7 +8,10 @@
   var KEY = "laptopHelperToken";
   var base = box.dataset.url;
   var input = document.getElementById("helper-token");
-  var out = document.getElementById("helper-status");
+  var outs = document.querySelectorAll("[data-helper-status]");
+  var stateEl = document.getElementById("helper-state");
+  var checkBtn = document.getElementById("helper-check");
+  var WANT = parseInt(box.dataset.version, 10) || 0; // the helper version this site hands out
   var runBtn = document.getElementById("helper-run");
   var testBtn = document.getElementById("helper-test");
   var stopBtn = document.getElementById("helper-stop");
@@ -29,18 +32,21 @@
   }
 
   // show("text", state) or show([text, {code: "command"}, text], state)
-  function show(parts, state) {
-    out.textContent = "";
-    out.dataset.state = state || "";
+  function fill(el, parts, state) {
+    el.textContent = "";
+    el.dataset.state = state || "";
     [].concat(parts).forEach(function (part) {
       if (typeof part === "string") {
-        out.appendChild(document.createTextNode(part));
+        el.appendChild(document.createTextNode(part));
       } else {
         var code = document.createElement("code");
         code.textContent = part.code;
-        out.appendChild(code);
+        el.appendChild(code);
       }
     });
+  }
+  function show(parts, state) {
+    outs.forEach(function (el) { fill(el, parts, state); });
   }
 
   // Stop stays enabled: pressing it with nothing running is harmless.
@@ -48,6 +54,7 @@
     runBtn.disabled = on;
     testBtn.disabled = on;
     connectBtn.disabled = on;
+    checkBtn.disabled = on;
   }
 
   function call(method, path, body, noToken, seconds) {
@@ -70,11 +77,30 @@
       .finally(function () { clearTimeout(stop); });
   }
 
-  function revealSetup() {
-    if (setupBox) setupBox.hidden = false;
+  // The setup box is the install and the update in one: the installer replaces
+  // the helper's code and keeps its settings. Show the button for this computer.
+  function revealSetup(update) {
+    if (!setupBox) return;
+    setupBox.hidden = false;
+    var windows = /Windows/i.test(navigator.userAgent), mac = /Mac/i.test(navigator.userAgent);
+    var macBtn = document.getElementById("helper-setup-mac");
+    var winBtn = document.getElementById("helper-setup-windows");
+    if (mac && !windows) winBtn.hidden = true;
+    if (windows) macBtn.hidden = true;
+    document.getElementById("helper-setup-title").textContent =
+      update ? "Update the helper" : "Set up the helper";
+    document.getElementById("helper-setup-text").textContent = update
+      ? "Your helper is older than this site. Download the setup file and open it once; it replaces the helper with the newest one and keeps your settings. Then press Check helper again."
+      : "The helper is not set up on this laptop yet. Download the setup file for your computer and open it once; it starts the helper whenever you log in. Then press Check helper.";
+  }
+  function outdated() {
+    revealSetup(true);
+    if (stateEl) fill(stateEl, "Out of date. Press Update below, open the file, then Check helper again.", "error");
+    show("The helper on this laptop is out of date. Use the update buttons in step 1, then try again.", "error");
   }
   function notRunning() {
-    revealSetup();
+    revealSetup(false);
+    if (stateEl) fill(stateEl, "Not reachable. It is not running or not set up on this laptop.", "error");
     show(["Cannot reach the helper, so it is not set up on this laptop yet. Press ",
       "Set up my Mac or Set up my Windows PC below, open the file you get once, ",
       "then press Connect. (Running by hand instead: ",
@@ -193,11 +219,10 @@
         busy(false);
         if (res.status === 403) wrongToken();
         else if (res.status === 404 || res.status === 405) {
-          revealSetup();
-          show("The helper on this laptop is out of date. Run the setup below again, then press Connect.", "error");
+          outdated();
         } else if (res.status === 422) {
-          revealSetup();
-          show(["The laptop packages are missing. Run the setup below again, or run ",
+          revealSetup(true);
+          show(["The laptop packages are missing. Run the setup in step 1 again, or run ",
             { code: "uv sync --group laptop" }, "."], "error");
         } else show((res.data && res.data.error) || "The helper refused the request.", "error");
       }, function () { busy(false); notRunning(); });
@@ -238,8 +263,29 @@
       return call("POST", "/run", emoji ? { dry_run: dryRun, handles: handles, emoji: true } : { dry_run: dryRun, handles: handles }).then(function (res) {
         if (res.status === 202 || res.status === 409) poll();
         else if (res.status === 403) { busy(false); wrongToken(); }
+        else if (res.status === 422 && res.data && res.data.missing) { busy(false); outdated(); }
         else { busy(false); show((res.data && res.data.error) || "The helper refused the request.", "error"); }
       }, function () { busy(false); notRunning(); });
+    });
+  }
+
+  // Check helper: is it running, is it the version this site expects, what can it do.
+  // quiet: no Allow prompt (page load with a saved token); a failure just says so.
+  function checkHelper(quiet) {
+    if (stateEl) fill(stateEl, "Checking...", "busy");
+    var ready = quiet ? Promise.resolve(!!input.value.trim()) : ensureToken();
+    return ready.then(function (ok) {
+      if (!ok) { if (stateEl) fill(stateEl, quiet ? "Not checked yet. Press Check helper." : "Not connected. See the message below.", quiet ? "" : "error"); return; }
+      return call("GET", "/status").then(function (res) {
+        if (res.status === 403) { wrongToken(); if (stateEl) fill(stateEl, "Not paired with this browser. Press Check helper to pair.", "error"); return; }
+        var d = res.data;
+        if (res.status !== 200 || !d) { if (stateEl) fill(stateEl, "The helper gave an unexpected answer.", "error"); return; }
+        if ((d.version || 0) < WANT) { outdated(); return; }
+        var can = d.can_scan && d.can_send ? "ready to read chats and send" : "its laptop packages are missing, run the setup again";
+        if (!(d.can_scan && d.can_send)) revealSetup(true);
+        else if (setupBox) setupBox.hidden = true;
+        fill(stateEl, "Running, up to date (version " + d.version + "), " + can + ".", d.can_scan && d.can_send ? "ok" : "error");
+      }, function () { quiet ? (stateEl && fill(stateEl, "Not reachable. Press Check helper for steps.", "error")) : notRunning(); });
     });
   }
 
@@ -271,6 +317,22 @@
   stopBtn.addEventListener("click", stop);
   quitBtn.addEventListener("click", quit);
   testBtn.addEventListener("click", function () { start(true); });
+  checkBtn.addEventListener("click", function () { checkHelper(false); });
+  // Help buttons: "check" jumps to Start here and runs the check; "forget" drops the pairing.
+  box.addEventListener("click", function (event) {
+    var btn = event.target.closest("[data-action]");
+    if (!btn) return;
+    if (btn.dataset.action === "check") {
+      var link = document.querySelector('[data-set-section="start"]');
+      if (link) link.click();
+      checkHelper(false);
+    } else if (btn.dataset.action === "forget") {
+      save(""); input.value = "";
+      var go = document.querySelector('[data-set-section="start"]');
+      if (go) go.click();
+      show("Pairing forgotten. Press Read chats and choose Allow on your laptop.", "ok");
+    }
+  });
   forgetBtn.addEventListener("click", function () {
     save("");
     input.value = "";
@@ -278,7 +340,8 @@
   });
 
   var saved = load();
-  // Nothing is contacted on load: the Allow prompt and the TikTok window only
-  // ever appear after the owner presses Connect.
-  if (saved) input.value = saved;
+  // On load the helper is only asked its status, and only when this browser already
+  // has the token: the Allow prompt and the TikTok window only ever appear after
+  // the owner presses a button.
+  if (saved) { input.value = saved; checkHelper(true); }
 })();

@@ -153,6 +153,7 @@ def connection(request):
             "helper_port": settings.LAPTOP_HELPER_PORT,
             "helper_command": _helper_command(request),
             "helper_site": _site(request),
+            "helper_version": laptop_install.helper_version(),
         },
     )
 

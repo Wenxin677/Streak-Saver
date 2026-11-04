@@ -41,6 +41,13 @@ def check_site(site):
     return site
 
 
+@lru_cache(maxsize=1)
+def helper_version():
+    """The version number in the helper the site hands out (laptop/helper.py)."""
+    text = (BASE / "laptop/helper.py").read_text(encoding="utf-8")
+    return int(re.search(r"^HELPER_VERSION = (\d+)$", text, re.MULTILINE).group(1))
+
+
 def _port_args(port):
     return "" if port == 18765 else f" --port {int(port)}"
 
