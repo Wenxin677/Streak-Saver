@@ -78,7 +78,9 @@ def chats_from_rows(rows):
     seen = set()
     for row in rows:
         name = (row.get("name") or "")[:200]
-        handle = chat_key(row.get("link", ""), row.get("handle", ""), name)
+        handle = row.get("key") or chat_key(
+            row.get("link", ""), row.get("handle", ""), name
+        )
         if not handle or handle in seen:
             continue
         seen.add(handle)
@@ -165,6 +167,29 @@ def load_all_rows(page, sel):
         count = grown
 
 
+# What the last read saw, for the page to show: rows seen, chats kept, chats that
+# shared a name with another and were kept apart, nameless rows left out, rounds
+# of scrolling and why it stopped ("end", "limit" or "rounds").
+LAST_STATS = {}
+
+
+def _snapshot(rows):
+    """Rows on screen -> [(key, row)]. Rows with no profile link are keyed by name,
+    so two chats with the same name get "name", "name#2" in page order instead of
+    being merged into one."""
+    out, count = [], {}
+    for row in rows:
+        key = _row_key(row)
+        if not key:
+            continue
+        count[key] = count.get(key, 0) + 1
+        by_name = not (row.get("link") or row.get("handle"))
+        if count[key] > 1 and by_name:
+            key = f"{key[:190]}#{count[key]}"
+        out.append((key, row))
+    return out
+
+
 def read_chats(page, sel):
     """Every chat on an open Messages page.
 
@@ -172,20 +197,35 @@ def read_chats(page, sel):
     chats are not lost if TikTok removes rows that have scrolled out of view.
     """
     found = {}
-    still = 0
-    for _ in range(MAX_ROUNDS):
+    still = rounds = skipped = 0
+    stop = "rounds"
+    while rounds < MAX_ROUNDS:
+        rounds += 1
         before = len(found)
-        for row in _read_rows(page, sel):
-            key = _row_key(row)
-            if key and key not in found:
-                found[key] = row
+        rows = _read_rows(page, sel)
+        skipped = max(skipped, sum(1 for r in rows if not _row_key(r)))
+        for key, row in _snapshot(rows):
+            if key not in found:
+                found[key] = {**row, "key": key}
         if len(found) >= MAX_CHATS:
+            stop = "limit"
             break
         still = 0 if len(found) > before else still + 1
         if still >= STALL_ROUNDS:
+            stop = "end"
             break
         _scroll_once(page, sel)
-    return chats_from_rows(list(found.values())[:MAX_CHATS])
+    chats = chats_from_rows(list(found.values())[:MAX_CHATS])
+    LAST_STATS.clear()
+    LAST_STATS.update(
+        rows=len(found),
+        chats=len(chats),
+        same_name=sum(1 for k in found if "#" in k),
+        skipped=skipped,
+        rounds=rounds,
+        stop=stop,
+    )
+    return chats
 
 
 def launch(pw, profile):

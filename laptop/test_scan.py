@@ -36,6 +36,15 @@ class PureTests(unittest.TestCase):
         self.assertEqual([c["handle"] for c in chats], ["@mia", "x" * 200])
         self.assertEqual(len(chats[1]["preview"]), 300)
 
+    def test_chats_with_the_same_name_and_no_link_are_kept_apart(self):
+        rows = [
+            {"name": "Team", "key": "Team"},
+            {"name": "Team", "key": "Team#2"},
+        ]
+        self.assertEqual(
+            [c["handle"] for c in scan.chats_from_rows(rows)], ["Team", "Team#2"]
+        )
+
     def test_only_https_picture_links_are_kept(self):
         rows = [
             {"name": "A", "link": "a", "avatar": "https://p16.tiktokcdn.com/a.jpeg"},
@@ -131,3 +140,41 @@ class LazyListTests(unittest.TestCase):
         self.assertEqual(len(chats), 230)
         self.assertEqual(chats[0]["handle"], "@user0")
         self.assertEqual(chats[-1]["handle"], "@user229")
+
+
+SAME_NAME_PAGE = """
+<div data-e2e="chat-list" style="height:100px;overflow:auto">
+ <div data-e2e="chat-list-item"><span data-e2e="chat-nickname">Team</span></div>
+ <div data-e2e="chat-list-item"><span data-e2e="chat-nickname">Team</span></div>
+ <div data-e2e="chat-list-item"><a href="/@mia">x</a>
+   <span data-e2e="chat-nickname">Mia</span></div>
+ <div data-e2e="chat-list-item"><span data-e2e="chat-nickname">Team</span></div>
+</div>
+"""
+
+
+class SameNameTests(unittest.TestCase):
+    def test_same_named_chats_without_links_are_not_merged(self):
+        from playwright.sync_api import sync_playwright
+
+        sel = scan.load_selectors()
+        try:
+            with sync_playwright() as pw:
+                try:
+                    browser = pw.chromium.launch()
+                except Exception:  # noqa: BLE001
+                    browser = pw.chromium.launch(
+                        executable_path="/opt/pw-browsers/chromium"
+                    )
+                page = browser.new_page()
+                page.set_content(SAME_NAME_PAGE)
+                chats = scan.read_chats(page, sel)
+                browser.close()
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
+        self.assertEqual(
+            [c["handle"] for c in chats], ["Team", "Team#2", "@mia", "Team#3"]
+        )
+        self.assertEqual(scan.LAST_STATS["rows"], 4)
+        self.assertEqual(scan.LAST_STATS["same_name"], 2)
+        self.assertEqual(scan.LAST_STATS["stop"], "end")

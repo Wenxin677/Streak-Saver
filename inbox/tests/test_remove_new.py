@@ -166,3 +166,23 @@ class OrderTests(TestCase):
         services.set_streaks(self.account, {"picker": "1", f"streak-{c.pk}": "on"})
         page = self.client.get(reverse("inbox:inbox") + "?tab=all")
         self.assertEqual([x.handle for x in page.context["chats"]], ["@c", "@a", "@b"])
+
+
+class ScanDetailsTests(TestCase):
+    def setUp(self):
+        self.account = make_account(connected=False)
+        services.import_chats(self.account, raw("@a"))
+        self.client.force_login(self.account.owner)
+
+    def test_the_picker_shows_how_the_read_went(self):
+        url = reverse("inbox:edit") + "?rows=90&chats=78&same_name=2&rounds=14&stop=end"
+        page = self.client.get(url)
+        self.assertContains(page, "90 rows seen, 78 chats kept")
+        self.assertContains(page, "2 with a name already used")
+        self.assertContains(page, "TikTok showed no more chats")
+
+    def test_odd_values_are_ignored_not_shown(self):
+        url = reverse("inbox:edit") + "?chats=<b>x</b>&rows=1e9&stop=<script>"
+        page = self.client.get(url)
+        self.assertNotContains(page, "<script>")
+        self.assertNotContains(page, "Last read:")

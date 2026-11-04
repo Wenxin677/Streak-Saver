@@ -69,7 +69,25 @@ def edit_streaks(request):
         return redirect("inbox:edit")
     # TikTok's own order, so chats near the top (where streaks usually are) come first.
     chats = list(account.conversations.filter(removed=False).order_by("position", "pk"))
-    return render(request, "inbox/edit.html", {"account": account, "chats": chats})
+    return render(
+        request,
+        "inbox/edit.html",
+        {"account": account, "chats": chats, "scan": _scan_details(request)},
+    )
+
+
+def _scan_details(request):
+    """How the last read went, from the numbers the Connect page adds to the
+    link. Whole numbers and one of three words only; anything else is ignored."""
+    out = {}
+    for key in ("rows", "chats", "same_name", "skipped", "rounds"):
+        raw = request.GET.get(key, "")
+        if raw.isascii() and raw.isdigit() and len(raw) <= 5:
+            out[key] = int(raw)
+    stop = request.GET.get("stop")
+    if stop in ("end", "limit", "rounds"):
+        out["stop"] = stop
+    return out if "chats" in out else None
 
 
 MAX_IMPORT_BYTES = 2_000_000

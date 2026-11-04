@@ -5,6 +5,7 @@
     <p class="kicker">TikTok</p>
     <h1>Which chats have a <mark>streak</mark>?</h1>
     <p class="lead">TikTok's web page does not show streaks, so tick the chats that have one. The number of days is optional.</p>
+    {% if scan %}<p class="help scan-details">Last read: {{ scan.rows }} row{{ scan.rows|pluralize }} seen, {{ scan.chats }} chat{{ scan.chats|pluralize }} kept{% if scan.same_name %} ({{ scan.same_name }} with a name already used by another chat, kept apart){% endif %}{% if scan.skipped %}, {{ scan.skipped }} nameless row{{ scan.skipped|pluralize }} left out{% endif %}. {% if scan.stop == "end" %}The list stopped growing after {{ scan.rounds }} scroll{{ scan.rounds|pluralize }}: TikTok showed no more chats.{% elif scan.stop == "limit" %}Stopped at the limit of 1000 chats.{% else %}Stopped after the maximum number of scrolls.{% endif %}</p>{% endif %}
     {% if chats %}<p class="help">{{ chats|length }} chat{{ chats|length|pluralize }} read from TikTok{% if account.checked_at %}, {{ account.checked_at|timesince }} ago{% endif %}. Missing some? Press Connect on <a href="{% url 'inbox:connection' %}">Settings</a> to read again.</p>{% endif %}
   </section>
   <div class="narrow stack">
