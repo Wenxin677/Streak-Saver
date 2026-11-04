@@ -28,6 +28,7 @@ These rules were carried over from the Computer Science A project, with its agen
 - [decisions/ADR-0004-paste-cookie-connect.md](decisions/ADR-0004-paste-cookie-connect.md): connect TikTok by pasting the login cookie on the Settings page; OAuth and a remote browser rejected.
 - [decisions/ADR-0005-local-laptop-helper.md](decisions/ADR-0005-local-laptop-helper.md): a token- and origin-guarded helper on 127.0.0.1 lets the Settings page start the laptop bot.
 - [decisions/ADR-0006-installer-autostart-pairing.md](decisions/ADR-0006-installer-autostart-pairing.md): a one-time installer starts the helper at login; the Connect button pairs with it through a short one-shot window.
+- [decisions/ADR-0007-downloadable-installer.md](decisions/ADR-0007-downloadable-installer.md): the Settings page hands out the installer; the helper code comes from the site, not a project folder.
 - [decisions/ADR-0003-send-now-free-hosting.md](decisions/ADR-0003-send-now-free-hosting.md): Send now on the free web service; the schedule waits for a worker.
 
 ## Security, testing
@@ -39,6 +40,7 @@ These rules were carried over from the Computer Science A project, with its agen
 ## Changes (`changes/`)
 
 - [changes/2026/2026-11-02-laptop-helper-button.md](changes/2026/2026-11-02-laptop-helper-button.md): "Run on my laptop" and "Test run" buttons on Settings, the local helper, and the guided picture capture.
+- [changes/2026/2026-11-04-downloadable-installer.md](changes/2026/2026-11-04-downloadable-installer.md): "Set up my Mac / Windows PC" buttons download an installer that fetches the helper from the site.
 - [changes/2026/2026-11-04-installer-autostart-connect.md](changes/2026/2026-11-04-installer-autostart-connect.md): double-click installer, helper starts at login, Connect button pairs itself, always-on "Stop the bot".
 - [changes/2026/2026-11-04-helper-stop-quit-launcher.md](changes/2026/2026-11-04-helper-stop-quit-launcher.md): Stop and Quit helper buttons, and double-click launchers for the laptop helper.
 - [changes/2026/2026-11-04-settings-remove-cookie-and-terminal.md](changes/2026/2026-11-04-settings-remove-cookie-and-terminal.md): cookie form and terminal steps removed from Settings.
