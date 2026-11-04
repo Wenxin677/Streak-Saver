@@ -27,7 +27,7 @@
     {% else %}
       <div class="empty">
         <b>No chats yet</b>
-        <p>{% if account.is_connected %}Press Check inbox now on the <a href="{% url 'inbox:inbox' %}">Streaks page</a> first.{% else %}<a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p>
+        <p>{% if account.is_connected %}Press Check inbox now on the <a href="{% url 'inbox:inbox' %}">Streaks page</a> first.{% else %}The web check is not set up. Use the <a href="{% url 'inbox:connection' %}#laptop">laptop bot</a> in Settings.{% endif %}</p>
       </div>
     {% endif %}
   </div>

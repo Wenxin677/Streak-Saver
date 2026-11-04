@@ -40,7 +40,7 @@ class InboxPageTests(Base):
         self.client.login(username="zed", password=PASSWORD)
         body = self.client.get(url).content.decode()
         self.assertNotIn("Check inbox now", body)
-        self.assertIn("Connect TikTok", body)
+        self.assertIn("laptop bot", body)
 
     def test_post_starts_one_check(self):
         self.client.post(reverse("inbox:check"))

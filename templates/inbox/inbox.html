@@ -33,7 +33,7 @@
       {% empty %}
         <div class="empty">
           <b>{% if other %}Every chat has a streak{% else %}No streaks yet{% endif %}</b>
-          <p>{% if not account.is_connected %}<a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% elif account.checked_at %}Nothing to show here after the last check.{% else %}Nothing has been read yet. Press Check inbox now.{% endif %}</p>
+          <p>{% if not account.is_connected %}The web check is not set up. Use the <a href="{% url 'inbox:connection' %}#laptop">laptop bot</a> in Settings.{% elif account.checked_at %}Nothing to show here after the last check.{% else %}Nothing has been read yet. Press Check inbox now.{% endif %}</p>
         </div>
       {% endfor %}
     </section>

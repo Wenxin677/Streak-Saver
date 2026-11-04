@@ -25,3 +25,6 @@ Dashboard, Streaks and the hand-edit page still say "Connect TikTok" and link to
 
 ## Follow-ups
 - Decide what the "Connect TikTok" prompts on Dashboard/Streaks/edit should say now, or remove the web check/Send now flow and the dead connect code.
+
+## Update: prompts reworded
+Dashboard, Streaks and the hand-edit page, and the two "Connect TikTok first." error messages (`inbox/views.py`, `streaks/views.py`), now point at the laptop bot in Settings (`#laptop`). The Settings heading for an unconnected account reads "Laptop bot". README and deployment.md carry a note that the cookie steps are no longer on the page. Tests that matched the old wording were updated. 152 tests across `streaks` and the touched `inbox` modules: OK; lint clean. Not verified in a browser.

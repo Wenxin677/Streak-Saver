@@ -7,7 +7,7 @@
       <h1>{% if total %}Keep every streak alive. <mark>{{ replied }} of {{ total }} answered today</mark>{% else %}Keep your streaks alive. <mark>Start from one tap</mark>{% endif %}</h1>
       <p class="lead">
         {% if not account.is_connected %}
-          <a href="{% url 'inbox:connection' %}">Connect TikTok</a> to find your streaks.
+          Use the <a href="{% url 'inbox:connection' %}#laptop">laptop bot</a> in Settings to keep your streaks alive.
         {% elif schedule_enabled and schedule.enabled %}
           Auto-reply is <b>on</b>: a {{ schedule.get_kind_display|lower }} goes out every day at <b>{{ schedule.send_time|time:"H:i" }}</b> ({{ schedule.timezone }}).
         {% elif schedule_enabled %}
@@ -17,7 +17,7 @@
         {% endif %}
       </p>
       <div class="hero-cta">
-        {% if account.is_connected %}<a href="#send-panel" class="btn lg">Send now</a>{% else %}<a href="{% url 'inbox:connection' %}" class="btn lg">Connect TikTok</a>{% endif %}
+        {% if account.is_connected %}<a href="#send-panel" class="btn lg">Send now</a>{% else %}<a href="{% url 'inbox:connection' %}#laptop" class="btn lg">Open the laptop bot</a>{% endif %}
         <a href="{% url 'inbox:inbox' %}" class="btn lg line">See your streaks</a>
       </div>
     </div>

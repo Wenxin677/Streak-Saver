@@ -96,7 +96,7 @@ def send_now(request):
     if _is_htmx(request):
         return _panel_response(request, account)  # says if TikTok isn't connected
     if not account.is_connected:
-        messages.error(request, "Connect TikTok first.")
+        messages.error(request, "Use the laptop bot on the Settings page.")
     return redirect("home")
 
 

@@ -153,7 +153,7 @@ def disconnect(request):
 def test_connection(request):
     account = services.account_for(request.user)
     if not account.is_connected:
-        messages.error(request, "Connect TikTok first.")
+        messages.error(request, "Use the laptop bot on the Settings page.")
         return redirect("inbox:connection")
     checks.start(account, probe=True)  # one already going is just shown
     if _is_htmx(request):
@@ -173,7 +173,7 @@ def test_status(request):
 def inbox_check(request):
     account = services.account_for(request.user)
     if not account.is_connected:
-        messages.error(request, "Connect TikTok first.")
+        messages.error(request, "Use the laptop bot on the Settings page.")
         return redirect("inbox:connection")
     checks.start(account)  # one already going is just shown
     if _is_htmx(request):

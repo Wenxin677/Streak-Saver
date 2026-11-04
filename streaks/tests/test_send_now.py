@@ -227,7 +227,7 @@ class SendNowViewTests(TestCase):
         self.account.session = ""
         self.account.save()
         response = self.client.post(reverse("streaks:send_now"), follow=True)
-        self.assertContains(response, "Connect TikTok first.")
+        self.assertContains(response, "Use the laptop bot on the Settings page.")
         self.assertContains(response, reverse("inbox:connection"))
         self.assertEqual(SendRun.objects.count(), 0)
 

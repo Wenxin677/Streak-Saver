@@ -15,7 +15,7 @@ uv run python manage.py runserver
 
 ## Use it with TikTok
 
-On the **Settings** page press **Connect TikTok**: sign in at tiktok.com in your browser, copy the `sessionid` cookie value from the developer tools (the page lists the steps for Chrome, Edge, Firefox and Safari) and paste it. Press **Test connection**, then Send now on the Streaks page. This paste method is **not yet tested against the real TikTok**; if it fails, use the fallback, which signs in in a real browser window on your own computer:
+*(Removed from the Settings page on 2026-11-04; the page now offers only the laptop bot. Kept for reference.)* On the **Settings** page press **Connect TikTok**: sign in at tiktok.com in your browser, copy the `sessionid` cookie value from the developer tools (the page lists the steps for Chrome, Edge, Firefox and Safari) and paste it. Press **Test connection**, then Send now on the Streaks page. This paste method is **not yet tested against the real TikTok**; if it fails, use the fallback, which signs in in a real browser window on your own computer:
 
 ```bash
 uv run playwright install chromium
