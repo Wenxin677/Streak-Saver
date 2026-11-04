@@ -46,6 +46,19 @@ def not_a_chat(handle):
     return not handle.startswith("@") and bool(ACTIVITY.match(handle.strip()))
 
 
+def hide_non_chats(account):
+    """Hide notification rows stored by an earlier read (hidden, not deleted), so
+    they leave the list without waiting for the next read. Returns how many."""
+    stale = [
+        c.pk
+        for c in account.conversations.filter(removed=False)
+        if not_a_chat(c.handle)
+    ]
+    if stale:
+        Conversation.objects.filter(pk__in=stale).update(removed=True)
+    return len(stale)
+
+
 SESSION_KEY = "tiktok_account"
 MAX_ACCOUNTS = 5
 MAX_LABEL = 60
@@ -162,10 +175,7 @@ def _store(account, chats):
         Conversation.objects.update_or_create(
             account=account, handle=chat.handle, defaults=defaults
         )
-    # Notification rows stored by an earlier read are hidden, not deleted.
-    stale = [c.pk for c in known.values() if not c.removed and not_a_chat(c.handle)]
-    if stale:
-        Conversation.objects.filter(pk__in=stale).update(removed=True)
+    hide_non_chats(account)
     if chats:
         # A streak chat missing from a non-empty check has ended or left the list.
         # A streak the owner typed in stays until the owner changes it.
