@@ -1274,3 +1274,4 @@ a.row.hoverable:hover { background: var(--soft); transform: translateX(4px); }
 .send-all-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; }
 .send-all-bar .muted { font-size: 14px; color: var(--ink-3); }
 [data-send-all]:disabled { opacity: .7; cursor: progress; }
+.mark-streak { margin: 0; }

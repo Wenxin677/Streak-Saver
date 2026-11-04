@@ -1,5 +1,6 @@
 """Every state-changing inbox operation: import the chat list, pick streaks."""
 
+import re
 import secrets
 from urllib.parse import urlsplit
 
@@ -32,6 +33,17 @@ def clean_avatar(value):
         and any(host == h or host.endswith("." + h) for h in AVATAR_HOSTS)
     )
     return value if ok else ""
+
+
+# A "chat" keyed by an activity line ("You shared a video") with no @name or
+# profile link is a notification row, not a chat.
+ACTIVITY = re.compile(
+    r"^(you\s+)?(sent|shared|replied|reacted|liked|forwarded)\b", re.I
+)
+
+
+def not_a_chat(handle):
+    return not handle.startswith("@") and bool(ACTIVITY.match(handle.strip()))
 
 
 SESSION_KEY = "tiktok_account"
@@ -150,6 +162,10 @@ def _store(account, chats):
         Conversation.objects.update_or_create(
             account=account, handle=chat.handle, defaults=defaults
         )
+    # Notification rows stored by an earlier read are hidden, not deleted.
+    stale = [c.pk for c in known.values() if not c.removed and not_a_chat(c.handle)]
+    if stale:
+        Conversation.objects.filter(pk__in=stale).update(removed=True)
     if chats:
         # A streak chat missing from a non-empty check has ended or left the list.
         # A streak the owner typed in stays until the owner changes it.
@@ -197,6 +213,27 @@ def set_streaks(account, data):
     return len(chats)
 
 
+def mark_streak(account, pk, has_streak):
+    """Say from the chat list that one chat has a streak (or does not). A chat
+    marked now starts at 1 day, or keeps the days it had; the owner can set the
+    number on the picker. Returns the chat, or None if it is not this account's."""
+    chat = account.conversations.filter(pk=pk, removed=False).first()
+    if chat is None:
+        return None
+    if has_streak:
+        chat.streak_days = chat.streak_days or 1
+        chat.streak_manual = True
+    else:
+        chat.streak_days = 0
+        chat.streak_manual = False
+        chat.awaiting_reply = False
+    chat.is_new = False
+    chat.save(
+        update_fields=["streak_days", "streak_manual", "awaiting_reply", "is_new"]
+    )
+    return chat
+
+
 MAX_IMPORT = 1000
 
 
@@ -227,6 +264,8 @@ def import_chats(account, raw):
         handle = handle.strip()[:200]
         if not handle:
             raise ValueError("The chat list was not understood.")
+        if not_a_chat(handle):
+            continue
         chats.append(
             Chat(
                 handle,
@@ -235,6 +274,8 @@ def import_chats(account, raw):
                 avatar=clean_avatar(item.get("avatar", "")),
             )
         )
+    if not chats:
+        raise ValueError("No chats came back from TikTok.")
     count = _store(account, chats)
     account.connected_at = timezone.now()
     account.save(update_fields=["connected_at"])
