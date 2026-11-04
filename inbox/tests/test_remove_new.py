@@ -138,3 +138,31 @@ def services_pending(account):
     from streaks import services as streak_services
 
     return streak_services.pending(account, timezone.localdate())
+
+
+class OrderTests(TestCase):
+    def setUp(self):
+        self.account = make_account(connected=False)
+        self.client.force_login(self.account.owner)
+
+    def test_the_picker_lists_chats_in_tiktoks_order_not_by_name(self):
+        services.import_chats(self.account, raw("@zed", "@amy", "@mia"))
+        shown = [
+            c.handle for c in self.client.get(reverse("inbox:edit")).context["chats"]
+        ]
+        self.assertEqual(shown, ["@zed", "@amy", "@mia"])
+
+    def test_a_later_read_updates_the_order(self):
+        services.import_chats(self.account, raw("@zed", "@amy"))
+        services.import_chats(self.account, raw("@amy", "@mia", "@zed"))
+        shown = [
+            c.handle for c in self.client.get(reverse("inbox:edit")).context["chats"]
+        ]
+        self.assertEqual(shown, ["@amy", "@mia", "@zed"])
+
+    def test_other_tab_follows_the_order_and_streaks_stay_first_on_all(self):
+        services.import_chats(self.account, raw("@a", "@b", "@c"))
+        c = self.account.conversations.get(handle="@c")
+        services.set_streaks(self.account, {"picker": "1", f"streak-{c.pk}": "on"})
+        page = self.client.get(reverse("inbox:inbox") + "?tab=all")
+        self.assertEqual([x.handle for x in page.context["chats"]], ["@c", "@a", "@b"])

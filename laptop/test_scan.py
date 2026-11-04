@@ -78,3 +78,56 @@ class PageTests(unittest.TestCase):
         self.assertNotIn("41", chats[0]["name"] + chats[0]["preview"])
         self.assertEqual(chats[0]["avatar"], "https://p16.tiktokcdn.com/mia.jpeg")
         self.assertEqual(chats[1]["avatar"], "")
+
+
+LAZY_PAGE = """
+<div data-e2e="chat-list" id="box" style="height:300px;overflow:auto"></div>
+<script>
+  const box = document.getElementById("box");
+  let n = 0, loading = false;
+  function more() {
+    if (loading || n >= 230) return;
+    loading = true;
+    setTimeout(() => {
+      for (let i = 0; i < 40 && n < 230; i++, n++) {
+        const d = document.createElement("div");
+        d.setAttribute("data-e2e", "chat-list-item");
+        d.style.height = "60px";
+        d.innerHTML = '<a href="/@user' + n + '">x</a>' +
+          '<span data-e2e="chat-nickname">User ' + n + '</span>';
+        box.appendChild(d);
+      }
+      loading = false;
+    }, 200);
+  }
+  box.addEventListener("scroll", () => {
+    if (box.scrollTop + box.clientHeight >= box.scrollHeight - 5) more();
+  });
+  more();
+</script>
+"""
+
+
+class LazyListTests(unittest.TestCase):
+    def test_reads_a_list_that_loads_more_chats_as_it_is_scrolled(self):
+        from playwright.sync_api import sync_playwright
+
+        sel = scan.load_selectors()
+        try:
+            with sync_playwright() as pw:
+                try:
+                    browser = pw.chromium.launch()
+                except Exception:  # noqa: BLE001
+                    browser = pw.chromium.launch(
+                        executable_path="/opt/pw-browsers/chromium"
+                    )
+                page = browser.new_page()
+                page.set_content(LAZY_PAGE)
+                page.wait_for_timeout(500)
+                chats = scan.read_chats(page, sel)
+                browser.close()
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
+        self.assertEqual(len(chats), 230)
+        self.assertEqual(chats[0]["handle"], "@user0")
+        self.assertEqual(chats[-1]["handle"], "@user229")

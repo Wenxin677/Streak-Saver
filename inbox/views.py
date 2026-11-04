@@ -67,9 +67,8 @@ def edit_streaks(request):
             messages.success(request, "Streaks saved.")
             return redirect("inbox:inbox")
         return redirect("inbox:edit")
-    chats = sorted(
-        account.conversations.filter(removed=False), key=lambda c: c.name.casefold()
-    )
+    # TikTok's own order, so chats near the top (where streaks usually are) come first.
+    chats = list(account.conversations.filter(removed=False).order_by("position", "pk"))
     return render(request, "inbox/edit.html", {"account": account, "chats": chats})
 
 

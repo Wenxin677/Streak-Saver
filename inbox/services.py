@@ -122,7 +122,7 @@ def remove_account(request, pk):
 def _store(account, chats):
     now = timezone.now()
     known = {c.handle: c for c in Conversation.objects.filter(account=account)}
-    for chat in chats:
+    for place, chat in enumerate(chats):
         days = streak.parse_badge(chat.streak_badge)
         old = known.get(chat.handle)
         manual = bool(old and old.streak_manual)
@@ -138,6 +138,7 @@ def _store(account, chats):
             "streak_days": days,
             "streak_manual": manual,
             "seen_at": now,
+            "position": place,
         }
         if chat.unread and streak.looks_like_video(chat.preview):
             defaults["awaiting_reply"] = True  # cleared by a send or by the owner

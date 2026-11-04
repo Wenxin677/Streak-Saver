@@ -24,9 +24,9 @@ HERE = Path(__file__).resolve().parent
 MAX_CHATS = 1000
 # The list loads more chats as it is scrolled. Stop after this many rounds in a
 # row that found nothing new, or after MAX_ROUNDS rounds in all.
-STALL_ROUNDS = 5
-MAX_ROUNDS = 400
-SCROLL_WAIT_MS = 1000
+STALL_ROUNDS = 8
+MAX_ROUNDS = 600
+SCROLL_WAIT_MS = 1500
 # How long to wait for the owner to sign in, and for the page to load.
 LOGIN_WAIT = 300
 PAGE_WAIT_MS = 45_000
@@ -117,7 +117,20 @@ def _scroll_once(page, sel):
     lists = page.locator(sel.CHAT_LIST)
     if lists.count():
         lists.first.evaluate("(list) => { list.scrollTop = list.scrollHeight; }")
+    _wheel(page, sel)
     page.wait_for_timeout(SCROLL_WAIT_MS)
+
+
+def _wheel(page, sel):
+    """Scroll with the mouse wheel over the chat list, like a person does: some
+    lists only load more on a real wheel event, not on a script's scrollTop."""
+    try:
+        box = page.locator(sel.CHAT_ROW).last.bounding_box()
+        if box:
+            page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            page.mouse.wheel(0, 1500)
+    except Exception:  # noqa: BLE001, S110 - the script scroll above still ran
+        pass
 
 
 def _read_rows(page, sel):
