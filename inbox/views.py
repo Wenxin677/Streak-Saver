@@ -20,7 +20,7 @@ from streaks.models import Send
 def inbox(request):
     """The Streaks page: chats with a streak, the chats without one, or all."""
     account = services.current_account(request)
-    all_chats = account.conversations.all()
+    all_chats = account.conversations.filter(removed=False)
     tab = request.GET.get("tab")
     tab = tab if tab in ("all", "other") else "streaks"
     streak_chats = all_chats.filter(streak_days__gt=0)
@@ -44,6 +44,7 @@ def inbox(request):
             "streak_total": streak_chats.count(),
             "other_total": other_chats.count(),
             "all_total": all_chats.count(),
+            "new_total": services.new_chat_count(account),
             "done": done,
             "helper_port": settings.LAPTOP_HELPER_PORT,
             **streak_services.send_all_context(account),
@@ -66,11 +67,13 @@ def edit_streaks(request):
             messages.success(request, "Streaks saved.")
             return redirect("inbox:inbox")
         return redirect("inbox:edit")
-    chats = sorted(account.conversations.all(), key=lambda c: c.name.casefold())
+    chats = sorted(
+        account.conversations.filter(removed=False), key=lambda c: c.name.casefold()
+    )
     return render(request, "inbox/edit.html", {"account": account, "chats": chats})
 
 
-MAX_IMPORT_BYTES = 400_000
+MAX_IMPORT_BYTES = 2_000_000
 
 
 @require_POST
@@ -92,7 +95,28 @@ def import_chat_list(request):
         )
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
-    return JsonResponse({"count": count, "next": reverse("inbox:edit")})
+    return JsonResponse(
+        {
+            "count": count,
+            "new": services.new_chat_count(account),
+            "next": reverse("inbox:edit"),
+        }
+    )
+
+
+@require_POST
+@login_required
+def remove_chat(request, pk):
+    """Take a chat that has no streak off the list. The page calls this once its
+    5 second undo timer has run out."""
+    account = services.current_account(request)
+    try:
+        found = services.remove_chat(account, pk)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    if not found:
+        raise Http404
+    return JsonResponse({"removed": pk})
 
 
 def _string_list(value):
@@ -212,13 +236,13 @@ def profile(request):
     """The numbers in the profile card. Loaded when the card opens, so ordinary
     page loads do not pay for these queries."""
     account = services.current_account(request)
-    streaks = account.conversations.filter(streak_days__gt=0)
+    streaks = account.conversations.filter(streak_days__gt=0, removed=False)
     return render(
         request,
         "inbox/_profile.html",
         {
             "account": account,
-            "chat_count": account.conversations.count(),
+            "chat_count": account.conversations.filter(removed=False).count(),
             "streak_count": streaks.count(),
             "best_streak": streaks.aggregate(best=Max("streak_days"))["best"] or 0,
         },

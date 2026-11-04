@@ -9,6 +9,7 @@
   </section>
   <div class="narrow stack">
     {% if account.linked %}<p class="help">TikTok's web page does not show streaks. <a href="{% url 'inbox:edit' %}">Pick which chats have a streak</a>, or press Connect on <a href="{% url 'inbox:connection' %}">Settings</a> to read your chats again.</p>{% endif %}
+    {% if new_total %}<div class="alert-new" role="status"><b>{{ new_total }} new chat{{ new_total|pluralize }}</b> since the last read. <a href="{% url 'inbox:edit' %}">Pick which {{ new_total|pluralize:"has,have" }} a streak</a>.</div>{% endif %}
     <nav class="seg compact" aria-label="Filter">
       <a href="{% url 'inbox:inbox' %}"{% if tab == 'streaks' %} aria-current="page"{% endif %}>Streaks <span class="n">{{ streak_total }}</span></a>
       <a href="?tab=other"{% if tab == 'other' %} aria-current="page"{% endif %}>No streak <span class="n">{{ other_total }}</span></a>
@@ -27,7 +28,8 @@
             {% elif tab == 'all' %}
               <span class="state">No streak</span>
             {% endif %}
-            
+            {% if chat.is_new %}<span class="tag new">New</span>{% endif %}
+            {% if not chat.has_streak %}<button type="button" class="btn sm quiet remove-chat" data-remove-chat data-url="{% url 'inbox:remove_chat' chat.pk %}" data-csrf="{{ csrf_token }}" data-name="{{ chat.name }}" aria-label="Remove {{ chat.name }} (no streak)">Remove</button>{% endif %}
           </span>
         </div>
       {% empty %}

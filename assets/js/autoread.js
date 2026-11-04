@@ -86,8 +86,11 @@
     }).then(function (r) {
       if (!r.ok) return;
       put(LAST, String(Date.now()));
-      toast("Your TikTok chats were refreshed.");
-      refreshPage();
+      return r.json().then(function (d) { return d; }, function () { return null; }).then(function (d) {
+        var n = d && d.new;
+        toast(n ? n + " new TikTok chat" + (n === 1 ? "" : "s") + " found. Open Streaks to pick which have a streak." : "Your TikTok chats were refreshed.");
+        refreshPage();
+      });
     });
   }
 

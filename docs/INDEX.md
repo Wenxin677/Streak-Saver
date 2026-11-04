@@ -42,6 +42,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-04-all-chats-remove-new-alert.md](changes/2026/2026-11-04-all-chats-remove-new-alert.md): scan reads every chat (up to 1000); Remove with 5 second undo for chats without a streak; new-chat alert.
 - [changes/2026/2026-11-04-multiple-tiktok-accounts.md](changes/2026/2026-11-04-multiple-tiktok-accounts.md): link up to five TikTok accounts, switch between them in Settings; one laptop browser folder per account (helper version 4).
 - [changes/2026/2026-11-04-remove-pause-button.md](changes/2026/2026-11-04-remove-pause-button.md): the Pause / Resume button is gone from the Streaks list; the pause field and view stay.
 - [changes/2026/2026-11-04-settings-steps-help-update.md](changes/2026/2026-11-04-settings-steps-help-update.md): Settings in four sections (Start here steps, What to send, Help, Advanced); Check helper / Update helper by helper version.

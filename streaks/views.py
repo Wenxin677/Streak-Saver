@@ -17,7 +17,7 @@ def home(request):
     account = inbox_services.current_account(request)
     schedule = services.schedule_for(account)
     today = services.local_now(schedule).date()
-    chats = list(account.conversations.filter(streak_days__gt=0))
+    chats = list(account.conversations.filter(streak_days__gt=0, removed=False))
     done = set(
         Send.objects.filter(conversation__in=chats, day=today)
         .exclude(status=Send.Status.FAILED)
@@ -42,7 +42,9 @@ def home(request):
             "waiting": waiting,
             "paused": paused,
             "reply_pct": round(100 * replied / total) if total else 0,
-            "other_chats": account.conversations.filter(streak_days=0).count(),
+            "other_chats": account.conversations.filter(
+                streak_days=0, removed=False
+            ).count(),
             "best_streak": max([chat.streak_days for chat in chats] + [0]),
             "top_chats": sorted(chats, key=lambda c: -c.streak_days)[:4],
         },

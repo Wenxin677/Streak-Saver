@@ -21,7 +21,12 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-MAX_CHATS = 200
+MAX_CHATS = 1000
+# The list loads more chats as it is scrolled. Stop after this many rounds in a
+# row that found nothing new, or after MAX_ROUNDS rounds in all.
+STALL_ROUNDS = 5
+MAX_ROUNDS = 400
+SCROLL_WAIT_MS = 1000
 # How long to wait for the owner to sign in, and for the page to load.
 LOGIN_WAIT = 300
 PAGE_WAIT_MS = 45_000
@@ -88,28 +93,35 @@ def chats_from_rows(rows):
     return chats
 
 
-def load_all_rows(page, sel):
-    """Scroll the chat list until it stops growing (or MAX_CHATS rows)."""
-    count = page.locator(sel.CHAT_ROW).count()
-    still = 0
-    for _ in range(30):
-        if count >= MAX_CHATS or still >= 2:
-            break
-        if count:
-            page.locator(sel.CHAT_ROW).last.evaluate("(row) => row.scrollIntoView()")
-        lists = page.locator(sel.CHAT_LIST)
-        if lists.count():
-            lists.first.evaluate("(list) => { list.scrollTop = list.scrollHeight; }")
-        page.wait_for_timeout(800)
-        grown = page.locator(sel.CHAT_ROW).count()
-        still = 0 if grown > count else still + 1
-        count = grown
+# Scrolls the box that holds the chat rows to its end. The box is the nearest
+# scrollable parent of the last row, so it works when TikTok renames its classes.
+SCROLL_ROWS = """
+(rows) => {
+  const last = rows[rows.length - 1];
+  if (!last) return;
+  last.scrollIntoView({ block: "end" });
+  for (let el = last.parentElement; el; el = el.parentElement) {
+    if (el.scrollHeight > el.clientHeight + 4) {
+      el.scrollTop = el.scrollHeight;
+      break;
+    }
+  }
+}
+"""
 
 
-def read_chats(page, sel):
-    """Every chat on an open Messages page."""
-    load_all_rows(page, sel)
-    rows = page.locator(sel.CHAT_ROW).evaluate_all(
+def _scroll_once(page, sel):
+    rows = page.locator(sel.CHAT_ROW)
+    if rows.count():
+        rows.evaluate_all(SCROLL_ROWS)
+    lists = page.locator(sel.CHAT_LIST)
+    if lists.count():
+        lists.first.evaluate("(list) => { list.scrollTop = list.scrollHeight; }")
+    page.wait_for_timeout(SCROLL_WAIT_MS)
+
+
+def _read_rows(page, sel):
+    return page.locator(sel.CHAT_ROW).evaluate_all(
         sel.READ_ROWS,
         [
             sel.CHAT_NAME,
@@ -120,7 +132,47 @@ def read_chats(page, sel):
             getattr(sel, "CHAT_AVATAR", 'img[src^="http"]'),
         ],
     )
-    return chats_from_rows(rows)
+
+
+def _row_key(row):
+    name = (row.get("name") or "")[:200]
+    return chat_key(row.get("link", ""), row.get("handle", ""), name)
+
+
+def load_all_rows(page, sel):
+    """Scroll the chat list until it stops growing (or MAX_CHATS rows)."""
+    count = page.locator(sel.CHAT_ROW).count()
+    still = 0
+    for _ in range(MAX_ROUNDS):
+        if count >= MAX_CHATS or still >= STALL_ROUNDS:
+            break
+        _scroll_once(page, sel)
+        grown = page.locator(sel.CHAT_ROW).count()
+        still = 0 if grown > count else still + 1
+        count = grown
+
+
+def read_chats(page, sel):
+    """Every chat on an open Messages page.
+
+    The rows on screen are read after every scroll step and kept by chat key, so
+    chats are not lost if TikTok removes rows that have scrolled out of view.
+    """
+    found = {}
+    still = 0
+    for _ in range(MAX_ROUNDS):
+        before = len(found)
+        for row in _read_rows(page, sel):
+            key = _row_key(row)
+            if key and key not in found:
+                found[key] = row
+        if len(found) >= MAX_CHATS:
+            break
+        still = 0 if len(found) > before else still + 1
+        if still >= STALL_ROUNDS:
+            break
+        _scroll_once(page, sel)
+    return chats_from_rows(list(found.values())[:MAX_CHATS])
 
 
 def launch(pw, profile):

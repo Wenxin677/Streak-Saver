@@ -8,11 +8,15 @@ TikTok has no public API for messages, so a browser window on the owner's laptop
 
 The Settings page (`inbox:connection`, "Settings" in the nav) has three sections in a list on the left, in the Reel Generator's look (`assets/css/settings.css`, scoped to `.set`): **TikTok** (Connect, the read-on-open switch, the setup download), **What to send**, and **Laptop helper** (Run on my laptop, Test run, the helper token, Close helper).
 
-**Connect** asks the laptop helper to scan: it opens a visible Chrome/Edge/Chromium window on TikTok's Messages page with its own profile folder, the owner signs in once, the list is scrolled to the end and read with `selectors.READ_ROWS`, and the page posts it to `POST /inbox/import/` (`services.import_chats`: at most 200 chats, 400 KB, fields cut to 200/200/300 characters, own account only, CSRF required). `TikTokAccount.linked` is true once `connected_at` is set. Details: [laptop bot](laptop-bot.md).
+**Connect** asks the laptop helper to scan: it opens a visible Chrome/Edge/Chromium window on TikTok's Messages page with its own profile folder, the owner signs in once, the list is scrolled to the end and read with `selectors.READ_ROWS`, and the page posts it to `POST /inbox/import/` (`services.import_chats`: at most 1000 chats, 2 MB, fields cut to 200/200/300 characters, own account only, CSRF required). `TikTokAccount.linked` is true once `connected_at` is set. Details: [laptop bot](laptop-bot.md).
 
 Then the picker (`inbox:edit`, "Which chats have a streak?") ticks the streak chats; with the form's `picker` field the ticks decide (a tick with no days keeps the old count or starts at 1, no tick clears the streak), without it the days number decides. Picked streaks are `streak_manual` and survive a later scan.
 
 A user can link up to five TikTok accounts (`TikTokAccount.owner` is a `ForeignKey`; `label` is the owner's name for it, `profile` is its laptop browser-folder key, empty for the first account). The **TikTok accounts** section of Settings adds, switches and removes them (`inbox:account_add`, `account_switch`, `account_remove`, POST only, own accounts only). The active account is kept in the browser session (`services.selected_account`; a stale or foreign value falls back to the first account). Chats, streaks, send settings (`Schedule`) and send history belong to one account; adding an account clears nothing. The page tells the import and send-log endpoints which account it was drawn for (`account` in the JSON body, `services.account_named_in`), so switching in another tab cannot send a chat list to the wrong account. Removing an account deletes its chats and send history; the last account cannot be removed.
+
+## Removing chats, new chats
+
+A chat without a streak can be removed (`Conversation.removed`, `services.remove_chat`, `POST /inbox/remove/<pk>/`); the page waits 5 seconds for an Undo before sending it, a streak chat is refused, and a removed chat stays hidden after later reads. A chat first seen on a read after the first one is `is_new` until the owner saves the picker; the import reply's `new` count drives the toasts and the Streaks page banner. See the [change note](../../changes/2026/2026-11-04-all-chats-remove-new-alert.md).
 
 ## Storing chats
 
