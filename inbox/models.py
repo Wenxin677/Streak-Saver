@@ -3,17 +3,28 @@ from django.db import models
 
 
 class TikTokAccount(models.Model):
-    """The one TikTok account a user connects."""
+    """A TikTok account a user connects. A user can link more than one; each keeps
+    its own chats, streaks, send settings and laptop browser login."""
 
-    owner = models.OneToOneField(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="tiktok"
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="tiktok_accounts",
     )
+    # The owner's name for it ("Main", "Second"): the page cannot read the real one.
+    label = models.CharField(max_length=60, default="Main")
+    # Which browser folder on the laptop holds this account's TikTok login. Empty
+    # is the original folder (the first account); others get a short random key.
+    profile = models.CharField(max_length=16, blank=True)
     connected_at = models.DateTimeField(null=True, blank=True)
     checked_at = models.DateTimeField(null=True, blank=True)
     last_error = models.CharField(max_length=300, blank=True)  # user-safe only
 
+    class Meta:
+        ordering = ["pk"]
+
     def __str__(self):
-        return f"TikTok of {self.owner}"
+        return f"{self.label} ({self.owner})"
 
     @property
     def linked(self):

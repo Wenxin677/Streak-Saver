@@ -29,6 +29,9 @@ On the Settings page, Start here, press Check helper; when the helper is missing
 
 "Stop the bot" on the page is always enabled and ends a run after its current step. "Close helper" (under Advanced) quits the helper until the next login or installer run.
 
+## One browser folder per TikTok account
+From helper version 4, `POST /scan` (optional JSON body `{"profile": key}`) and `POST /run` (optional `profile`) pick the browser folder `tiktok-profile-<key>`; no key is the original `tiktok-profile`. A key is 1 to 16 characters of `a-z0-9`; anything else is a 400 and nothing starts. The site passes the active account's key. A helper older than version 4 would ignore the key and use the first account's login, so the page checks `/status` `version` before using a non-empty key and asks for an update instead.
+
 ## Helper version and the Settings page
 `laptop/helper.py` has `HELPER_VERSION` (bump it when the site needs a newer helper); `GET /status` returns it as `version`. The site reads the same number from the file it hands out (`inbox.laptop_install.helper_version`) and puts it on the page. **Check helper** on Settings (and automatically on load when this browser already has the token, never starting the Allow prompt) compares the two: older or missing means "out of date" and shows the setup download, which replaces the helper's code and keeps its settings. A helper without `version` (before this change) always counts as out of date. The Settings page has four sections: Start here (numbered steps), What to send, Help (click-to-open answers with Check / Forget buttons) and Advanced (Run, Test run, Stop, token, Close helper).
 

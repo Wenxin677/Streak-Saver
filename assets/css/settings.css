@@ -92,7 +92,7 @@
 .set-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; scroll-margin-top: 24px; }
 /* With scripting on, the list picks one panel and only it shows. */
 .set[data-section] .set-panel { display: none; }
-.set[data-section="start"] #set-start, .set[data-section="sending"] #set-sending, .set[data-section="help"] #set-help, .set[data-section="advanced"] #set-advanced { display: flex; }
+.set[data-section="start"] #set-start, .set[data-section="accounts"] #set-accounts, .set[data-section="sending"] #set-sending, .set[data-section="help"] #set-help, .set[data-section="advanced"] #set-advanced { display: flex; }
 
 /* A panel: its title and line, then a card of rows. */
 .set-sec-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 0 4px; }

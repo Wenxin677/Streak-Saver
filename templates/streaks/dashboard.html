@@ -6,6 +6,7 @@
       <span class="pill"><i aria-hidden="true">&#9733;</i>Streaks, saved while you sleep</span>
       <h1>{% if total %}Keep every streak alive. <mark>{{ replied }} of {{ total }} answered today</mark>{% else %}Keep your streaks alive. <mark>Start from one tap</mark>{% endif %}</h1>
       <p class="lead">
+        {% if tiktok_account_count > 1 %}<b>{{ account.label }}</b>. {% endif %}
         {% if not account.linked %}
           <a href="{% url 'inbox:connection' %}">Connect TikTok</a> to find your streaks.
         {% else %}

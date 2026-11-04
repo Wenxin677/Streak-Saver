@@ -34,6 +34,7 @@ import importlib.util
 import json
 import os
 import plistlib
+import re
 import secrets
 import shutil
 import socket
@@ -57,11 +58,32 @@ except ImportError:  # run as `python laptop/helper.py`
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 3
+HELPER_VERSION = 4
 HOST = "127.0.0.1"
 DEFAULT_PORT = 18765
 # The body is {"dry_run": true, "handles": [...]}; anything bigger is refused unread.
 MAX_BODY = 32 * 1024
+# Which TikTok account's browser folder to use. The site sends a short key per
+# account; no key means the original folder (the first account).
+PROFILE_KEY = re.compile(r"[a-z0-9]{1,16}")
+
+
+def profile_dir(key=""):
+    """The browser folder that holds one TikTok account's login."""
+    if not key:
+        return config_dir() / "tiktok-profile"
+    return config_dir() / f"tiktok-profile-{key}"
+
+
+def clean_profile(value):
+    """The key if it is a short lowercase word, "" for none, None if invalid."""
+    if value is None or value == "":
+        return ""
+    if isinstance(value, str) and PROFILE_KEY.fullmatch(value):
+        return value
+    return None
+
+
 SOCKET_TIMEOUT = 10
 TOKEN_MIN_LENGTH = 32
 
@@ -347,7 +369,7 @@ class HelperCore:
             ("GET", "/result"): lambda: self._result(),
             ("POST", "/run"): lambda: self._run(headers, read_body),
             ("GET", "/scan"): lambda: self._scan_state(),
-            ("POST", "/scan"): lambda: self._start_scan(),
+            ("POST", "/scan"): lambda: self._start_scan(headers, read_body),
             ("POST", "/stop"): lambda: self._stop_run(),
             ("POST", "/quit"): lambda: self._quit(),
         }.get((method, path))
@@ -428,6 +450,9 @@ class HelperCore:
         emoji_only = data.get("emoji", False)
         if not isinstance(emoji_only, bool) or (emoji_only and "handles" not in data):
             return Response(400, {"error": "emoji must be true or false."})
+        profile = clean_profile(data.get("profile"))
+        if profile is None:
+            return Response(400, {"error": "profile must be a short lowercase word."})
         if "handles" in data:  # the browser-window way: no pictures needed
             handles = sender.clean_handles(data["handles"])
             if handles is None or not self.send_chats:
@@ -451,7 +476,7 @@ class HelperCore:
             self._stop.clear()
             self._thread = threading.Thread(
                 target=self._work,
-                args=(data["dry_run"], handles, emoji_only),
+                args=(data["dry_run"], handles, emoji_only, profile),
                 daemon=True,
             )
             self._thread.start()
@@ -475,8 +500,25 @@ class HelperCore:
         self.on_quit()
         return Response(202, {"quitting": True})
 
-    def _start_scan(self):
-        """Open the TikTok window and read the chat list in the background."""
+    def _start_scan(self, headers=None, read_body=None):
+        """Open the TikTok window and read the chat list in the background.
+        An optional JSON body {"profile": key} picks the account's browser folder."""
+        profile = ""
+        length = (headers or {}).get("content-length", "")
+        if length not in ("", "0"):
+            if not length.isascii() or not length.isdigit() or int(length) > MAX_BODY:
+                return Response(400, {"error": "Send a small JSON body."})
+            try:
+                data = json.loads(read_body(int(length)) or b"null")
+            except ValueError:
+                data = None
+            if not isinstance(data, dict):
+                return Response(400, {"error": "Send a JSON body."})
+            profile = clean_profile(data.get("profile"))
+            if profile is None:
+                return Response(
+                    400, {"error": "profile must be a short lowercase word."}
+                )
         if not self.scan_chats or not self.scan_installed():
             return Response(
                 422, {"error": "The laptop packages are missing.", "setup": True}
@@ -491,7 +533,9 @@ class HelperCore:
                 "problem": "",
             }
             self._stop.clear()
-            self._scan_thread = threading.Thread(target=self._scan_work, daemon=True)
+            self._scan_thread = threading.Thread(
+                target=self._scan_work, args=(profile,), daemon=True
+            )
             self._scan_thread.start()
         return Response(202, {"started": True})
 
@@ -503,10 +547,15 @@ class HelperCore:
         with self._lock:
             self._scan["phase"] = phase
 
-    def _scan_work(self):
+    def _scan_work(self, profile=""):
         chats, problem = None, ""
         try:
-            chats = self.scan_chats(self._stop.is_set, self._set_phase)
+            if profile:  # only passed when asked for, so older callers still work
+                chats = self.scan_chats(
+                    self._stop.is_set, self._set_phase, profile=profile
+                )
+            else:
+                chats = self.scan_chats(self._stop.is_set, self._set_phase)
         except scan.ScanError as exc:
             problem = str(exc)
         except Exception as exc:
@@ -520,10 +569,10 @@ class HelperCore:
                 "problem": problem,
             }
 
-    def _work(self, dry_run, handles=None, emoji_only=False):
+    def _work(self, dry_run, handles=None, emoji_only=False, profile=""):
         try:
             if handles is not None:
-                last = self._work_handles(dry_run, handles, emoji_only)
+                last = self._work_handles(dry_run, handles, emoji_only, profile)
             else:
                 last = self._work_pictures(dry_run)
         except scan.ScanError as exc:
@@ -545,11 +594,13 @@ class HelperCore:
             "problem": problem,
         }
 
-    def _work_handles(self, dry_run, handles, emoji_only=False):
-        if emoji_only:  # only passed when asked for, so older callers still work
-            out = self.send_chats(dry_run, self._stop.is_set, handles, emoji_only=True)
-        else:
-            out = self.send_chats(dry_run, self._stop.is_set, handles)
+    def _work_handles(self, dry_run, handles, emoji_only=False, profile=""):
+        extra = {}  # only passed when asked for, so older callers still work
+        if emoji_only:
+            extra["emoji_only"] = True
+        if profile:
+            extra["profile"] = profile
+        out = self.send_chats(dry_run, self._stop.is_set, handles, **extra)
         return {
             "dry_run": dry_run,
             "ok": not out["failed"] and not out["problem"],
@@ -624,9 +675,9 @@ def make_server(core, port):
 
 
 def real_sender():
-    def run(dry_run, should_stop, handles, emoji_only=False):
+    def run(dry_run, should_stop, handles, emoji_only=False, profile=""):
         return sender.send_chats(
-            config_dir() / "tiktok-profile",
+            profile_dir(profile),
             handles,
             dry_run,
             should_stop,
@@ -637,8 +688,8 @@ def real_sender():
 
 
 def real_scanner():
-    def run(should_stop, say):
-        return scan.scan(config_dir() / "tiktok-profile", should_stop, say)
+    def run(should_stop, say, profile=""):
+        return scan.scan(profile_dir(profile), should_stop, say)
 
     return run
 

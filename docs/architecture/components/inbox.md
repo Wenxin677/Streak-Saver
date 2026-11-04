@@ -12,7 +12,7 @@ The Settings page (`inbox:connection`, "Settings" in the nav) has three sections
 
 Then the picker (`inbox:edit`, "Which chats have a streak?") ticks the streak chats; with the form's `picker` field the ticks decide (a tick with no days keeps the old count or starts at 1, no tick clears the streak), without it the days number decides. Picked streaks are `streak_manual` and survive a later scan.
 
-One `TikTokAccount` per user (`OneToOneField`).
+A user can link up to five TikTok accounts (`TikTokAccount.owner` is a `ForeignKey`; `label` is the owner's name for it, `profile` is its laptop browser-folder key, empty for the first account). The **TikTok accounts** section of Settings adds, switches and removes them (`inbox:account_add`, `account_switch`, `account_remove`, POST only, own accounts only). The active account is kept in the browser session (`services.selected_account`; a stale or foreign value falls back to the first account). Chats, streaks, send settings (`Schedule`) and send history belong to one account; adding an account clears nothing. The page tells the import and send-log endpoints which account it was drawn for (`account` in the JSON body, `services.account_named_in`), so switching in another tab cannot send a chat list to the wrong account. Removing an account deletes its chats and send history; the last account cannot be removed.
 
 ## Storing chats
 

@@ -14,7 +14,7 @@ from streaks.models import Send
 @login_required
 def home(request):
     """The dashboard: the top figures, the top streaks and Send now."""
-    account = inbox_services.account_for(request.user)
+    account = inbox_services.current_account(request)
     schedule = services.schedule_for(account)
     today = services.local_now(schedule).date()
     chats = list(account.conversations.filter(streak_days__gt=0))
@@ -52,7 +52,7 @@ def home(request):
 @login_required
 @require_POST
 def send_settings(request):
-    account = inbox_services.account_for(request.user)
+    account = inbox_services.current_account(request)
     form = SendSettingsForm(request.POST, instance=services.schedule_for(account))
     if form.is_valid():
         form.save()
@@ -66,7 +66,7 @@ def send_settings(request):
 @require_POST
 def toggle_pause(request, pk):
     """Leave a chat out of the daily message, or put it back."""
-    account = inbox_services.account_for(request.user)
+    account = inbox_services.current_account(request)
     chat = get_object_or_404(Conversation, pk=pk, account=account)
     chat.send_paused = not chat.send_paused
     chat.save(update_fields=["send_paused"])

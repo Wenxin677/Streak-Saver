@@ -5,7 +5,7 @@
   <section class="intro">
     <p class="kicker">TikTok</p>
     <h1>Your <mark>chats</mark></h1>
-    <p class="lead">{% if account.checked_at %}Last checked {{ account.checked_at|timesince }} ago.{% else %}Not checked yet.{% endif %}</p>
+    <p class="lead">{% if tiktok_account_count > 1 %}<b>{{ account.label }}</b>. {% endif %}{% if account.checked_at %}Last checked {{ account.checked_at|timesince }} ago.{% else %}Not checked yet.{% endif %}</p>
   </section>
   <div class="narrow stack">
     {% if account.linked %}<p class="help">TikTok's web page does not show streaks. <a href="{% url 'inbox:edit' %}">Pick which chats have a streak</a>, or press Connect on <a href="{% url 'inbox:connection' %}">Settings</a> to read your chats again.</p>{% endif %}

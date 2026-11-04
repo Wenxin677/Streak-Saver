@@ -14,9 +14,11 @@
 
   var TOKEN = "laptopHelperToken";
   var OFF = "autoReadChats";
-  var LAST = "autoReadAt";
   var EVERY = 30 * 60 * 1000;
   var base = root.dataset.url;
+  var ACCOUNT = parseInt(root.dataset.account, 10) || 0; // the TikTok account this page shows
+  var PROFILE = root.dataset.profile || ""; // its browser folder on the laptop
+  var LAST = "autoReadAt" + ACCOUNT; // each account has its own 30 minute clock
 
   function get(key) {
     try { return window.localStorage.getItem(key) || ""; } catch (e) { return ""; }
@@ -80,7 +82,7 @@
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRFToken": root.dataset.csrf },
-      body: JSON.stringify({ chats: chats })
+      body: JSON.stringify({ account: ACCOUNT, chats: chats })
     }).then(function (r) {
       if (!r.ok) return;
       put(LAST, String(Date.now()));
@@ -110,7 +112,9 @@
   call("GET", "/status").then(function (res) {
     var s = res.data;
     if (res.status !== 200 || !s || s.running || s.scanning || !s.can_scan) return;
-    return call("POST", "/scan").then(function (started) {
+    // A helper older than version 4 would read the first account's chats.
+    if (PROFILE && (s.version || 0) < 4) return;
+    return call("POST", "/scan", PROFILE ? { profile: PROFILE } : undefined).then(function (started) {
       if (started.status === 202) poll();
     });
   }, function () { /* the helper is not running; stay quiet */ });

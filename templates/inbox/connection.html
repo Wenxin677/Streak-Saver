@@ -6,12 +6,13 @@
     <div class="set-page">
       <nav class="set-nav" aria-label="Settings sections">
         <a class="set-nav-link" href="#start" data-set-section="start">Start here</a>
+        <a class="set-nav-link" href="#accounts" data-set-section="accounts">TikTok accounts</a>
         <a class="set-nav-link" href="#sending" data-set-section="sending">What to send</a>
         <a class="set-nav-link" href="#help" data-set-section="help">Help</a>
         <a class="set-nav-link" href="#advanced" data-set-section="advanced">Advanced</a>
       </nav>
 
-      <div class="set-main" id="helper" data-url="http://127.0.0.1:{{ helper_port }}" data-version="{{ helper_version }}" data-start="{{ helper_command }}" data-site="{{ helper_site }}" data-import="{% url 'inbox:import' %}" data-sends="{% url 'inbox:record_sends' %}" data-csrf="{{ csrf_token }}" data-emoji="{{ emoji_only|yesno:'1,' }}" data-capture="uv run --group laptop python laptop/helper.py capture">
+      <div class="set-main" id="helper" data-account="{{ account.pk }}" data-profile="{{ account.profile }}" data-url="http://127.0.0.1:{{ helper_port }}" data-version="{{ helper_version }}" data-start="{{ helper_command }}" data-site="{{ helper_site }}" data-import="{% url 'inbox:import' %}" data-sends="{% url 'inbox:record_sends' %}" data-csrf="{{ csrf_token }}" data-emoji="{{ emoji_only|yesno:'1,' }}" data-capture="uv run --group laptop python laptop/helper.py capture">
         <header class="set-top">
           <h1 class="set-h1">Settings</h1>
           <p class="set-lead">New here? Do the four steps under Start here, in order. Stuck? Open Help.</p>
@@ -46,7 +47,7 @@
             </div>
             <div class="set-row">
               <span class="set-row-text">
-                <span class="set-strong">2. {% if account.linked %}Read my chats again{% else %}Connect TikTok{% endif %}</span>
+                <span class="set-strong">2. {% if account.linked %}Read my chats again{% else %}Connect TikTok{% endif %}{% if tiktok_account_count > 1 %} ({{ account.label }}){% endif %}</span>
                 <span class="set-meta">A window opens on your laptop. Sign in to TikTok there (first time only) and your chats are read.</span>
               </span>
               <div class="set-row-ctl"><button type="button" class="set-btn set-btn-primary" id="helper-connect">{% if account.linked %}Read chats{% else %}Connect{% endif %}</button></div>
@@ -70,6 +71,52 @@
             </div>
           </div>
           <p class="set-note set-note-warn">TikTok's terms don't allow automated use, so your account could be limited. Keep to one send a day.</p>
+        </section>
+
+        <section id="set-accounts" class="set-panel" aria-labelledby="set-accounts-title">
+          <div class="set-sec-head">
+            <div class="set-sec-text">
+              <h2 id="set-accounts-title" class="set-h2">TikTok accounts</h2>
+              <p class="set-meta">Link more than one. Each keeps its own chats, streaks and TikTok login on your laptop. The one marked Active is the one every page uses.</p>
+            </div>
+          </div>
+          <div class="set-list">
+            {% for item in accounts %}
+              <div class="set-row">
+                <span class="set-row-text">
+                  <span class="set-strong">{{ item.label }}{% if item.pk == account.pk %} (Active){% endif %}</span>
+                  <span class="set-meta">{% if item.linked %}Chats read{% if item.checked_at %} {{ item.checked_at|timesince }} ago{% endif %}.{% elif item.pk == account.pk %}Not connected yet. Press Connect in Start here.{% else %}Not connected yet. Make it Active, then press Connect in Start here.{% endif %}</span>
+                </span>
+                <div class="set-row-ctl set-actions">
+                  {% if item.pk != account.pk %}
+                    <form method="post" action="{% url 'inbox:account_switch' item.pk %}">{% csrf_token %}<button type="submit" class="set-btn set-btn-secondary">Use this account</button></form>
+                  {% endif %}
+                  {% if accounts|length > 1 %}
+                    <details class="set-more">
+                      <summary>Remove</summary>
+                      <form method="post" action="{% url 'inbox:account_remove' item.pk %}">{% csrf_token %}
+                        <p class="set-meta">This deletes {{ item.label }}'s saved chats and send history from this site. Its TikTok login stays on your laptop.</p>
+                        <button type="submit" class="set-btn set-btn-danger">Yes, remove {{ item.label }}</button>
+                      </form>
+                    </details>
+                  {% endif %}
+                </div>
+              </div>
+            {% endfor %}
+            {% if accounts|length < max_accounts %}
+              <form method="post" action="{% url 'inbox:account_add' %}" class="set-row">
+                {% csrf_token %}
+                <span class="set-row-text">
+                  <label class="set-strong" for="account-label">Add another account</label>
+                  <span class="set-meta">Give it a name (TikTok's page does not tell us the real one), then press Connect in Start here and sign in to that account in the window that opens. Needs helper version 4 or later: press Check helper if unsure.</span>
+                </span>
+                <div class="set-row-ctl">
+                  <input id="account-label" name="label" class="set-input" maxlength="60" required placeholder="For example: Second account" autocomplete="off">
+                  <button type="submit" class="set-btn set-btn-primary">Add</button>
+                </div>
+              </form>
+            {% endif %}
+          </div>
         </section>
 
         <section id="set-sending" class="set-panel" aria-labelledby="set-sending-title">
