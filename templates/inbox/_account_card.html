@@ -45,14 +45,10 @@
           <button type="submit" class="btn lg">Test connection</button>
         </form>
       {% endif %}
-      <a href="#replace" class="btn line lg">Replace</a>
       <form method="post" action="{% url 'inbox:disconnect' %}">
         {% csrf_token %}
         <button type="submit" class="btn line lg">Disconnect</button>
       </form>
     </div>
-  {% else %}
-    <p class="sub">Not needed for the laptop bot. Connect the server only if you want it to read your inbox and send the streak message itself. Nothing is connected yet.</p>
-    <a href="#connect" class="btn line lg connect-btn">Connect TikTok</a>
   {% endif %}
 </section>

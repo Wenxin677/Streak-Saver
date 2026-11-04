@@ -18,7 +18,7 @@ The server's headless browser may be refused by TikTok (datacenter address, head
 ## Local helper (button on the Settings page)
 `laptop/helper.py` is a small standard-library HTTP server for the owner's laptop (ADR-0005). The Settings page's "Run on my laptop" and "Test run (sends nothing)" buttons call it with `fetch`; the Render site itself never controls the mouse.
 
-- Start it: `uv run --group laptop python laptop/helper.py --site https://<the site>` (the Settings page shows the exact command). It listens on `127.0.0.1:8765` only (`--port`, with `LAPTOP_HELPER_PORT` set on the site to match, because the CSP `connect-src` follows it).
+- Start it: `uv run --group laptop python laptop/helper.py --site https://<the site>` (the Settings page keeps the command in its error messages). It listens on `127.0.0.1:8765` only (`--port`, with `LAPTOP_HELPER_PORT` set on the site to match, because the CSP `connect-src` follows it).
 - The first start writes a random token to `<config dir>/streak-saver/helper-token` (mode 600; `~/.config`, `$XDG_CONFIG_HOME`, or `%APPDATA%`) and prints it once. Paste it into the Settings page; it stays in that browser's `localStorage` (Forget removes it).
 - Every request needs the token (`Authorization: Bearer`), `Origin` equal to `--site`, and a loopback `Host`; otherwise an empty 403. Preflight is answered for that origin only, with `Access-Control-Allow-Private-Network: true`.
 - Endpoints: `GET /status` (ready, running, which of the three pictures exist, last result), `POST /run` with `{"dry_run": true|false}` (202; 409 when a run is going; 422 when pictures or packages are missing; 413 over 1 KB), `GET /result`.

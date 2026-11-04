@@ -204,20 +204,26 @@ class ShowsStateTests(TestCase):
 
 
 class SettingsPageTests(TestCase):
-    def test_laptop_bot_comes_first_and_the_cookie_form_is_still_there(self):
+    def test_the_page_has_the_laptop_bot_and_no_cookie_form_or_terminal_steps(self):
         account = make_account("kim", connected=False)
         self.client.force_login(account.owner)
         body = self.client.get(reverse("inbox:connection")).content.decode()
-        self.assertIn("streak_bot.py --dry-run", body)
-        self.assertIn("laptop/images/", body)
-        self.assertLess(body.index("Laptop bot"), body.index('name="cookie"'))
-        self.assertNotIn('<details class="card pad server-connect" open', body)
+        self.assertIn("Laptop bot", body)
+        self.assertNotIn('name="cookie"', body)
+        self.assertNotIn('name="session"', body)
+        self.assertNotIn("streak_bot.py --dry-run", body)
+        self.assertNotIn("cookie-steps", body)
+        self.assertNotIn('id="tiktok-card"', body)
 
-    def test_a_connected_account_keeps_the_server_section_open(self):
+    def test_a_connected_account_still_gets_test_and_disconnect(self):
         account = make_account("lou")
         self.client.force_login(account.owner)
         body = self.client.get(reverse("inbox:connection")).content.decode()
-        self.assertIn('server-connect" open', body)
+        self.assertIn('id="tiktok-card"', body)
+        self.assertIn("Test connection", body)
+        self.assertIn("Disconnect", body)
+        self.assertNotIn("#replace", body)
+        self.assertNotIn('name="cookie"', body)
 
 
 class LaptopHelperCardTests(TestCase):
@@ -231,17 +237,13 @@ class LaptopHelperCardTests(TestCase):
         self.assertIn("Run on my laptop", body)
         self.assertIn("Test run (sends nothing)", body)
         self.assertIn(
-            "uv run --group laptop python laptop/helper.py --site http://testserver",
+            'data-start="uv run --group laptop python laptop/helper.py --site http://testserver"',
             body,
         )
+        self.assertIn("laptop/start-helper.command", body)
         self.assertIn('data-url="http://127.0.0.1:8765"', body)
         self.assertIn("laptop/helper.py capture", body)
         self.assertIn("js/laptop.js", body)
-
-    def test_the_manual_steps_and_the_cookie_form_are_kept(self):
-        body = self.page().content.decode()
-        self.assertIn("streak_bot.py --dry-run", body)
-        self.assertIn('name="cookie"', body)
 
     def test_the_script_may_reach_the_helper_and_only_it(self):
         policy = self.page().headers["Content-Security-Policy"]
