@@ -21,7 +21,7 @@ uv sync --group laptop</code></pre></li>
       </ol>
       <div class="helper" id="helper" data-url="http://127.0.0.1:{{ helper_port }}" data-start="{{ helper_command }}" data-capture="uv run --group laptop python laptop/helper.py capture">
         <h3>Or start it from this page</h3>
-        <p class="help">Optional. A small helper on your laptop does the clicking; it listens only on <code>127.0.0.1</code> and only obeys this page. Start it once and leave the window open:</p>
+        <p class="help">Optional. A small helper on your laptop does the clicking; it listens only on <code>127.0.0.1</code> and only obeys this page. Start it with one double-click on <code>laptop/start-helper.command</code> (Mac) or <code>laptop/start-helper.bat</code> (Windows) and leave its window open. The first time it asks for this site's address and remembers it. Or from a terminal:</p>
         <pre><code>{{ helper_command }}</code></pre>
         <p class="help">The first start prints a token. Paste it below once; it stays in this browser only. To cut the three screenshots with a guide instead of by hand, run <code>uv run --group laptop python laptop/helper.py capture</code>.</p>
         <div class="helper-token">
@@ -32,10 +32,12 @@ uv sync --group laptop</code></pre></li>
         <div class="form-actions">
           <button type="button" class="btn lg" id="helper-run">Run on my laptop</button>
           <button type="button" class="btn line lg" id="helper-test">Test run (sends nothing)</button>
+          <button type="button" class="btn line lg" id="helper-stop" disabled>Stop</button>
+          <button type="button" class="btn ghost sm" id="helper-quit">Quit helper</button>
         </div>
         <p class="helper-status" id="helper-status" role="status" aria-live="polite">Paste the token, then press a button.</p>
       </div>
-      <p class="help">Keep your hands off the mouse while it runs. To stop it at once, push the mouse into a corner of the screen. The laptop has to be on and awake. Details: <code>docs/architecture/components/laptop-bot.md</code>.</p>
+      <p class="help">Keep your hands off the mouse while it runs. Press Stop to end a run after its current step, or push the mouse into a corner of the screen to stop it at once. Quit helper shuts the helper down; double-click the launcher to start it again. The laptop has to be on and awake. Details: <code>docs/architecture/components/laptop-bot.md</code>.</p>
       <p class="help">TikTok's web page does not show streak days. After a check you can <a href="{% url 'inbox:edit' %}">type them in by hand</a>.</p>
       <p class="alert alert-warn honest">The bot has not been run against the real TikTok yet: the first run may need the screenshots recut or the waits adjusted. TikTok's terms don't allow automated use, so your account could be limited; keep to one send a day.</p>
     </section>

@@ -23,6 +23,8 @@ The server's headless browser may be refused by TikTok (datacenter address, head
 - Every request needs the token (`Authorization: Bearer`), `Origin` equal to `--site`, and a loopback `Host`; otherwise an empty 403. Preflight is answered for that origin only, with `Access-Control-Allow-Private-Network: true`.
 - Endpoints: `GET /status` (ready, running, which of the three pictures exist, last result), `POST /run` with `{"dry_run": true|false}` (202; 409 when a run is going; 422 when pictures or packages are missing; 413 over 1 KB), `GET /result`.
 - It reuses `streak_bot.Bot`, `RealScreen` and `missing_images`. The request logic (`HelperCore`) is separate from the sockets.
+- Start it with one double-click: `laptop/start-helper.command` (Mac) or `laptop/start-helper.bat` (Windows). The first start asks for the site address and saves it in `<config dir>/streak-saver/helper-site`; later starts need no arguments. Default port only; for another port use the terminal command.
+- Stop and Quit: `POST /stop` sets a flag the bot checks before opening the page, at the top of each loop, before each chat click and before the sticker click, so a stop ends the run after the current step, closes only a tab the bot opened, and reports "Stopped from the Settings page.". `POST /quit` does the same, then shuts the helper down after the answer is sent (waits up to 20 s for the tab to close). Both need the same token, origin and host as every other request. The screen-corner fail-safe still works and is instant.
 - Page states: helper not running (shows the start command), wrong token, missing pictures (shows the capture command), running, done (sent, skipped), error.
 
 ### Guided capture

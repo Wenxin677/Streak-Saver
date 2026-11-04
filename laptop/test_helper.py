@@ -24,8 +24,9 @@ class FakeBot:
         if not hold:
             self.release.set()
 
-    def __call__(self, dry_run):
+    def __call__(self, dry_run, should_stop=None):
         self.calls.append(dry_run)
+        self.should_stop = should_stop
         self.started.set()
         self.release.wait(5)
         if self.error:
@@ -74,6 +75,96 @@ class CoreCase(TestCase):
     def run_it(self, dry_run=True):
         body = json.dumps({"dry_run": dry_run}).encode()
         return self.call("POST", "/run", post_headers(body), body)
+
+
+class StopAndQuitTests(CoreCase):
+    def test_stop_while_running_sets_the_flag_the_bot_sees(self):
+        self.make(bot=FakeBot(hold=True))
+        self.run_it()
+        self.assertTrue(self.bot.started.wait(5))
+        self.assertFalse(self.bot.should_stop())
+        response = self.call("POST", "/stop")
+        self.assertEqual((response.status, response.body), (202, {"stopping": True}))
+        self.assertTrue(self.bot.should_stop())
+        self.bot.release.set()
+        self.core.wait(5)
+
+    def test_stop_with_nothing_running_is_harmless(self):
+        self.make()
+        response = self.call("POST", "/stop")
+        self.assertEqual((response.status, response.body), (200, {"stopping": False}))
+
+    def test_a_new_run_starts_with_the_flag_cleared(self):
+        self.make(bot=FakeBot(hold=True))
+        self.run_it()
+        self.bot.started.wait(5)
+        self.call("POST", "/stop")
+        self.bot.release.set()
+        self.core.wait(5)
+        self.bot.started.clear()
+        self.run_it()
+        self.bot.started.wait(5)
+        self.assertFalse(self.bot.should_stop())
+        self.core.wait(5)
+
+    def test_quit_stops_a_run_and_calls_the_shutdown_hook(self):
+        self.make(bot=FakeBot(hold=True))
+        quits = []
+        self.core.on_quit = lambda: quits.append(1)
+        self.run_it()
+        self.bot.started.wait(5)
+        response = self.call("POST", "/quit")
+        self.assertEqual((response.status, response.body), (202, {"quitting": True}))
+        self.assertEqual(quits, [1])
+        self.assertTrue(self.bot.should_stop())
+        self.bot.release.set()
+        self.core.wait(5)
+
+    def test_quit_without_a_hook_is_not_available(self):
+        self.make()
+        self.assertEqual(self.call("POST", "/quit").status, 404)
+
+    def test_stop_and_quit_need_token_origin_and_host(self):
+        self.make()
+        self.core.on_quit = lambda: self.fail("must not quit")
+        for path in ("/stop", "/quit"):
+            for headers in (
+                good_headers(authorization="Bearer nope"),
+                good_headers(origin="https://evil.example"),
+                good_headers(host="evil.example"),
+            ):
+                self.assertEqual(self.call("POST", path, headers).status, 403, path)
+
+    def test_get_on_stop_or_quit_is_405(self):
+        self.make()
+        for path in ("/stop", "/quit"):
+            self.assertEqual(self.call("GET", path).status, 405)
+
+
+class SiteMemoryTests(TestCase):
+    def setUp(self):
+        self.path = Path(tempfile.mkdtemp()) / "streak-saver" / "helper-site"
+
+    def test_a_given_site_is_saved_and_reused(self):
+        self.assertEqual(helper.resolve_site("https://A.example/", self.path), SITE_A)
+        self.assertEqual(helper.resolve_site(None, self.path), SITE_A)
+
+    def test_it_asks_when_nothing_is_saved_and_a_terminal_is_there(self):
+        site = helper.resolve_site(None, self.path, lambda prompt: "https://b.example")
+        self.assertEqual(site, "https://b.example")
+        self.assertEqual(helper.resolve_site(None, self.path), site)
+
+    def test_nothing_saved_and_no_way_to_ask_is_an_error(self):
+        with self.assertRaises(ValueError):
+            helper.resolve_site(None, self.path)
+
+    def test_a_bad_site_is_refused_and_not_saved(self):
+        with self.assertRaises(ValueError):
+            helper.resolve_site("http://evil.example", self.path)
+        self.assertFalse(self.path.exists())
+
+
+SITE_A = "https://a.example"
 
 
 class AuthTests(CoreCase):

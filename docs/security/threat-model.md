@@ -25,4 +25,6 @@ Accepted risk: with Telegram alerts on, contact display names are sent to Telegr
 
 Accepted risk: TikTok may limit or ban an account that is automated (see ADR-0001). The saved session on the server is a high-value secret; use a strong password and keep `FIELD_ENCRYPTION_KEY` separate from the database.
 
+`/stop` and `/quit` sit behind the same checks; the worst a forged call could do is end a run or the helper, never click.
+
 Accepted risk: a program running as the same user on the laptop can read the helper's token file and start a run. It could also click by itself, so the helper adds nothing to what that program can already do. A page that someone has tricked the owner into pasting the token into, or an XSS on this site, could also start a run; both need the page origin or the token, and the run is still bound to the stickers the owner cut and the pyautogui fail-safe.

@@ -80,6 +80,13 @@ class Result:
         return not self.problem and not self.failed
 
 
+class Stopped(Exception):
+    """The owner asked for the run to end (the Settings page's Stop button)."""
+
+
+STOPPED = "Stopped from the Settings page."
+
+
 def merge_boxes(boxes):
     """One box per flame, top to bottom.
 
@@ -134,23 +141,49 @@ class Bot:
     """
 
     def __init__(
-        self, screen, images, *, dry_run=False, max_chats=MAX_CHATS, log=print
+        self,
+        screen,
+        images,
+        *,
+        dry_run=False,
+        max_chats=MAX_CHATS,
+        log=print,
+        should_stop=None,
     ):
         self.screen = screen
         self.images = images
         self.dry_run = dry_run
         self.max_chats = max_chats
         self.log = log
+        self.should_stop = should_stop
+        self._opened = False
+
+    def _check_stop(self):
+        if self.should_stop and self.should_stop():
+            raise Stopped
 
     def run(self):
         result = Result()
+        self._opened = False
+        try:
+            self._steps(result)
+        except Stopped:
+            result.problem = STOPPED
+        if self._opened:  # never close a tab the bot did not open
+            self.screen.close_tab()
+        return result
+
+    def _steps(self, result):
+        self._check_stop()
         self.screen.open(MESSAGES_URL)
+        self._opened = True
         self.screen.wait(PAGE_LOAD)
         done = []
         anchor = None
         idle_scrolls = 0
         scrolls = 0
         while len(result.sent) + len(result.failed) < self.max_chats:
+            self._check_stop()
             flames = merge_boxes(self.screen.find_all(self.images / "streak.png"))
             if flames:
                 anchor = flames[0].center
@@ -177,8 +210,6 @@ class Bot:
                 result.sent.append(number)
             else:
                 result.failed.append(number)
-        self.screen.close_tab()
-        return result
 
     def _next(self, flames, done):
         for box in flames:
@@ -189,6 +220,7 @@ class Bot:
 
     def _send(self, box):
         number = "chat at height %d" % box.top
+        self._check_stop()
         self.screen.click(box.center)
         self.screen.wait(AFTER_CLICK)
         button = self.screen.find(self.images / "sticker_button.png")
@@ -206,6 +238,7 @@ class Bot:
             self.log(f"{number}: found everything, not sent (dry run)")
             self.screen.press("esc")
             return True
+        self._check_stop()
         self.screen.click(sticker.center)
         self.screen.wait(AFTER_CLICK)
         self.log(f"{number}: sticker sent")

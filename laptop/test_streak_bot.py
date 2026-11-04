@@ -135,6 +135,35 @@ class BotTests(TestCase):
         self.assertEqual(screen.sent, [])
         self.assertEqual(len(result.sent), 2)
 
+    def test_stop_before_the_start_opens_and_closes_nothing(self):
+        screen = FakeScreen(["!ann"])
+        result = run(screen, should_stop=lambda: True)
+        self.assertEqual(result.problem, bot.STOPPED)
+        self.assertIsNone(screen.opened)
+        self.assertFalse(screen.closed)
+
+    def test_stop_midway_sends_no_more_and_closes_its_tab(self):
+        screen = FakeScreen(["!ann", "!cat", "!dan"])
+        result = run(screen, should_stop=lambda: len(screen.sent) >= 1)
+        self.assertEqual(len(screen.sent), 1)
+        self.assertEqual(result.problem, bot.STOPPED)
+        self.assertFalse(result.ok)
+        self.assertTrue(screen.closed)
+
+    def test_stop_after_the_sticker_is_found_does_not_click_it(self):
+        screen = FakeScreen(["!ann"])
+        calls = []
+
+        def stop():
+            calls.append(1)
+            return (
+                len(calls) >= 4
+            )  # loop, _send, sticker-button path, then before click
+
+        result = run(screen, should_stop=stop)
+        self.assertEqual(screen.sent, [])
+        self.assertEqual(result.problem, bot.STOPPED)
+
     def test_no_flame_at_all_is_a_problem(self):
         result = run(FakeScreen(["ann", "bob"]))
         self.assertIn("No streak flame", result.problem)
