@@ -306,3 +306,20 @@ class NotAChatTests(TestCase):
         services.import_chats(self.account, [self.row("@a")])
         old.refresh_from_db()
         self.assertTrue(old.removed)
+
+    def test_ones_stored_earlier_are_hidden_when_the_page_opens(self):
+        old = self.account.conversations.create(
+            handle="You shared a video#2",
+            name="You shared a video",
+            seen_at=timezone.now(),
+        )
+        real = self.account.conversations.create(
+            handle="@a", name="A", seen_at=timezone.now()
+        )
+        self.client.force_login(self.account.owner)
+        page = self.client.get(reverse("inbox:inbox") + "?tab=all")
+        self.assertEqual(page.context["all_total"], 1)
+        old.refresh_from_db()
+        real.refresh_from_db()
+        self.assertTrue(old.removed)
+        self.assertFalse(real.removed)
