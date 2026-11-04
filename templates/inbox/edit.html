@@ -14,15 +14,17 @@
         {% for chat in chats %}
           <div class="convo edit-row">
             <span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}{% if chat.avatar_url %}<img src="{{ chat.avatar_url }}" alt="" width="40" height="40" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
-            <span class="convo-text"><b>{{ chat.name }}</b><small>{{ chat.preview }}</small></span>
+            <span class="convo-text"><b>{{ chat.name }}{% if chat.is_new %} <span class="tag new">New</span>{% endif %}</b><small>{{ chat.preview }}</small></span>
             <span class="edit-fields">
               <label class="edit-check"><input type="checkbox" name="streak-{{ chat.pk }}"{% if chat.streak_days %} checked{% endif %} aria-label="{{ chat.name }} has a streak"> Streak</label>
               <label class="edit-days">&#128293; <input type="number" name="days-{{ chat.pk }}" min="0" max="9999" inputmode="numeric" placeholder="days (optional)"{% if chat.streak_days %} value="{{ chat.streak_days }}"{% endif %} aria-label="Streak days with {{ chat.name }}"></label>
               <label class="edit-check"><input type="checkbox" name="group-{{ chat.pk }}"{% if chat.is_group %} checked{% endif %}> Group</label>
               <label class="edit-check"><input type="checkbox" name="waiting-{{ chat.pk }}"{% if chat.awaiting_reply %} checked{% endif %}> They sent a video, I haven't replied</label>
+              <button type="button" class="btn sm quiet remove-chat" data-remove-chat data-url="{% url 'inbox:remove_chat' chat.pk %}" data-csrf="{{ csrf_token }}" data-name="{{ chat.name }}" aria-label="Remove {{ chat.name }} (no streak)">Remove</button>
             </span>
           </div>
         {% endfor %}
+        <p class="help">Remove hides a chat that has no streak. You get 5 seconds to undo it. Chats with a streak cannot be removed.</p>
         <p class="help">A chat marked as waiting shows a grey flame. Once the app sends to it, the flame lights up again.</p>
         <div class="form-actions"><button type="submit" class="btn">Save</button> <a href="{% url 'inbox:inbox' %}" class="btn line">Cancel</a></div>
       </form>

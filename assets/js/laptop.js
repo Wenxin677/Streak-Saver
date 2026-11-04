@@ -189,7 +189,8 @@
       busy(false);
       var next = res.data && res.data.next;
       if (res.ok && typeof next === "string" && next.charAt(0) === "/" && next.charAt(1) !== "/") {
-        show("Saved " + res.data.count + " chats. Now pick which have a streak.", "ok");
+        var fresh = res.data.new ? " " + res.data.new + " new since last time." : "";
+        show("Saved " + res.data.count + " chats." + fresh + " Now pick which have a streak.", "ok");
         window.location.href = next;
       } else {
         show((res.data && res.data.error) || "The site could not save the chats.", "error");

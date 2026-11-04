@@ -1,0 +1,140 @@
+"""Removing a chat with no streak, the new-chat alert, and big chat lists."""
+
+import json
+
+from django.test import TestCase
+from django.urls import reverse
+
+from inbox import services
+from inbox.tests.helpers import PASSWORD, make_account
+
+
+def raw(*handles):
+    return [
+        {"handle": h, "name": h.lstrip("@").title(), "preview": "hi"} for h in handles
+    ]
+
+
+class NewChatTests(TestCase):
+    def setUp(self):
+        self.account = make_account(connected=False)
+
+    def test_the_first_read_marks_nothing_new(self):
+        services.import_chats(self.account, raw("@a", "@b"))
+        self.assertEqual(services.new_chat_count(self.account), 0)
+
+    def test_a_later_read_marks_only_unseen_chats_new(self):
+        services.import_chats(self.account, raw("@a", "@b"))
+        services.import_chats(self.account, raw("@a", "@b", "@c"))
+        new = self.account.conversations.filter(is_new=True)
+        self.assertEqual([c.handle for c in new], ["@c"])
+        services.import_chats(self.account, raw("@a", "@b", "@c"))
+        self.assertEqual(services.new_chat_count(self.account), 1)
+
+    def test_saving_the_picker_clears_new(self):
+        services.import_chats(self.account, raw("@a"))
+        services.import_chats(self.account, raw("@a", "@c"))
+        services.set_streaks(self.account, {"picker": "1"})
+        self.assertEqual(services.new_chat_count(self.account), 0)
+
+    def test_import_reply_and_streaks_page_say_how_many_are_new(self):
+        self.client.force_login(self.account.owner)
+        url = reverse("inbox:import")
+
+        def post(chats):
+            return self.client.post(
+                url, json.dumps({"chats": chats}), content_type="application/json"
+            )
+
+        post(raw("@a"))
+        self.assertEqual(post(raw("@a", "@b", "@c")).json()["new"], 2)
+        page = self.client.get(reverse("inbox:inbox"))
+        self.assertContains(page, "2 new chats")
+
+    def test_a_removed_chat_is_not_counted_new(self):
+        services.import_chats(self.account, raw("@a"))
+        services.import_chats(self.account, raw("@a", "@c"))
+        chat = self.account.conversations.get(handle="@c")
+        services.remove_chat(self.account, chat.pk)
+        self.assertEqual(services.new_chat_count(self.account), 0)
+
+
+class RemoveChatTests(TestCase):
+    def setUp(self):
+        self.account = make_account(connected=False)
+        services.import_chats(self.account, raw("@a", "@b"))
+        self.a = self.account.conversations.get(handle="@a")
+        self.b = self.account.conversations.get(handle="@b")
+        self.client.force_login(self.account.owner)
+
+    def url(self, chat):
+        return reverse("inbox:remove_chat", args=[chat.pk])
+
+    def test_removes_a_chat_without_a_streak_and_hides_it_everywhere(self):
+        response = self.client.post(self.url(self.a))
+        self.assertEqual(response.status_code, 200)
+        for name in ("inbox:inbox", "inbox:edit"):
+            page = self.client.get(reverse(name) + "?tab=all")
+            self.assertNotContains(page, 'aria-label="A has a streak"')
+        self.assertEqual(
+            len(self.client.get(reverse("inbox:edit")).context["chats"]), 1
+        )
+        self.assertEqual(
+            self.client.get(reverse("inbox:inbox") + "?tab=all").context["all_total"], 1
+        )
+
+    def test_reading_tiktok_again_does_not_bring_it_back(self):
+        self.client.post(self.url(self.a))
+        services.import_chats(self.account, raw("@a", "@b", "@c"))
+        shown = [
+            c.handle for c in self.client.get(reverse("inbox:edit")).context["chats"]
+        ]
+        self.assertEqual(shown, ["@b", "@c"])
+        self.assertEqual(self.account.conversations.filter(handle="@a").count(), 1)
+
+    def test_refuses_a_chat_with_a_streak(self):
+        services.set_streaks(self.account, {"picker": "1", f"streak-{self.a.pk}": "on"})
+        response = self.client.post(self.url(self.a))
+        self.assertEqual(response.status_code, 400)
+        self.a.refresh_from_db()
+        self.assertFalse(self.a.removed)
+
+    def test_a_removed_chat_is_not_sent_to(self):
+        self.client.post(self.url(self.a))
+        self.assertNotIn(self.a, services_pending(self.account))
+
+    def test_other_accounts_chats_are_untouched(self):
+        other = make_account("bo", connected=False)
+        services.import_chats(other, raw("@z"))
+        chat = other.conversations.get()
+        self.assertEqual(self.client.post(self.url(chat)).status_code, 404)
+        chat.refresh_from_db()
+        self.assertFalse(chat.removed)
+
+    def test_needs_login_and_post(self):
+        self.client.logout()
+        self.assertEqual(self.client.post(self.url(self.a)).status_code, 302)
+        self.client.login(username="ana", password=PASSWORD)
+        self.assertEqual(self.client.get(self.url(self.a)).status_code, 405)
+
+    def test_the_remove_button_only_shows_for_chats_without_a_streak(self):
+        services.set_streaks(self.account, {"picker": "1", f"streak-{self.a.pk}": "on"})
+        page = self.client.get(reverse("inbox:inbox") + "?tab=all").content.decode()
+        self.assertNotIn(self.url(self.a), page)
+        self.assertIn(self.url(self.b), page)
+
+
+class BigListTests(TestCase):
+    def test_imports_hundreds_of_chats(self):
+        account = make_account(connected=False)
+        handles = [f"@user{i}" for i in range(600)]
+        self.assertEqual(services.import_chats(account, raw(*handles)), 600)
+        self.assertEqual(account.conversations.count(), 600)
+
+
+def services_pending(account):
+    from django.utils import timezone
+
+    from streaks import services as streak_services
+
+    return streak_services.pending(account, timezone.localdate())

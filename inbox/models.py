@@ -62,6 +62,12 @@ class Conversation(models.Model):
     # The contact's profile picture, as TikTok's CDN link (checked by
     # inbox.services.clean_avatar); empty when the scan found none.
     avatar_url = models.URLField(max_length=1000, blank=True)
+    # The owner took this chat off the list (it has no streak). Kept as a row so a
+    # later read of TikTok does not bring it back.
+    removed = models.BooleanField(default=False)
+    # A chat a later read found that the owner has not looked at yet; cleared when
+    # the owner saves the streak picker.
+    is_new = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["-streak_days", "-last_message_at", "-pk"]

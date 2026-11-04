@@ -36,7 +36,9 @@ class ImportChatsTests(TestCase):
         self.assertEqual(Conversation.objects.get(handle="@mia").streak_days, 5)
 
     def test_bad_lists_are_refused(self):
-        too_many = [{"handle": f"@u{i}", "name": "x"} for i in range(201)]
+        too_many = [
+            {"handle": f"@u{i}", "name": "x"} for i in range(services.MAX_IMPORT + 1)
+        ]
         for bad in (None, [], "x", {"a": 1}, [1], [{"name": "x"}], too_many):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 services.import_chats(self.account, bad)
@@ -126,7 +128,9 @@ class ImportViewTests(TestCase):
     def test_imports_and_points_at_the_picker(self):
         self.client.login(username="ana", password=PASSWORD)
         response = self.post({"chats": CHATS})
-        self.assertEqual(response.json(), {"count": 2, "next": reverse("inbox:edit")})
+        self.assertEqual(
+            response.json(), {"count": 2, "new": 0, "next": reverse("inbox:edit")}
+        )
 
     def test_refuses_bad_input_without_saving(self):
         self.client.login(username="ana", password=PASSWORD)

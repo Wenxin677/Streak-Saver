@@ -29,7 +29,7 @@ def pending(account, day):
     """Streak chats that still need the message for `day` (the laptop sends to
     the chats the owner picked, whenever they were read)."""
     chats = Conversation.objects.filter(
-        account=account, streak_days__gt=0, send_paused=False
+        account=account, streak_days__gt=0, send_paused=False, removed=False
     )
     todo = []
     for chat in chats:

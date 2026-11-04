@@ -144,6 +144,8 @@ def _store(account, chats):
         avatar = clean_avatar(chat.avatar)
         if avatar:  # a scan that found no picture keeps the one we have
             defaults["avatar_url"] = avatar
+        if old is None and known:
+            defaults["is_new"] = True  # not the first read: tell the owner
         Conversation.objects.update_or_create(
             account=account, handle=chat.handle, defaults=defaults
         )
@@ -170,7 +172,7 @@ def set_streaks(account, data):
     from 0 to 9999; then nothing is saved.
     """
     ticks = "picker" in data
-    chats = list(account.conversations.all())
+    chats = list(account.conversations.filter(removed=False))
     for chat in chats:
         raw = (data.get(f"days-{chat.pk}") or "").strip()
         if raw and not (raw.isascii() and raw.isdigit() and len(raw) <= 4):
@@ -186,13 +188,15 @@ def set_streaks(account, data):
         chat.streak_manual = days > 0
         chat.is_group = f"group-{chat.pk}" in data
         chat.awaiting_reply = days > 0 and f"waiting-{chat.pk}" in data
+        chat.is_new = False
     Conversation.objects.bulk_update(
-        chats, ["streak_days", "streak_manual", "is_group", "awaiting_reply"]
+        chats,
+        ["streak_days", "streak_manual", "is_group", "awaiting_reply", "is_new"],
     )
     return len(chats)
 
 
-MAX_IMPORT = 200
+MAX_IMPORT = 1000
 
 
 def import_chats(account, raw):
@@ -234,3 +238,24 @@ def import_chats(account, raw):
     account.connected_at = timezone.now()
     account.save(update_fields=["connected_at"])
     return count
+
+
+def new_chat_count(account):
+    """Chats a read found that the owner has not looked at yet."""
+    return account.conversations.filter(is_new=True, removed=False).count()
+
+
+def remove_chat(account, pk):
+    """Take a chat without a streak off the list. Returns True if it was removed,
+    False if it is not this account's chat. Raises ValueError (text safe to show)
+    for a chat that has a streak. The row stays, hidden, so reading TikTok again
+    does not add the chat back."""
+    chat = account.conversations.filter(pk=pk, removed=False).first()
+    if chat is None:
+        return False
+    if chat.streak_days > 0:
+        raise ValueError("A chat with a streak cannot be removed.")
+    chat.removed = True
+    chat.is_new = False
+    chat.save(update_fields=["removed", "is_new"])
+    return True
