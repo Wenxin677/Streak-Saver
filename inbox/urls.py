@@ -15,6 +15,7 @@ urlpatterns = [
     path("laptop/install.sh", views.laptop_install_sh, name="laptop_install_sh"),
     path("profile/", views.profile, name="profile"),
     path("edit/", views.edit_streaks, name="edit"),
+    path("import/", views.import_chat_list, name="import"),
     path("check/", views.inbox_check, name="check"),
     path("check/status/", views.inbox_check_status, name="check_status"),
 ]

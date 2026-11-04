@@ -20,10 +20,12 @@ package = false
 dev = [
     "ruff>=0.16.10",
 ]
-# Only for laptop/streak_bot.py; the server and CI do not install it.
+# Only for the laptop helper (laptop/); the server and CI do not install it.
+# playwright reads the chat list in a browser window (laptop/scan.py).
 laptop = [
     "opencv-python>=4.10",
     "pillow>=11",
+    "playwright>=1.50",
     "pyautogui>=0.9.54",
 ]
 

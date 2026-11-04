@@ -1,9 +1,12 @@
+import json
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Max
-from django.http import Http404, HttpResponse, HttpResponseBadRequest
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
 
@@ -90,6 +93,31 @@ def edit_streaks(request):
         return redirect("inbox:edit")
     chats = sorted(account.conversations.all(), key=lambda c: c.name.casefold())
     return render(request, "inbox/edit.html", {"account": account, "chats": chats})
+
+
+MAX_IMPORT_BYTES = 400_000
+
+
+@require_POST
+@login_required
+def import_chat_list(request):
+    """The Connect button posts the chat list the laptop read; the owner then
+    picks the streaks on the next page."""
+    account = services.account_for(request.user)
+    length = request.headers.get("content-length", "0")
+    if not length.isascii() or not length.isdigit() or int(length) > MAX_IMPORT_BYTES:
+        return JsonResponse({"error": "The chat list is too large."}, status=413)
+    try:
+        data = json.loads(request.body or b"null")
+    except ValueError:
+        return JsonResponse({"error": "Bad request."}, status=400)
+    try:
+        count = services.import_chats(
+            account, data.get("chats") if isinstance(data, dict) else None
+        )
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    return JsonResponse({"count": count, "next": reverse("inbox:edit")})
 
 
 def _helper_command(request):

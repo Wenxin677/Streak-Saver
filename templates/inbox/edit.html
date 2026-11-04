@@ -1,21 +1,23 @@
 {% extends "base.html" %}
-{% block title %}Set streaks - Streak Saver{% endblock %}
+{% block title %}Pick streaks - Streak Saver{% endblock %}
 {% block content %}
   <section class="intro">
     <p class="kicker">TikTok</p>
-    <h1>Set your <mark>streaks</mark></h1>
-    <p class="lead">TikTok's web page does not show streaks, so tell the app. Type the days next to each chat that has one and leave the rest empty.</p>
+    <h1>Which chats have a <mark>streak</mark>?</h1>
+    <p class="lead">TikTok's web page does not show streaks, so tick the chats that have one. The number of days is optional.</p>
   </section>
   <div class="narrow stack">
     {% if chats %}
       <form method="post" class="card pad list-card" aria-label="Streaks by chat">
         {% csrf_token %}
+        <input type="hidden" name="picker" value="1">
         {% for chat in chats %}
           <div class="convo edit-row">
             <span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}</span>
             <span class="convo-text"><b>{{ chat.name }}</b><small>{{ chat.preview }}</small></span>
             <span class="edit-fields">
-              <label class="edit-days">&#128293; <input type="number" name="days-{{ chat.pk }}" min="0" max="9999" inputmode="numeric" placeholder="days"{% if chat.streak_days %} value="{{ chat.streak_days }}"{% endif %} aria-label="Streak days with {{ chat.name }}"></label>
+              <label class="edit-check"><input type="checkbox" name="streak-{{ chat.pk }}"{% if chat.streak_days %} checked{% endif %} aria-label="{{ chat.name }} has a streak"> Streak</label>
+              <label class="edit-days">&#128293; <input type="number" name="days-{{ chat.pk }}" min="0" max="9999" inputmode="numeric" placeholder="days (optional)"{% if chat.streak_days %} value="{{ chat.streak_days }}"{% endif %} aria-label="Streak days with {{ chat.name }}"></label>
               <label class="edit-check"><input type="checkbox" name="group-{{ chat.pk }}"{% if chat.is_group %} checked{% endif %}> Group</label>
               <label class="edit-check"><input type="checkbox" name="waiting-{{ chat.pk }}"{% if chat.awaiting_reply %} checked{% endif %}> They sent a video, I haven't replied</label>
             </span>
@@ -27,7 +29,7 @@
     {% else %}
       <div class="empty">
         <b>No chats yet</b>
-        <p>{% if account.is_connected %}Press Check inbox now on the <a href="{% url 'inbox:inbox' %}">Streaks page</a> first.{% else %}<a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p>
+        <p><a href="{% url 'inbox:connection' %}">Connect TikTok</a> first: one button reads your chats.</p>
       </div>
     {% endif %}
   </div>

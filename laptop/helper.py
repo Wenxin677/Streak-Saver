@@ -49,8 +49,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 try:
-    from laptop import streak_bot
+    from laptop import scan, streak_bot
 except ImportError:  # run as `python laptop/helper.py`
+    import scan
     import streak_bot
 
 HOST = "127.0.0.1"
@@ -224,6 +225,10 @@ def _gui_installed():
     return importlib.util.find_spec("pyautogui") is not None
 
 
+def _scan_installed():
+    return importlib.util.find_spec("playwright") is not None
+
+
 def safe_problem(exc):
     """Words for the page. Never the exception text, only what to do."""
     name = type(exc).__name__
@@ -246,6 +251,8 @@ class HelperCore:
         run_bot,
         port=DEFAULT_PORT,
         gui_installed=None,
+        scan_chats=None,
+        scan_installed=None,
         on_quit=None,
         pair_claim=None,
         pair_approve=None,
@@ -263,10 +270,14 @@ class HelperCore:
         self.run_bot = run_bot
         self.port = port
         self.gui_installed = gui_installed or _gui_installed
+        self.scan_chats = scan_chats
+        self.scan_installed = scan_installed or _scan_installed
+        self._scan = {"running": False, "phase": "", "chats": None, "problem": ""}
         self._lock = threading.Lock()
         self._running = False
         self._last = None
         self._thread = None
+        self._scan_thread = None
         self._stop = threading.Event()
         self.on_quit = on_quit
 
@@ -329,11 +340,21 @@ class HelperCore:
             ("GET", "/status"): lambda: self._status(),
             ("GET", "/result"): lambda: self._result(),
             ("POST", "/run"): lambda: self._run(headers, read_body),
+            ("GET", "/scan"): lambda: self._scan_state(),
+            ("POST", "/scan"): lambda: self._start_scan(),
             ("POST", "/stop"): lambda: self._stop_run(),
             ("POST", "/quit"): lambda: self._quit(),
         }.get((method, path))
         if route is None:
-            known = path in ("/status", "/result", "/run", "/stop", "/quit", "/pair")
+            known = path in (
+                "/status",
+                "/result",
+                "/run",
+                "/scan",
+                "/stop",
+                "/quit",
+                "/pair",
+            )
             response = Response(405 if known else 404, {"error": "Not available."})
         else:
             response = route()
@@ -367,6 +388,8 @@ class HelperCore:
                 "ready": gui and all(present.values()),
                 "gui_installed": gui,
                 "running": running,
+                "scanning": self._scan["running"],
+                "can_scan": bool(self.scan_chats) and bool(self.scan_installed()),
                 "images": present,
                 "last": last,
             },
@@ -399,7 +422,7 @@ class HelperCore:
         if not self.gui_installed():
             return Response(422, {"error": "The laptop packages are missing."})
         with self._lock:
-            if self._running:
+            if self._running or self._scan["running"]:
                 return Response(409, {"error": "A run is already in progress."})
             self._running = True
             self._stop.clear()
@@ -412,7 +435,7 @@ class HelperCore:
     def _stop_run(self):
         """Ask the running bot to end at its next step. Nothing running is fine."""
         with self._lock:
-            running = self._running
+            running = self._running or self._scan["running"]
             if running:
                 self._stop.set()
         return Response(202 if running else 200, {"stopping": running})
@@ -422,10 +445,55 @@ class HelperCore:
         if self.on_quit is None:
             return Response(404, {"error": "Not available."})
         with self._lock:
-            if self._running:
+            if self._running or self._scan["running"]:
                 self._stop.set()
         self.on_quit()
         return Response(202, {"quitting": True})
+
+    def _start_scan(self):
+        """Open the TikTok window and read the chat list in the background."""
+        if not self.scan_chats or not self.scan_installed():
+            return Response(
+                422, {"error": "The laptop packages are missing.", "setup": True}
+            )
+        with self._lock:
+            if self._running or self._scan["running"]:
+                return Response(409, {"error": "Something is already running."})
+            self._scan = {
+                "running": True,
+                "phase": "opening",
+                "chats": None,
+                "problem": "",
+            }
+            self._stop.clear()
+            self._scan_thread = threading.Thread(target=self._scan_work, daemon=True)
+            self._scan_thread.start()
+        return Response(202, {"started": True})
+
+    def _scan_state(self):
+        with self._lock:
+            return Response(200, dict(self._scan))
+
+    def _set_phase(self, phase):
+        with self._lock:
+            self._scan["phase"] = phase
+
+    def _scan_work(self):
+        chats, problem = None, ""
+        try:
+            chats = self.scan_chats(self._stop.is_set, self._set_phase)
+        except scan.ScanError as exc:
+            problem = str(exc)
+        except Exception as exc:
+            traceback.print_exc()
+            problem = safe_problem(exc)
+        with self._lock:
+            self._scan = {
+                "running": False,
+                "phase": "done" if chats else "error",
+                "chats": chats,
+                "problem": problem,
+            }
 
     def _work(self, dry_run):
         try:
@@ -452,9 +520,9 @@ class HelperCore:
 
     def wait(self, timeout=None):
         """For tests: wait for the background run to end."""
-        thread = self._thread
-        if thread:
-            thread.join(timeout)
+        for thread in (self._thread, self._scan_thread):
+            if thread:
+                thread.join(timeout)
 
 
 # ----- the sockets -------------------------------------------------------
@@ -500,6 +568,13 @@ def make_server(core, port):
     server.daemon_threads = True
     core.port = server.server_address[1]
     return server
+
+
+def real_scanner():
+    def run(should_stop, say):
+        return scan.scan(config_dir() / "tiktok-profile", should_stop, say)
+
+    return run
 
 
 def real_runner(images, confidence):
@@ -896,6 +971,7 @@ def serve(args):
         site=site,
         images=args.images,
         run_bot=real_runner(args.images, args.confidence),
+        scan_chats=real_scanner(),
         port=args.port,
         pair_claim=lambda: claim_pairing(config_dir() / "helper-pair"),
         pair_approve=lambda: ask_owner(site),

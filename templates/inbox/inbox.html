@@ -9,7 +9,7 @@
   <div class="narrow stack">
     {% if account.last_error %}<p class="alert alert-error" role="alert">{{ account.last_error }}</p>{% endif %}
     {% if account.is_connected %}{% include "inbox/_check_panel.html" %}{% endif %}
-    {% if account.checked_at %}<p class="help">TikTok's web page does not show streaks. <a href="{% url 'inbox:edit' %}">Set streaks by hand</a>: pick the chats that have one and how many days.</p>{% endif %}
+    {% if account.linked %}<p class="help">TikTok's web page does not show streaks. <a href="{% url 'inbox:edit' %}">Pick which chats have a streak</a>, or press Connect on <a href="{% url 'inbox:connection' %}">Settings</a> to read your chats again.</p>{% endif %}
     <nav class="seg compact" aria-label="Filter">
       <a href="{% url 'inbox:inbox' %}"{% if not other %} aria-current="page"{% endif %}>Streaks <span class="n">{{ streak_total }}</span></a>
       <a href="?tab=other"{% if other %} aria-current="page"{% endif %}>No streak <span class="n">{{ other_total }}</span></a>
@@ -33,7 +33,7 @@
       {% empty %}
         <div class="empty">
           <b>{% if other %}Every chat has a streak{% else %}No streaks yet{% endif %}</b>
-          <p>{% if not account.is_connected %}<a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% elif account.checked_at %}Nothing to show here after the last check.{% else %}Nothing has been read yet. Press Check inbox now.{% endif %}</p>
+          <p>{% if not account.linked %}<a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% elif account.is_connected and not account.checked_at %}Nothing has been read yet. Press Check inbox now.{% else %}<a href="{% url 'inbox:edit' %}">Pick which chats have a streak</a>.{% endif %}</p>
         </div>
       {% endfor %}
     </section>

@@ -4,32 +4,32 @@
 {% block content %}
   <section class="intro">
     <p class="kicker">Settings</p>
-    <h1>{% if account.is_connected %}Your TikTok account{% else %}Connect TikTok{% endif %}</h1>
-    <p class="lead">Use the laptop bot: it works through the TikTok you are already signed in to, so nothing is stored here.</p>
+    <h1>{% if account.linked %}Your TikTok account{% else %}Connect TikTok{% endif %}</h1>
+    <p class="lead">Press Connect. A browser window opens on your laptop and reads your chats, then you pick which ones have a streak.</p>
   </section>
   <div class="narrow stack">
-    <section class="card pad laptop-card" id="laptop" aria-label="Laptop bot">
-      <div class="card-head"><h2>Laptop bot</h2><span class="chip chip-ok">Recommended</span></div>
-      <p class="help why">It runs on your own laptop, finds the chats with a streak flame by looking at the screen, and clicks the sticker in each one. No cookie or password is sent to this site.</p>
-      <div class="helper" id="helper" data-url="http://127.0.0.1:{{ helper_port }}" data-start="{{ helper_command }}" data-site="{{ helper_site }}" data-capture="uv run --group laptop python laptop/helper.py capture">
-        <h3>Connect your laptop</h3>
-        <div class="helper-setup">
-          <p class="help"><strong>First time on this laptop?</strong> Download the setup file for your computer and open it once. It installs everything, starts the helper every time you log in, helps you cut the three pictures, and reopens this page. After that, just press Connect.</p>
+    <section class="card pad laptop-card" id="laptop" aria-label="Connect TikTok">
+      <div class="helper" id="helper" data-url="http://127.0.0.1:{{ helper_port }}" data-start="{{ helper_command }}" data-site="{{ helper_site }}" data-import="{% url 'inbox:import' %}" data-csrf="{{ csrf_token }}" data-capture="uv run --group laptop python laptop/helper.py capture">
+        <div class="form-actions">
+          <button type="button" class="btn lg" id="helper-connect">{% if account.linked %}Read my chats again{% else %}Connect{% endif %}</button>
+        </div>
+        <p class="helper-status" id="helper-status" role="status" aria-live="polite">{% if account.linked %}Your chats were read{% if account.checked_at %} {{ account.checked_at|timesince }} ago{% endif %}. <a href="{% url 'inbox:edit' %}">Pick which have a streak</a>.{% else %}Press Connect. If TikTok asks you to sign in, do it in the window that opens (only the first time).{% endif %}</p>
+        <div class="helper-setup" id="helper-setup" hidden>
+          <p class="help"><strong>First time on this laptop?</strong> Download the setup file for your computer and open it once. It installs a small helper that starts when you log in. Then press Connect again.</p>
           <div class="form-actions">
             <a class="btn lg" id="helper-setup-mac" href="{% url 'inbox:laptop_setup' 'mac' %}">Set up my Mac</a>
             <a class="btn lg" id="helper-setup-windows" href="{% url 'inbox:laptop_setup' 'windows' %}">Set up my Windows PC</a>
           </div>
           <p class="help">Mac: open the downloaded zip, then right-click <em>Streak Saver Setup</em> and choose Open (once). Or paste this in Terminal: <code>curl -fsSL {{ helper_site }}{% url 'inbox:laptop_install_sh' %} | bash</code>. Windows: open the file and choose Run anyway if it warns you. It needs <a href="https://docs.astral.sh/uv/">uv</a> installed first.</p>
         </div>
-        <div class="form-actions">
-          <button type="button" class="btn lg" id="helper-connect">Connect</button>
-          <button type="button" class="btn lg" id="helper-run">Run on my laptop</button>
-          <button type="button" class="btn line lg" id="helper-test">Test run (sends nothing)</button>
-          <button type="button" class="btn line lg" id="helper-stop">Stop the bot</button>
-        </div>
-        <p class="helper-status" id="helper-status" role="status" aria-live="polite">Press Connect.</p>
         <details class="helper-advanced">
-          <summary>Advanced</summary>
+          <summary>Send with the bot, and other tools</summary>
+          <p class="help">The bot clicks the sticker in each streak chat on your screen. It needs three pictures cut once with <code>uv run --group laptop python laptop/helper.py capture</code>. Hands off the mouse while it runs; a screen corner stops it at once.</p>
+          <div class="form-actions">
+            <button type="button" class="btn" id="helper-run">Run on my laptop</button>
+            <button type="button" class="btn line" id="helper-test">Test run (sends nothing)</button>
+            <button type="button" class="btn line" id="helper-stop">Stop</button>
+          </div>
           <div class="helper-token">
             <label for="helper-token">Helper token (filled in for you)</label>
             <input id="helper-token" type="password" autocomplete="off" spellcheck="false">
@@ -39,9 +39,8 @@
           <button type="button" class="btn ghost sm" id="helper-quit">Close helper</button>
         </details>
       </div>
-      <p class="help">Hands off the mouse while it runs. Stop ends it after the current step; a screen corner stops it at once.</p>
-      <p class="help">TikTok's web page does not show streak days. After a check you can <a href="{% url 'inbox:edit' %}">type them in by hand</a>. Details: <code>docs/architecture/components/laptop-bot.md</code>.</p>
-      <p class="alert alert-warn honest">The bot has not been run against the real TikTok yet: the first run may need the screenshots recut or the waits adjusted. TikTok's terms don't allow automated use, so your account could be limited; keep to one send a day.</p>
+      <p class="help">The window keeps its own TikTok login on this laptop; nothing is sent to this site except your chat names and last messages. Details: <code>docs/architecture/components/laptop-bot.md</code>.</p>
+      <p class="alert alert-warn honest">Not yet run against the real TikTok: the first Connect may need the page names in <code>selectors.py</code> adjusted. TikTok's terms don't allow automated use, so your account could be limited; keep to one send a day.</p>
     </section>
 
     {% if account.is_connected %}{% include "inbox/_account_card.html" %}{% endif %}

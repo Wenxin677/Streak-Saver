@@ -41,3 +41,54 @@ CAPTCHA = (
 
 # The cookie that says "signed in".
 SESSION_COOKIE = "sessionid"
+
+# Runs in the page on the rows Playwright found (its lookup reaches into shadow
+# DOM, where document.querySelectorAll does not). For each chat row it returns
+# the name, @name, last message and the text of the streak badge. The badge is
+# a small element of its own that holds only a flame and a number; the name and
+# the last message are excluded,
+# so a contact typing "🔥 99" cannot fake a streak (inbox/streak.py).
+READ_ROWS = """
+(found, [nameSel, handleSel, previewSel, limit, linkSel = 'a[href*="/@"]']) => {
+  const text = (el) => (el ? el.textContent.trim() : "");
+  const flame = /^\\s*(\\u{1F525}\\s*\\d{1,4}|\\d{1,4}\\s*\\u{1F525})\\s*$/u;
+  return found.slice(0, limit).map((row) => {
+    const skip = new Set(row.querySelectorAll(
+      `${nameSel}, ${handleSel}, ${previewSel}`));
+    let badge = "";
+    for (const el of row.querySelectorAll("*")) {
+      if (el.children.length) continue;
+      let inside = false;
+      for (const s of skip) if (s.contains(el)) { inside = true; break; }
+      if (inside) continue;
+      const own = el.tagName === "IMG" ? (el.alt || "") : text(el);
+      if (flame.test(own)) { badge = own.trim(); break; }
+    }
+    // TikTok's name label changes; fall back to the row's first line of text
+    // that is not the last message, the time, or the badge.
+    let name = text(row.querySelector(nameSel));
+    if (!name) {
+      const prev = new Set(row.querySelectorAll(previewSel));
+      for (const el of row.querySelectorAll("*")) {
+        if (el.children.length) continue;
+        let inPrev = false;
+        for (const p of prev) if (p.contains(el)) { inPrev = true; break; }
+        const own = text(el);
+        if (inPrev || !own || flame.test(own) || /^\d/.test(own)) continue;
+        name = own;
+        break;
+      }
+    }
+    const a = row.querySelector(linkSel);
+    const m = /@([A-Za-z0-9._-]+)/.exec(a ? a.getAttribute("href") || "" : "");
+    return {
+      name,
+      link: m ? m[1] : "",
+      handle: text(row.querySelector(handleSel)),
+      preview: text(row.querySelector(previewSel)),
+      unread: !!row.querySelector('[class*="nread"], [data-e2e*="unread"]'),
+      badge,
+    };
+  });
+}
+"""

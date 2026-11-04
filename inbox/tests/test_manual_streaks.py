@@ -208,7 +208,7 @@ class SettingsPageTests(TestCase):
         account = make_account("kim", connected=False)
         self.client.force_login(account.owner)
         body = self.client.get(reverse("inbox:connection")).content.decode()
-        self.assertIn("Laptop bot", body)
+        self.assertIn('id="helper-connect"', body)
         self.assertNotIn('name="cookie"', body)
         self.assertNotIn('name="session"', body)
         self.assertNotIn("streak_bot.py --dry-run", body)
@@ -241,7 +241,7 @@ class LaptopHelperCardTests(TestCase):
             body,
         )
         self.assertIn("Connect</button>", body)
-        self.assertIn("Stop the bot", body)
+        self.assertIn('id="helper-stop"', body)
         self.assertIn("Set up my Mac", body)
         self.assertIn("Set up my Windows PC", body)
         self.assertIn('data-site="http://testserver"', body)

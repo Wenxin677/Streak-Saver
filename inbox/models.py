@@ -23,6 +23,12 @@ class TikTokAccount(models.Model):
         return bool(self.session)
 
     @property
+    def linked(self):
+        """The chat list was read at least once (by the laptop helper or a saved
+        session), so the Streaks pages have something to show."""
+        return self.is_connected or self.connected_at is not None
+
+    @property
     def needs_reconnect(self):
         """The last check says TikTok signed the session out."""
         return self.is_connected and "signed you out" in self.last_error
