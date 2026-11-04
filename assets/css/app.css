@@ -1308,3 +1308,12 @@ a.row.hoverable:hover { background: var(--soft); transform: translateX(4px); }
 .send-all-bar .muted { font-size: 14px; color: var(--ink-3); }
 [data-send-all]:disabled { opacity: .7; cursor: progress; }
 .mark-streak { margin: 0; }
+
+/* Edit the streak days of one chat from the chat list (a native popover). */
+.days-pop { margin: auto; width: min(320px, calc(100% - 32px)); border: 0; color: var(--ink); box-shadow: var(--shadow-up); }
+.days-pop:not(:popover-open) { display: none; }
+.days-pop::backdrop { background: rgb(0 0 0 / .45); }
+.days-pop label { display: block; margin-bottom: 10px; }
+.days-pop label small { display: block; color: var(--ink-3); font-weight: 400; }
+.days-pop .input { width: 100%; }
+.days-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
