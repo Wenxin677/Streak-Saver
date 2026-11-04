@@ -13,7 +13,14 @@
       <p class="help why">It runs on your own laptop, finds the chats with a streak flame by looking at the screen, and clicks the sticker in each one. No cookie or password is sent to this site.</p>
       <div class="helper" id="helper" data-url="http://127.0.0.1:{{ helper_port }}" data-start="{{ helper_command }}" data-site="{{ helper_site }}" data-capture="uv run --group laptop python laptop/helper.py capture">
         <h3>Connect your laptop</h3>
-        <p class="help">One-time setup: double-click <code>laptop/install.command</code> (Mac) or <code>laptop/install.bat</code> (Windows) in the project folder. When it asks for the site address, type <code>{{ helper_site }}</code>. It installs the packages, starts the helper every time you log in, helps you cut the three pictures, and reopens this page. After that, just press Connect.</p>
+        <div class="helper-setup">
+          <p class="help"><strong>First time on this laptop?</strong> Download the setup file for your computer and open it once. It installs everything, starts the helper every time you log in, helps you cut the three pictures, and reopens this page. After that, just press Connect.</p>
+          <div class="form-actions">
+            <a class="btn lg" id="helper-setup-mac" href="{% url 'inbox:laptop_setup' 'mac' %}">Set up my Mac</a>
+            <a class="btn lg" id="helper-setup-windows" href="{% url 'inbox:laptop_setup' 'windows' %}">Set up my Windows PC</a>
+          </div>
+          <p class="help">Mac: open the downloaded zip, then right-click <em>Streak Saver Setup</em> and choose Open (once). Or paste this in Terminal: <code>curl -fsSL {{ helper_site }}{% url 'inbox:laptop_install_sh' %} | bash</code>. Windows: open the file and choose Run anyway if it warns you. It needs <a href="https://docs.astral.sh/uv/">uv</a> installed first.</p>
+        </div>
         <div class="form-actions">
           <button type="button" class="btn lg" id="helper-connect">Connect</button>
           <button type="button" class="btn lg" id="helper-run">Run on my laptop</button>

@@ -70,15 +70,13 @@
   }
 
   function notRunning() {
-    show(["Cannot reach the helper. One-time setup: double-click ",
-      { code: "laptop/install.command" }, " (Mac) or ", { code: "laptop/install.bat" },
-      " (Windows) in the project folder. When it asks for the site address, type ",
-      { code: box.dataset.site },
-      ". It opens this page again; then press Connect. (Running by hand instead: ",
+    show(["Cannot reach the helper, so it is not set up on this laptop yet. Press ",
+      "Set up my Mac or Set up my Windows PC above, open the file you get once, ",
+      "then press Connect. (Running by hand instead: ",
       { code: box.dataset.start }, ".)"], "error");
   }
   function notPaired() {
-    show(["The helper is running but this browser is not paired with it. Double-click the installer again ",
+    show(["The helper is running but this browser is not paired with it. Open the setup file again ",
       "(or run ", { code: "uv run --group laptop python laptop/helper.py pair" },
       "); it reopens this page. Then press Connect."], "error");
   }

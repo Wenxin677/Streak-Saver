@@ -2,11 +2,12 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Max
+from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import redirect, render
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
 
-from inbox import checks, services
+from inbox import checks, laptop_install, services
 from inbox.adapters import TikTokError
 from inbox.forms import PasteForm, SessionUploadForm
 from streaks import services as streak_services
@@ -136,7 +137,7 @@ def connection(request):
             "upload": upload,
             "helper_port": settings.LAPTOP_HELPER_PORT,
             "helper_command": _helper_command(request),
-            "helper_site": f"{request.scheme}://{request.get_host()}",
+            "helper_site": _site(request),
         },
     )
 
@@ -210,3 +211,57 @@ def profile(request):
             "best_streak": streaks.aggregate(best=Max("streak_days"))["best"] or 0,
         },
     )
+
+
+def _site(request):
+    return f"{request.scheme}://{request.get_host()}"
+
+
+def _download(request, body, content_type, filename):
+    response = HttpResponse(body, content_type=content_type)
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
+
+
+@require_GET
+@login_required
+def laptop_setup(request, system):
+    """The one-click installer for this laptop's system (Mac zip or Windows .bat)."""
+    if system not in ("mac", "windows"):
+        raise Http404
+    port = settings.LAPTOP_HELPER_PORT
+    try:
+        if system == "mac":
+            body = laptop_install.mac_zip(_site(request), port)
+            return _download(request, body, "application/zip", "Streak Saver Setup.zip")
+        body = laptop_install.windows_script(_site(request), port)
+    except ValueError:
+        return HttpResponseBadRequest(
+            "This site's address cannot be put in an installer."
+        )
+    return _download(
+        request, body, "application/octet-stream", laptop_install.WINDOWS_NAME
+    )
+
+
+@require_GET
+def laptop_bundle(request):
+    """The helper's code. Public on purpose: the installer fetches it with no login."""
+    return _download(
+        request,
+        laptop_install.bundle_zip(),
+        "application/zip",
+        "streak-saver-laptop.zip",
+    )
+
+
+@require_GET
+def laptop_install_sh(request):
+    """The Mac script as text, for `curl ... | bash`. Public, like the zip."""
+    try:
+        body = laptop_install.mac_script(_site(request), settings.LAPTOP_HELPER_PORT)
+    except ValueError:
+        return HttpResponseBadRequest(
+            "This site's address cannot be put in an installer."
+        )
+    return HttpResponse(body, content_type="text/plain; charset=utf-8")
