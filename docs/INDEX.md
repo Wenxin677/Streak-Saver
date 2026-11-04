@@ -42,6 +42,7 @@ These rules were carried over from the Computer Science A project, with its agen
 ## Changes (`changes/`)
 
 - [changes/2026/2026-11-04-one-button-connect.md](changes/2026/2026-11-04-one-button-connect.md): one Connect button reads your chats on the laptop; the Streaks picker asks which have a streak.
+- [changes/2026/2026-11-04-theme-toggle.md](changes/2026/2026-11-04-theme-toggle.md): light / dark switch button next to the name in the header; choice saved in the browser.
 - [changes/2026/2026-11-02-laptop-helper-button.md](changes/2026/2026-11-02-laptop-helper-button.md): "Run on my laptop" and "Test run" buttons on Settings, the local helper, and the guided picture capture.
 - [changes/2026/2026-11-04-approve-pairing-prompt.md](changes/2026/2026-11-04-approve-pairing-prompt.md): Connect shows an Allow / Don't allow prompt on the laptop instead of asking for a terminal command.
 - [changes/2026/2026-11-04-installer-port-clash.md](changes/2026/2026-11-04-installer-port-clash.md): the installer no longer crashes when another program holds the helper port; default port is now 18765.

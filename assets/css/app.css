@@ -1259,3 +1259,10 @@ a.row.hoverable:hover { background: var(--soft); transform: translateX(4px); }
 .helper-status[data-state="error"] { background: var(--bad-soft); color: var(--bad); }
 .helper-status[data-state="busy"] { background: var(--sold-soft); color: var(--warn-ink); }
 .helper-status code { white-space: pre-wrap; word-break: break-all; }
+
+/* Light / dark switch next to the profile chip. Shows the mode it switches to. */
+.theme-toggle { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 999px; background: var(--soft); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); transition: transform .25s var(--spring), background .25s var(--ease), box-shadow .25s var(--ease); }
+.theme-toggle:hover { transform: translateY(-1px) scale(1.06); background: var(--views-soft); box-shadow: inset 0 0 0 1.5px var(--views); }
+.theme-toggle:active { transform: scale(.94); }
+.theme-toggle .icon-sun, .theme-toggle[data-mode="dark"] .icon-moon { display: none; }
+.theme-toggle[data-mode="dark"] .icon-sun { display: block; }
