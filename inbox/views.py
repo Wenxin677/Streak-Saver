@@ -98,7 +98,7 @@ def _helper_command(request):
         "uv run --group laptop python laptop/helper.py "
         f"--site {request.scheme}://{request.get_host()}"
     )
-    if settings.LAPTOP_HELPER_PORT != 8765:
+    if settings.LAPTOP_HELPER_PORT != 18765:
         command += f" --port {settings.LAPTOP_HELPER_PORT}"
     return command
 

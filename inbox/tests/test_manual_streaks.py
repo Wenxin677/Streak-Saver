@@ -245,13 +245,13 @@ class LaptopHelperCardTests(TestCase):
         self.assertIn("Set up my Mac", body)
         self.assertIn("Set up my Windows PC", body)
         self.assertIn('data-site="http://testserver"', body)
-        self.assertIn('data-url="http://127.0.0.1:8765"', body)
+        self.assertIn('data-url="http://127.0.0.1:18765"', body)
         self.assertIn("laptop/helper.py capture", body)
         self.assertIn("js/laptop.js", body)
 
     def test_the_script_may_reach_the_helper_and_only_it(self):
         policy = self.page().headers["Content-Security-Policy"]
-        self.assertIn("connect-src 'self' http://127.0.0.1:8765", policy)
+        self.assertIn("connect-src 'self' http://127.0.0.1:18765", policy)
         self.assertNotIn("'unsafe-inline'", policy)
 
     def test_a_custom_port_changes_the_command(self):

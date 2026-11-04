@@ -87,7 +87,7 @@ MIDDLEWARE = [
 ]
 
 # The Settings page talks to the laptop helper (laptop/helper.py) on this port.
-LAPTOP_HELPER_PORT = int(os.environ.get("LAPTOP_HELPER_PORT", "8765"))
+LAPTOP_HELPER_PORT = int(os.environ.get("LAPTOP_HELPER_PORT", "18765"))
 
 SECURE_CSP = {
     "default-src": [CSP.SELF],

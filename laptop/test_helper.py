@@ -9,7 +9,7 @@ from laptop import helper, streak_bot
 
 TOKEN = "t" * 43
 SITE = "https://streaks.example.com"
-PORT = 8765
+PORT = 18765
 
 
 class FakeBot:
@@ -205,7 +205,7 @@ class AuthTests(CoreCase):
         for host in (
             None,
             "evil.example",
-            "evil.example:8765",
+            "evil.example:18765",
             "127.0.0.1",
             "127.0.0.1:1",
         ):
@@ -797,6 +797,71 @@ class ReinstallTests(TestCase):
     def test_nothing_listening_is_fine(self):
         with unittest_mock_sleep():
             self.assertFalse(helper.stop_running_helper(1, TOKEN, SITE))
+
+
+class ForeignProgram:
+    """Something else on the port: answers every connection with non-HTTP text."""
+
+    def __init__(self):
+        import socket
+
+        self.received = b""
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(5)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            with conn:
+                conn.settimeout(2)
+                try:
+                    self.received += conn.recv(4096)
+                    conn.sendall(b'{"ok": false, "error": "JSONDecodeError"}')
+                except OSError:
+                    pass
+
+    def close(self):
+        self.sock.close()
+
+
+class ForeignPortTests(TestCase):
+    def setUp(self):
+        self.other = ForeignProgram()
+        self.addCleanup(self.other.close)
+
+    def test_another_program_is_not_mistaken_for_the_helper(self):
+        self.assertTrue(helper.port_in_use(self.other.port))
+        self.assertFalse(helper.helper_is_ours(self.other.port, SITE))
+
+    def test_the_token_is_never_sent_to_another_program(self):
+        with unittest_mock_sleep():
+            self.assertFalse(helper.stop_running_helper(self.other.port, TOKEN, SITE))
+        self.assertNotIn(b"Bearer", self.other.received)
+        self.assertNotIn(TOKEN.encode(), self.other.received)
+
+    def test_the_real_helper_is_recognised_and_a_closed_port_is_not(self):
+        core = helper.HelperCore(
+            token=TOKEN, site=SITE, images=make_images(), run_bot=FakeBot()
+        )
+        server = helper.make_server(core, 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.assertTrue(helper.helper_is_ours(core.port, SITE))
+        self.assertFalse(helper.helper_is_ours(core.port, "https://other.example"))
+        self.assertFalse(helper.helper_is_ours(1, SITE))
+        self.assertFalse(helper.port_in_use(1))
+
+    def test_the_message_names_the_port_and_how_to_find_it(self):
+        text = helper.port_message(18765)
+        self.assertIn("18765", text)
+        self.assertIn("netstat", text)
 
 
 def unittest_mock_sleep():

@@ -33,7 +33,7 @@ def check_site(site):
 
 
 def _port_args(port):
-    return "" if port == 8765 else f" --port {int(port)}"
+    return "" if port == 18765 else f" --port {int(port)}"
 
 
 @lru_cache(maxsize=1)
@@ -59,7 +59,7 @@ def bundle_zip():
     return buffer.getvalue()
 
 
-def mac_script(site, port=8765):
+def mac_script(site, port=18765):
     check_site(site)
     return f"""#!/bin/bash
 # Streak Saver laptop setup. Safe to run again: it updates the helper.
@@ -82,7 +82,7 @@ read -r -p "Press Enter to close. " _
 """
 
 
-def windows_script(site, port=8765):
+def windows_script(site, port=18765):
     check_site(site)
     return (
         "@echo off\r\n"
@@ -115,7 +115,7 @@ def windows_script(site, port=8765):
     )
 
 
-def mac_zip(site, port=8765):
+def mac_zip(site, port=18765):
     """The Mac script inside a zip, marked executable so a double-click runs it.
 
     A bare downloaded .command file has no execute permission.
