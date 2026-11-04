@@ -176,7 +176,19 @@
 
   // Connect: open TikTok in a window on the laptop, read the chats, hand them
   // to this site, then go to the page where the owner ticks the streaks.
-  function sendChats(chats) {
+  // How the read went, as whole numbers only, so the picker can show it.
+  function scanQuery(stats) {
+    if (!stats || typeof stats !== "object") return "";
+    var parts = [];
+    ["rows", "chats", "same_name", "skipped", "rounds"].forEach(function (k) {
+      var n = Number(stats[k]);
+      if (isFinite(n) && n >= 0 && n < 100000) parts.push(k + "=" + Math.floor(n));
+    });
+    if (stats.stop === "end" || stats.stop === "limit" || stats.stop === "rounds") parts.push("stop=" + stats.stop);
+    return parts.length ? "?" + parts.join("&") : "";
+  }
+
+  function sendChats(chats, stats) {
     show("Found " + chats.length + " chats. Saving them...", "busy");
     fetch(box.dataset.import, {
       method: "POST",
@@ -191,7 +203,7 @@
       if (res.ok && typeof next === "string" && next.charAt(0) === "/" && next.charAt(1) !== "/") {
         var fresh = res.data.new ? " " + res.data.new + " new since last time." : "";
         show("Saved " + res.data.count + " chats." + fresh + " Now pick which have a streak.", "ok");
-        window.location.href = next;
+        window.location.href = next + scanQuery(stats);
       } else {
         show((res.data && res.data.error) || "The site could not save the chats.", "error");
       }
@@ -215,7 +227,7 @@
         var d = res.data;
         if (res.status !== 200 || !d) { busy(false); show("The helper gave an unexpected answer.", "error"); return; }
         if (d.running) { show(PHASES[d.phase] || PHASES.opening, "busy"); pollScan(); return; }
-        if (d.chats && d.chats.length) sendChats(d.chats);
+        if (d.chats && d.chats.length) sendChats(d.chats, d.stats);
         else { busy(false); show(d.problem || "No chats were read.", "error"); }
       }, function () {
         busy(false);

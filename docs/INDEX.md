@@ -42,6 +42,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-04-scan-details-same-name-chats.md](changes/2026/2026-11-04-scan-details-same-name-chats.md): same-named chats without a link are kept apart; the picker shows how the last read went (helper version 5).
 - [changes/2026/2026-11-04-tiktok-order-and-harder-scroll.md](changes/2026/2026-11-04-tiktok-order-and-harder-scroll.md): chats listed in TikTok's order (new `position`); scan also uses the mouse wheel and waits longer.
 - [changes/2026/2026-11-04-picker-roomier-layout.md](changes/2026/2026-11-04-picker-roomier-layout.md): picker rows on two lines with more room; the page says how many chats were read.
 - [changes/2026/2026-11-04-all-chats-remove-new-alert.md](changes/2026/2026-11-04-all-chats-remove-new-alert.md): scan reads every chat (up to 1000); Remove with 5 second undo for chats without a streak; new-chat alert.
