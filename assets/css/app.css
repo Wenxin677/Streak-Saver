@@ -1247,6 +1247,8 @@ a.row.hoverable:hover { background: var(--soft); transform: translateX(4px); }
 
 .helper { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .helper h3 { margin: 0 0 6px; font-size: 16px; }
+.helper-advanced { margin-top: 12px; }
+.helper-advanced summary { cursor: pointer; font-size: 15px; color: var(--muted, inherit); }
 .helper-token { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; align-items: center; margin: 12px 0; }
 .helper-token label { grid-column: 1 / -1; font-weight: 600; font-size: 15px; }
 .helper-token input { width: 100%; padding: 10px 12px; border-radius: 11px; background: var(--soft); font-size: 15px; }

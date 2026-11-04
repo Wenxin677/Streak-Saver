@@ -14,6 +14,7 @@
   var stopBtn = document.getElementById("helper-stop");
   var quitBtn = document.getElementById("helper-quit");
   var forgetBtn = document.getElementById("helper-forget");
+  var connectBtn = document.getElementById("helper-connect");
   var timer = null;
 
   function load() {
@@ -41,20 +42,18 @@
     });
   }
 
+  // Stop stays enabled: pressing it with nothing running is harmless.
   function busy(on) {
     runBtn.disabled = on;
     testBtn.disabled = on;
-    stopBtn.disabled = !on;
+    connectBtn.disabled = on;
   }
 
-  function call(method, path, body) {
+  function call(method, path, body, noToken) {
     var controller = new AbortController();
     var stop = setTimeout(function () { controller.abort(); }, 6000);
-    var options = {
-      method: method,
-      signal: controller.signal,
-      headers: { Authorization: "Bearer " + input.value.trim() },
-    };
+    var options = { method: method, signal: controller.signal, headers: {} };
+    if (!noToken) options.headers.Authorization = "Bearer " + input.value.trim();
     if (body !== undefined) {
       options.headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(body);
@@ -71,14 +70,22 @@
   }
 
   function notRunning() {
-    show(["Cannot reach the helper. Start it on your laptop with ",
-      { code: box.dataset.start },
-      " and keep that window open. (If it is running, it was started for a different site address.)"], "error");
+    show(["Cannot reach the helper. One-time setup: double-click ",
+      { code: "laptop/install.command" }, " (Mac) or ", { code: "laptop/install.bat" },
+      " (Windows) in the project folder. When it asks for the site address, type ",
+      { code: box.dataset.site },
+      ". It opens this page again; then press Connect. (Running by hand instead: ",
+      { code: box.dataset.start }, ".)"], "error");
+  }
+  function notPaired() {
+    show(["The helper is running but this browser is not paired with it. Double-click the installer again ",
+      "(or run ", { code: "uv run --group laptop python laptop/helper.py pair" },
+      "); it reopens this page. Then press Connect."], "error");
   }
   function wrongToken() {
-    show("The helper refused the token. Paste the token it printed when it first started " +
-      "(it is also in its config folder, file streak-saver/helper-token). " +
-      "If the token is right, the helper was started with a different --site.", "error");
+    save("");
+    input.value = "";
+    notPaired();
   }
   function missingImages(names) {
     show(["Pictures missing: " + names.join(", ") + ". Cut them with ",
@@ -109,9 +116,24 @@
       if (missing.length) { missingImages(missing); return null; }
       if (!thenRunning) {
         if (s.last) finished(s.last);
-        else show("Helper ready. Press a button.", "ok");
+        else show("Connected. Press Run on my laptop, or Test run first.", "ok");
       }
       return s;
+    }, function () { notRunning(); return null; });
+  }
+
+  // Make sure this browser has the token (fetching it once from a freshly
+  // installed helper), then look at the helper. Resolves to its status or null.
+  function connect(thenRunning) {
+    if (input.value.trim()) return check(thenRunning);
+    return call("GET", "/pair", undefined, true).then(function (res) {
+      if (res.status === 200 && res.data && res.data.token) {
+        input.value = res.data.token;
+        save(res.data.token);
+        return check(thenRunning);
+      }
+      notPaired();
+      return null;
     }, function () { notRunning(); return null; });
   }
 
@@ -134,12 +156,10 @@
   }
 
   function start(dryRun) {
-    if (!input.value.trim()) { show("Paste the helper token first.", "error"); return; }
     if (!dryRun && !window.confirm("This takes over your mouse for a few minutes and sends the sticker in each streak chat. Continue?")) return;
-    save(input.value.trim());
     busy(true);
     show("Checking the helper...", "busy");
-    check(true).then(function (s) {
+    connect(true).then(function (s) {
       if (!s) { busy(false); return; }
       if (s.running) return;
       return call("POST", "/run", { dry_run: dryRun }).then(function (res) {
@@ -153,6 +173,7 @@
   }
 
   function stop() {
+    if (!input.value.trim()) { show("Not connected, so nothing of mine is running.", "ok"); return; }
     show("Stopping after the current step...", "busy");
     call("POST", "/stop").then(function (res) {
       if (res.status === 403) { busy(false); wrongToken(); return; }
@@ -163,17 +184,22 @@
   }
 
   function quit() {
-    if (!input.value.trim()) { show("Paste the helper token first.", "error"); return; }
-    if (!window.confirm("Close the helper? A run in progress is stopped first. Double-click the launcher to start it again.")) return;
+    if (!input.value.trim()) { show("Not connected. Press Connect first.", "error"); return; }
+    if (!window.confirm("Close the helper? A run in progress is stopped first. It stays off until you next log in or double-click the installer.")) return;
     clearTimeout(timer);
     call("POST", "/quit").then(function (res) {
       busy(false);
-      if (res.status === 202) show("Helper closed. Double-click the launcher on your laptop to start it again.", "ok");
+      if (res.status === 202) show("Helper closed. It starts again when you next log in, or double-click the installer.", "ok");
       else if (res.status === 403) wrongToken();
       else show((res.data && res.data.error) || "The helper refused the request.", "error");
     }, function () { busy(false); notRunning(); });
   }
 
+  connectBtn.addEventListener("click", function () {
+    busy(true);
+    show("Connecting...", "busy");
+    connect(false).then(function () { busy(false); });
+  });
   runBtn.addEventListener("click", function () { start(false); });
   stopBtn.addEventListener("click", stop);
   quitBtn.addEventListener("click", quit);
@@ -185,8 +211,6 @@
   });
 
   var saved = load();
-  if (saved) {
-    input.value = saved;
-    check(false);
-  }
+  if (saved) input.value = saved;
+  connect(false);
 })();

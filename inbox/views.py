@@ -136,6 +136,7 @@ def connection(request):
             "upload": upload,
             "helper_port": settings.LAPTOP_HELPER_PORT,
             "helper_command": _helper_command(request),
+            "helper_site": f"{request.scheme}://{request.get_host()}",
         },
     )
 

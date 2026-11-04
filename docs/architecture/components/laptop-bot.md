@@ -1,7 +1,7 @@
 # Laptop bot (pyautogui)
 
 - Status: experimental, not yet run on a real screen
-- Last updated: 2026-11-02
+- Last updated: 2026-11-04
 
 ## What it is
 `laptop/streak_bot.py` runs on the owner's laptop, outside the server. It opens TikTok's Messages page in the default browser (already signed in), finds chats with a streak flame by matching a picture on the screen, and clicks the chat, the sticker button and the sticker. It does not touch the Django app or its database.
@@ -15,13 +15,18 @@ The server's headless browser may be refused by TikTok (datacenter address, head
 3. Sign in to tiktok.com in your default browser.
 4. `uv run --group laptop python laptop/streak_bot.py --dry-run` first (sends nothing), then without the flag.
 
+## One-time install and the Connect button (ADR-0006)
+Double-click `laptop/install.command` (Mac) or `laptop/install.bat` (Windows) once. It runs `uv run --group laptop python laptop/helper.py install`: saves the site address (asks once), creates the token, quits an older helper, writes the start-at-login entry (Mac `~/Library/LaunchAgents/com.streaksaver.helper.plist`, restart only after a crash; Windows `...\Startup\StreakSaverHelper.vbs`, no window) and starts it, runs the picture wizard if pictures are missing, then opens the Settings page. There the Connect button fetches the token from `GET /pair` (open for 10 minutes, once) and checks the helper. `helper.py pair` reopens the window; `helper.py uninstall` removes the entry. Other systems get a message to use `start-helper`. The service's output goes to `<config dir>/streak-saver/helper.log` on a Mac.
+
+"Stop the bot" on the page is always enabled and ends a run after its current step. "Close helper" (under Advanced) quits the helper until the next login or installer run.
+
 ## Local helper (button on the Settings page)
 `laptop/helper.py` is a small standard-library HTTP server for the owner's laptop (ADR-0005). The Settings page's "Run on my laptop" and "Test run (sends nothing)" buttons call it with `fetch`; the Render site itself never controls the mouse.
 
-- Start it: `uv run --group laptop python laptop/helper.py --site https://<the site>` (the Settings page keeps the command in its error messages). It listens on `127.0.0.1:8765` only (`--port`, with `LAPTOP_HELPER_PORT` set on the site to match, because the CSP `connect-src` follows it).
-- The first start writes a random token to `<config dir>/streak-saver/helper-token` (mode 600; `~/.config`, `$XDG_CONFIG_HOME`, or `%APPDATA%`) and prints it once. Paste it into the Settings page; it stays in that browser's `localStorage` (Forget removes it).
+- Start it by hand (the installer normally does this at login): `uv run --group laptop python laptop/helper.py --site https://<the site>` (the Settings page keeps the command in its error messages). It listens on `127.0.0.1:8765` only (`--port`, with `LAPTOP_HELPER_PORT` set on the site to match, because the CSP `connect-src` follows it).
+- The first start writes a random token to `<config dir>/streak-saver/helper-token` (mode 600; `~/.config`, `$XDG_CONFIG_HOME`, or `%APPDATA%`). The page gets it from `/pair` (see above) and keeps it in that browser's `localStorage` (Forget removes it; Advanced still allows pasting it).
 - Every request needs the token (`Authorization: Bearer`), `Origin` equal to `--site`, and a loopback `Host`; otherwise an empty 403. Preflight is answered for that origin only, with `Access-Control-Allow-Private-Network: true`.
-- Endpoints: `GET /status` (ready, running, which of the three pictures exist, last result), `POST /run` with `{"dry_run": true|false}` (202; 409 when a run is going; 422 when pictures or packages are missing; 413 over 1 KB), `GET /result`.
+- Endpoints: `GET /pair` (no bearer token; only inside the pairing window), `GET /status` (ready, running, which of the three pictures exist, last result), `POST /run` with `{"dry_run": true|false}` (202; 409 when a run is going; 422 when pictures or packages are missing; 413 over 1 KB), `GET /result`.
 - It reuses `streak_bot.Bot`, `RealScreen` and `missing_images`. The request logic (`HelperCore`) is separate from the sockets.
 - Start it with one double-click: `laptop/start-helper.command` (Mac) or `laptop/start-helper.bat` (Windows). The first start asks for the site address and saves it in `<config dir>/streak-saver/helper-site`; later starts need no arguments. Default port only; for another port use the terminal command.
 - Stop and Quit: `POST /stop` sets a flag the bot checks before opening the page, at the top of each loop, before each chat click and before the sticker click, so a stop ends the run after the current step, closes only a tab the bot opened, and reports "Stopped from the Settings page.". `POST /quit` does the same, then shuts the helper down after the answer is sent (waits up to 20 s for the tab to close). Both need the same token, origin and host as every other request. The screen-corner fail-safe still works and is instant.
@@ -34,4 +39,4 @@ The server's headless browser may be refused by TikTok (datacenter address, head
 Push the mouse into a screen corner to stop it (pyautogui fail-safe), also when started from the page. Once a day at most (ADR-0001). The pictures in `laptop/images/` may show contact names: do not commit them.
 
 ## Tests
-`DEBUG=1 uv run python manage.py test laptop` drives the bot with a fake screen and the helper with a fake bot (auth, origin, host, preflight, busy, body cap, token file, capture maths and wizard) and loopback sockets. The real screen, matching confidence and waits are unverified. Also unverified: the capture wizard on a real display, and how real browsers treat an https page calling `http://127.0.0.1` (Private Network Access, mixed content; Safari may block it). The page script was driven once in headless Chromium against a fake bot, same-origin on loopback, which does not exercise Private Network Access.
+`DEBUG=1 uv run python manage.py test laptop` drives the bot with a fake screen and the helper with a fake bot (auth, origin, host, preflight, busy, body cap, token file, capture maths and wizard) and loopback sockets. The real screen, matching confidence and waits are unverified. Also unverified: `install` on a real Mac and Windows (the launchd and Startup-script files are tested as text with a fake `launchctl`/`wscript`), the macOS permission prompts for a login-started helper, the capture wizard on a real display, and how real browsers treat an https page calling `http://127.0.0.1` (Private Network Access, mixed content; Safari may block it). The page script was driven once in headless Chromium against a fake bot, same-origin on loopback, which does not exercise Private Network Access.
