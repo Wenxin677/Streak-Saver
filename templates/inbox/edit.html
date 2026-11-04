@@ -5,6 +5,7 @@
     <p class="kicker">TikTok</p>
     <h1>Which chats have a <mark>streak</mark>?</h1>
     <p class="lead">TikTok's web page does not show streaks, so tick the chats that have one. The number of days is optional.</p>
+    {% if chats %}<p class="help">{{ chats|length }} chat{{ chats|length|pluralize }} read from TikTok{% if account.checked_at %}, {{ account.checked_at|timesince }} ago{% endif %}. Missing some? Press Connect on <a href="{% url 'inbox:connection' %}">Settings</a> to read again.</p>{% endif %}
   </section>
   <div class="narrow stack">
     {% if chats %}
@@ -20,8 +21,8 @@
               <label class="edit-days">&#128293; <input type="number" name="days-{{ chat.pk }}" min="0" max="9999" inputmode="numeric" placeholder="days (optional)"{% if chat.streak_days %} value="{{ chat.streak_days }}"{% endif %} aria-label="Streak days with {{ chat.name }}"></label>
               <label class="edit-check"><input type="checkbox" name="group-{{ chat.pk }}"{% if chat.is_group %} checked{% endif %}> Group</label>
               <label class="edit-check"><input type="checkbox" name="waiting-{{ chat.pk }}"{% if chat.awaiting_reply %} checked{% endif %}> They sent a video, I haven't replied</label>
-              <button type="button" class="btn sm quiet remove-chat" data-remove-chat data-url="{% url 'inbox:remove_chat' chat.pk %}" data-csrf="{{ csrf_token }}" data-name="{{ chat.name }}" aria-label="Remove {{ chat.name }} (no streak)">Remove</button>
             </span>
+            <button type="button" class="btn sm quiet remove-chat" data-remove-chat data-url="{% url 'inbox:remove_chat' chat.pk %}" data-csrf="{{ csrf_token }}" data-name="{{ chat.name }}" aria-label="Remove {{ chat.name }} (no streak)">Remove</button>
           </div>
         {% endfor %}
         <p class="help">Remove hides a chat that has no streak. You get 5 seconds to undo it. Chats with a streak cannot be removed.</p>
