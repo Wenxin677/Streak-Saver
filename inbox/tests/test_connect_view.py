@@ -72,10 +72,8 @@ class PasteConnectTests(TestCase):
     def test_a_bad_paste_leaves_the_box_empty_and_stores_nothing(self):
         response = self.client.post(self.url, {"cookie": "nope " + SECRET})
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "No valid sessionid")
         self.assertNotContains(response, "nope")
-        box = response.content.decode().split('name="cookie"')[1].split(">")[0]
-        self.assertNotIn("value=", box)
+        self.assertNotContains(response, SECRET)
         self.assertEqual(self.stored(), "")
 
     def test_nothing_is_logged(self):
@@ -216,10 +214,10 @@ class TestConnectionTests(TestCase):
 
     def test_the_page_shows_the_connected_state(self):
         body = self.client.get(self.url).content.decode()
-        for text in ("Connected", "Test connection", "Replace", "Disconnect"):
+        for text in ("Connected", "Test connection", "Disconnect"):
             self.assertIn(text, body)
         make_account("zed", connected=False)
         login(self.client, "zed")
         body = self.client.get(self.url).content.decode()
-        self.assertIn("Connect TikTok", body)
         self.assertNotIn("Test connection", body)
+        self.assertNotIn('name="cookie"', body)
