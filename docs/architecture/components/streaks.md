@@ -4,7 +4,7 @@ Built 2026-10-30; Send now added 2026-10-31. Code: `streaks/`.
 
 ## Data
 
-- `Schedule` (one per account): `enabled`, `send_time` and `timezone` (the owner's), `kind` (sticker or emoji), `text` (the emoji), `emoji_fallback`, `last_done_day`.
+- `Schedule` (one per account): `enabled`, `send_time` and `timezone` (the owner's), `kind` (sticker or emoji; **emoji by default since 2026-11-04**, the fire emoji), `text` (the emoji), `emoji_fallback`, `last_done_day`.
 - `SendRun`: one press of Send now: `status` (running, done, failed), `started_at`, `finished_at`, a user-safe `summary`. A partial unique constraint allows one running row per account. The thread beats in the cache (`send-run-beat:<run id>`) at the start and before each pause; a run is reported failed when read after 10 minutes without a beat, or after 30 minutes in all (when the per-account lock expires).
 - `Send`: one try for one chat on one local day: `sent`, `sent_emoji` or `failed`, a safe error text, the streak length at the time.
 
@@ -30,11 +30,11 @@ The job is `services.send_today(account, schedule)`: take the lock, check the in
 
 The Send now card polls `send-now/status/` every 2 s (htmx) while the run is going; when it ends, the response carries `HX-Refresh` so the lists reload. Result rows per chat: sent, sent as emoji, failed (with the safe error), skipped (already sent today, or out of retries). Pressing the button during a run just shows the run. Not connected: the card links to the TikTok tab.
 
-The kind, emoji and fallback are saved from the "What to send" card (`send_settings`) on the same `Schedule` row.
+The time zone, kind, emoji and fallback are saved from the **What to send** section of Settings (`send_settings`, which redirects to `/inbox/tiktok/#sending`) on the same `Schedule` row. The dashboard keeps the hero, the four figures, Top streaks and the Send now card.
 
-## Schedule (off by default)
+## Schedule (no page for now)
 
-`SCHEDULE_ENABLED` (env, default false). While false the Auto-reply page shows the form blurred and inert under a "Coming soon" badge, the schedule POST is refused on the server, and the Streaks page does not say auto-reply is on. Set it true together with a worker.
+The Auto-reply page, its tab and its form were removed on 2026-11-04 while the owner works on the feature (see the backlog). The model, the worker, the cron endpoint and `SCHEDULE_ENABLED` (env, default false) stay, so `run_all` still honours an enabled schedule when the worker or cron runs.
 
 ## Cron endpoint (free plan)
 

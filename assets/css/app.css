@@ -1204,6 +1204,7 @@ a.row.hoverable:hover { background: var(--soft); transform: translateX(4px); }
 .ring-text b { font-size: 46px; letter-spacing: -.03em; }
 .ring-text span { font-size: 13px; color: var(--ink-3); }
 .dash { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); margin-bottom: var(--gap); }
+.dash > .top-card { grid-column: 1 / -1; }
 .stats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap); }
 .stat-card { --rx: 0deg; --ry: 0deg; display: grid; gap: 2px; padding: 20px 22px; border-radius: 24px; background: var(--card); box-shadow: var(--shadow); transform: perspective(700px) rotateX(var(--rx)) rotateY(var(--ry)); transition: transform .25s var(--ease), box-shadow .25s var(--ease); }
 .stat-card:hover, .stat-card:focus-visible { box-shadow: var(--shadow-up); transform: perspective(700px) rotateX(var(--rx)) rotateY(var(--ry)) translateY(-4px); }
@@ -1212,12 +1213,6 @@ a.row.hoverable:hover { background: var(--soft); transform: translateX(4px); }
 .stat-card.warn b { color: var(--sold); }
 .stat-label { font-size: 14px; font-weight: 600; color: var(--ink-2); }
 .stat-card small { font-size: 13px; color: var(--ink-3); }
-.readout { font-size: 14px; font-weight: 600; color: var(--views); }
-.bars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; align-items: end; height: 190px; margin-top: 14px; }
-.bar-col { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 8px; height: 100%; border-radius: 12px; }
-.bar-fill { --h: 0; display: block; width: 100%; max-width: 44px; height: calc(var(--h) * 100% - 26px); min-height: 6px; border-radius: 12px 12px 6px 6px; background: var(--views-soft); transition: height 1s var(--ease), background .2s var(--ease), transform .25s var(--spring); transform-origin: bottom; }
-.bar-col:hover .bar-fill, .bar-col.hot .bar-fill { background: var(--views); transform: scaleX(1.12); }
-.bar-day { font-size: 12.5px; color: var(--ink-3); }
 .hoverable .v { color: var(--ink-3); }
 @media (max-width: 1060px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 860px) { .dash { grid-template-columns: 1fr; } .hero-slim { grid-template-columns: 1fr; justify-items: start; } .ring-card, .ring { width: 190px; height: 190px; } }

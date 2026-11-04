@@ -10,11 +10,11 @@ from datetime import timedelta
 from unittest import mock
 
 from django.core.cache import cache
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from inbox.adapters.base import EMOJI, TikTokError
+from inbox.adapters.base import EMOJI, STICKER, TikTokError
 from inbox.adapters.fake import FakeConnector
 from inbox.tests.helpers import PASSWORD, chat, make_account
 from streaks import runs, services
@@ -31,7 +31,11 @@ class SendTodayTests(TestCase):
         # Disabled and with a send time that has not come: Send now ignores both.
         later = (timezone.now() + timedelta(hours=1)).strftime("%H:%M")
         self.schedule = Schedule.objects.create(
-            account=self.account, enabled=False, send_time=later, timezone="UTC"
+            account=self.account,
+            enabled=False,
+            send_time=later,
+            timezone="UTC",
+            kind=STICKER,  # the default is the emoji; these tests need a sticker
         )
         self.fake = fake_chats()
 
@@ -247,7 +251,11 @@ class SendNowViewTests(TestCase):
             reverse("streaks:send_settings"),
             {"timezone": "UTC", "kind": "emoji", "text": "❤", "emoji_fallback": ""},
         )
-        self.assertRedirects(response, reverse("home"))
+        self.assertRedirects(
+            response,
+            reverse("inbox:connection") + "#sending",
+            fetch_redirect_response=False,
+        )
         schedule = Schedule.objects.get(account=self.account)
         self.assertEqual((schedule.kind, schedule.text), ("emoji", "❤"))
         self.assertFalse(schedule.emoji_fallback)
@@ -258,52 +266,3 @@ class SendNowViewTests(TestCase):
             reverse("streaks:send_settings"), {"kind": "emoji", "text": " "}
         )
         self.assertEqual(Schedule.objects.get(account=self.account).text, "\U0001f525")
-
-    def test_home_does_not_claim_auto_sends_when_the_schedule_is_off(self):
-        Schedule.objects.create(account=self.account, enabled=True)
-        body = self.client.get(reverse("home")).content.decode()
-        self.assertNotIn("Auto-reply is <b>on</b>", body)
-        self.assertIn("Send now", body)
-
-    @override_settings(SCHEDULE_ENABLED=True)
-    def test_home_says_on_when_the_schedule_is_enabled(self):
-        Schedule.objects.create(account=self.account, enabled=True)
-        body = self.client.get(reverse("home")).content.decode()
-        self.assertIn("Auto-reply is <b>on</b>", body)
-
-
-class ComingSoonTests(TestCase):
-    form = {
-        "enabled": "on",
-        "send_time": "20:30",
-        "timezone": "Asia/Phnom_Penh",
-        "kind": "sticker",
-        "text": "\U0001f525",
-        "emoji_fallback": "on",
-    }
-
-    def setUp(self):
-        self.account = make_account("ana")
-        self.client.login(username="ana", password=PASSWORD)
-
-    def test_default_is_off_and_the_post_is_refused(self):
-        response = self.client.post(reverse("streaks:schedule"), self.form)
-        self.assertRedirects(response, reverse("streaks:schedule"))
-        schedule = Schedule.objects.get(account=self.account)
-        self.assertFalse(schedule.enabled)
-        self.assertEqual(schedule.timezone, "UTC")
-
-    def test_page_shows_coming_soon_and_an_inert_form(self):
-        body = self.client.get(reverse("streaks:schedule")).content.decode()
-        self.assertIn("Coming soon", body)
-        self.assertIn("Use Send now for now", body)
-        self.assertIn('inert aria-hidden="true"', body)
-        self.assertNotIn("style=", body)
-
-    @override_settings(SCHEDULE_ENABLED=True)
-    def test_enabled_saves_and_has_no_overlay(self):
-        body = self.client.get(reverse("streaks:schedule")).content.decode()
-        self.assertNotIn("Coming soon", body)
-        self.assertNotIn("inert", body)
-        self.client.post(reverse("streaks:schedule"), self.form)
-        self.assertTrue(Schedule.objects.get(account=self.account).enabled)

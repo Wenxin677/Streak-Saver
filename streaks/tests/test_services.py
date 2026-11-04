@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from inbox import services as inbox_services
-from inbox.adapters.base import EMOJI, Connector, TikTokError
+from inbox.adapters.base import EMOJI, STICKER, Connector, TikTokError
 from inbox.adapters.fake import FakeConnector
 from inbox.models import Conversation
 from inbox.tests.helpers import chat, make_account
@@ -28,8 +28,13 @@ def at(hour, minute=0, tz="UTC"):
 class RunTests(TestCase):
     def setUp(self):
         self.account = make_account()
+        # The default message is now the emoji; these rules are about stickers.
         self.schedule = Schedule.objects.create(
-            account=self.account, enabled=True, send_time="18:00", timezone="UTC"
+            account=self.account,
+            enabled=True,
+            send_time="18:00",
+            timezone="UTC",
+            kind=STICKER,
         )
         self.fake = FakeConnector([chat("@mia", 5), chat("@leo", 2), chat("@sam")])
         # "now" is always after the check, so the check counts as fresh.

@@ -1,17 +1,14 @@
-from datetime import timedelta
-
-from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
+from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from inbox import services as inbox_services
+from inbox.adapters.base import EMOJI
 from inbox.models import Conversation
 from streaks import runs, services
-from streaks.forms import ScheduleForm, SendSettingsForm
+from streaks.forms import SendSettingsForm
 from streaks.models import Send
 
 
@@ -28,11 +25,11 @@ def _is_htmx(request):
 
 @login_required
 def home(request):
-    """The dashboard: how many streaks, how many are answered today, a week of sends."""
+    """The dashboard: the top figures, the top streaks and Send now."""
     account = inbox_services.account_for(request.user)
     schedule = services.schedule_for(account)
     today = services.local_now(schedule).date()
-    chats = account.conversations.filter(streak_days__gt=0)
+    chats = list(account.conversations.filter(streak_days__gt=0))
     done = set(
         Send.objects.filter(conversation__in=chats, day=today)
         .exclude(status=Send.Status.FAILED)
@@ -46,26 +43,12 @@ def home(request):
         - replied
         - sum(1 for chat in chats if chat.send_paused and chat.pk not in done)
     )
-    week = [today - timedelta(days=n) for n in range(6, -1, -1)]
-    per_day = dict(
-        Send.objects.filter(conversation__account=account, day__in=week)
-        .exclude(status=Send.Status.FAILED)
-        .values("day")
-        .annotate(n=Count("id"))
-        .values_list("day", "n")
-    )
-    bars = [{"day": d, "n": per_day.get(d, 0)} for d in week]
-    top = max([bar["n"] for bar in bars] + [1])
-    for bar in bars:
-        bar["pct"] = round(100 * bar["n"] / top)
     return render(
         request,
         "streaks/dashboard.html",
         {
             **_panel(account, schedule),
-            "schedule": schedule,
-            "schedule_enabled": settings.SCHEDULE_ENABLED,
-            "settings_form": SendSettingsForm(instance=schedule),
+            "emoji_only": schedule.kind == EMOJI,
             "total": total,
             "replied": replied,
             "waiting": waiting,
@@ -73,11 +56,7 @@ def home(request):
             "reply_pct": round(100 * replied / total) if total else 0,
             "other_chats": account.conversations.filter(streak_days=0).count(),
             "best_streak": max([chat.streak_days for chat in chats] + [0]),
-            "bars": bars,
             "top_chats": sorted(chats, key=lambda c: -c.streak_days)[:4],
-            "recent": Send.objects.filter(conversation__account=account).select_related(
-                "conversation"
-            )[:6],
         },
     )
 
@@ -122,34 +101,7 @@ def send_settings(request):
         messages.success(request, "Send settings saved.")
     else:
         messages.error(request, "Pick an emoji.")
-    return redirect("home")
-
-
-@login_required
-def schedule(request):
-    account = inbox_services.account_for(request.user)
-    instance = services.schedule_for(account)
-    if request.method == "POST" and not settings.SCHEDULE_ENABLED:
-        messages.error(request, "Automatic sending isn't available yet.")
-        return redirect("streaks:schedule")
-    form = ScheduleForm(request.POST or None, instance=instance)
-    if request.method == "POST" and form.is_valid():
-        changed = form.save(commit=False)
-        # A new time or a switch back on means "today is not done yet".
-        changed.last_done_day = None
-        changed.save()
-        messages.success(request, "Auto-reply saved.")
-        return redirect("streaks:schedule")
-    return render(
-        request,
-        "streaks/schedule.html",
-        {
-            "form": form,
-            "account": account,
-            "now": timezone.now(),
-            "schedule_enabled": settings.SCHEDULE_ENABLED,
-        },
-    )
+    return redirect(f"{reverse('inbox:connection')}#sending")
 
 
 @login_required

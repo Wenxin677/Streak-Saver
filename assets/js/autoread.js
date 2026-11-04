@@ -1,0 +1,117 @@
+// Reads the TikTok chat list by itself when the site is opened, so nobody has to
+// press Connect each time. It only runs when the laptop helper is already paired
+// with this browser (the token Connect saved), the account was connected before,
+// the switch on Settings is not off, and the last read is older than 30 minutes.
+// A site cannot look into another tab, so the helper's own TikTok window does the
+// reading; nothing here ever starts the Allow prompt or a first sign-in.
+// Everything is written with textContent; nothing from the helper becomes HTML.
+(function () {
+  "use strict";
+  var root = document.getElementById("autoread");
+  if (!root || root.dataset.linked !== "1") return;
+  // Settings has its own Connect button and status line; leave it to that.
+  if (document.getElementById("helper-connect")) return;
+
+  var TOKEN = "laptopHelperToken";
+  var OFF = "autoReadChats";
+  var LAST = "autoReadAt";
+  var EVERY = 30 * 60 * 1000;
+  var base = root.dataset.url;
+
+  function get(key) {
+    try { return window.localStorage.getItem(key) || ""; } catch (e) { return ""; }
+  }
+  function put(key, value) {
+    try { window.localStorage.setItem(key, value); } catch (e) { /* works without storage */ }
+  }
+
+  var token = get(TOKEN);
+  if (!token || get(OFF) === "off") return;
+  if (Date.now() - Number(get(LAST) || 0) < EVERY) return;
+
+  function call(method, path, body, seconds) {
+    var controller = new AbortController();
+    var stop = setTimeout(function () { controller.abort(); }, (seconds || 4) * 1000);
+    var options = { method: method, signal: controller.signal, headers: { Authorization: "Bearer " + token } };
+    if (body !== undefined) {
+      options.headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(body);
+    }
+    return fetch(base + path, options)
+      .then(function (r) {
+        return r.text().then(function (text) {
+          var data = null;
+          try { data = text ? JSON.parse(text) : null; } catch (e) { /* not JSON */ }
+          return { status: r.status, data: data };
+        });
+      })
+      .finally(function () { clearTimeout(stop); });
+  }
+
+  function toast(text, bad) {
+    var box = document.createElement("div");
+    box.className = "toasts";
+    box.setAttribute("aria-live", "polite");
+    var item = document.createElement("div");
+    item.className = "toast" + (bad ? " toast-error" : "");
+    item.setAttribute("role", bad ? "alert" : "status");
+    var dot = document.createElement("span");
+    dot.className = "toast-dot";
+    var label = document.createElement("span");
+    label.className = "toast-text";
+    label.textContent = text;
+    item.appendChild(dot);
+    item.appendChild(label);
+    box.appendChild(item);
+    document.body.appendChild(box);
+    setTimeout(function () { box.remove(); }, 6000);
+  }
+
+  // The page the owner is on shows the new chats without a reload.
+  function refreshPage() {
+    var path = window.location.pathname;
+    if ((path === "/" || path === "/inbox/") && window.htmx) {
+      window.htmx.ajax("GET", path + window.location.search, { target: "#main", select: "#main", swap: "innerHTML" });
+    }
+  }
+
+  function save(chats) {
+    return fetch(root.dataset.import, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": root.dataset.csrf },
+      body: JSON.stringify({ chats: chats })
+    }).then(function (r) {
+      if (!r.ok) return;
+      put(LAST, String(Date.now()));
+      toast("Your TikTok chats were refreshed.");
+      refreshPage();
+    });
+  }
+
+  var deadline = Date.now() + 4 * 60 * 1000;
+  function poll() {
+    setTimeout(function () {
+      call("GET", "/scan").then(function (res) {
+        var d = res.data;
+        if (res.status !== 200 || !d) return;
+        if (d.running && d.phase === "login") {
+          // Signed out of TikTok: do not leave a window waiting; say what to do.
+          call("POST", "/stop").catch(function () { /* nothing to undo */ });
+          toast("TikTok needs you to sign in again. Press Connect on Settings.", true);
+          return;
+        }
+        if (d.running) { if (Date.now() < deadline) poll(); return; }
+        if (d.chats && d.chats.length) save(d.chats);
+      }, function () { /* the helper went away; try again on the next visit */ });
+    }, 2000);
+  }
+
+  call("GET", "/status").then(function (res) {
+    var s = res.data;
+    if (res.status !== 200 || !s || s.running || s.scanning || !s.can_scan) return;
+    return call("POST", "/scan").then(function (started) {
+      if (started.status === 202) poll();
+    });
+  }, function () { /* the helper is not running; stay quiet */ });
+})();

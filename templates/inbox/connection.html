@@ -2,49 +2,127 @@
 {% load static %}
 {% block title %}Settings - Streak Saver{% endblock %}
 {% block content %}
-  <section class="intro">
-    <p class="kicker">Settings</p>
-    <h1>{% if account.linked %}Your TikTok account{% else %}Connect TikTok{% endif %}</h1>
-    <p class="lead">Press Connect. A browser window opens on your laptop and reads your chats, then you pick which ones have a streak.</p>
-  </section>
-  <div class="narrow stack">
-    <section class="card pad laptop-card" id="laptop" aria-label="Connect TikTok">
-      <div class="helper" id="helper" data-url="http://127.0.0.1:{{ helper_port }}" data-start="{{ helper_command }}" data-site="{{ helper_site }}" data-import="{% url 'inbox:import' %}" data-sends="{% url 'inbox:record_sends' %}" data-csrf="{{ csrf_token }}" data-capture="uv run --group laptop python laptop/helper.py capture">
-        <div class="form-actions">
-          <button type="button" class="btn lg" id="helper-connect">{% if account.linked %}Read my chats again{% else %}Connect{% endif %}</button>
-        </div>
-        <p class="helper-status" id="helper-status" role="status" aria-live="polite">{% if account.linked %}Your chats were read{% if account.checked_at %} {{ account.checked_at|timesince }} ago{% endif %}. <a href="{% url 'inbox:edit' %}">Pick which have a streak</a>.{% else %}Press Connect. If TikTok asks you to sign in, do it in the window that opens (only the first time).{% endif %}</p>
-        <div class="helper-setup" id="helper-setup" hidden>
-          <p class="help"><strong>First time on this laptop?</strong> Download the setup file for your computer and open it once. It installs a small helper that starts when you log in. Then press Connect again.</p>
-          <div class="form-actions">
-            <a class="btn lg" id="helper-setup-mac" href="{% url 'inbox:laptop_setup' 'mac' %}">Set up my Mac</a>
-            <a class="btn lg" id="helper-setup-windows" href="{% url 'inbox:laptop_setup' 'windows' %}">Set up my Windows PC</a>
-          </div>
-          <p class="help">Mac: open the downloaded zip, then right-click <em>Streak Saver Setup</em> and choose Open (once). Or paste this in Terminal: <code>curl -fsSL {{ helper_site }}{% url 'inbox:laptop_install_sh' %} | bash</code>. Windows: open the file and choose Run anyway if it warns you. It needs <a href="https://docs.astral.sh/uv/">uv</a> installed first.</p>
-        </div>
-        {{ send_handles|json_script:"send-handles" }}
-        <details class="helper-advanced">
-          <summary>Send with the bot, and other tools</summary>
-          <p class="help">Opens the same TikTok window as Connect and sends the sticker to the {{ send_handles|length }} streak chat{{ send_handles|length|pluralize }} not sent today. A chat the sticker can't be confirmed in gets a flame emoji instead. Keep to one send a day.</p>
-          <div class="form-actions">
-            <button type="button" class="btn" id="helper-run">Run on my laptop</button>
-            <button type="button" class="btn line" id="helper-test">Test run (sends nothing)</button>
-            <button type="button" class="btn line" id="helper-stop">Stop</button>
-          </div>
-          <div class="helper-token">
-            <label for="helper-token">Helper token (filled in for you)</label>
-            <input id="helper-token" type="password" autocomplete="off" spellcheck="false">
-            <button type="button" class="btn sm ghost" id="helper-forget">Forget</button>
-          </div>
-          <p class="help">Close helper switches it off until you next log in or run the installer again.</p>
-          <button type="button" class="btn ghost sm" id="helper-quit">Close helper</button>
-        </details>
-      </div>
-      <p class="help">The window keeps its own TikTok login on this laptop; nothing is sent to this site except your chat names and last messages. Details: <code>docs/architecture/components/laptop-bot.md</code>.</p>
-      <p class="alert alert-warn honest">Not yet run against the real TikTok: the first Connect may need the page names in <code>selectors.py</code> adjusted. TikTok's terms don't allow automated use, so your account could be limited; keep to one send a day.</p>
-    </section>
+  <div class="set" id="settings" data-settings>
+    <div class="set-page">
+      <nav class="set-nav" aria-label="Settings sections">
+        <a class="set-nav-link" href="#connect" data-set-section="connect">TikTok</a>
+        <a class="set-nav-link" href="#sending" data-set-section="sending">What to send</a>
+        <a class="set-nav-link" href="#helper" data-set-section="helper">Laptop helper</a>
+      </nav>
 
-    {% if account.is_connected %}{% include "inbox/_account_card.html" %}{% endif %}
+      <div class="set-main" id="helper" data-url="http://127.0.0.1:{{ helper_port }}" data-start="{{ helper_command }}" data-site="{{ helper_site }}" data-import="{% url 'inbox:import' %}" data-sends="{% url 'inbox:record_sends' %}" data-csrf="{{ csrf_token }}" data-emoji="{{ emoji_only|yesno:'1,' }}" data-capture="uv run --group laptop python laptop/helper.py capture">
+        <header class="set-top">
+          <h1 class="set-h1">Settings</h1>
+          <p class="set-lead">Your TikTok, what gets sent, and the helper on your laptop.</p>
+        </header>
+
+        <section id="set-connect" class="set-panel" aria-labelledby="set-connect-title">
+          <div class="set-sec-head">
+            <div class="set-sec-text">
+              <h2 id="set-connect-title" class="set-h2">{% if account.linked %}Your TikTok account{% else %}Connect TikTok{% endif %}</h2>
+              <p class="set-meta">Press Connect. A browser window opens on your laptop and reads your chats, then you pick which ones have a streak.</p>
+            </div>
+          </div>
+          <div class="set-list">
+            <div class="set-row">
+              <span class="set-row-text">
+                <span class="set-strong">{% if account.linked %}Read my chats again{% else %}Connect{% endif %}</span>
+                <span class="set-meta">The window keeps its own TikTok login on this laptop. You sign in once.</span>
+              </span>
+              <div class="set-row-ctl"><button type="button" class="set-btn set-btn-primary" id="helper-connect">{% if account.linked %}Read chats{% else %}Connect{% endif %}</button></div>
+            </div>
+            <div class="set-row">
+              <span class="set-row-text">
+                <label class="set-strong" for="autoread-toggle">Read my chats when I open the site</label>
+                <span class="set-meta">When the helper is set up, the TikTok window opens by itself and reads your chats, at most every 30 minutes. Saved in this browser.</span>
+              </span>
+              <div class="set-row-ctl"><input type="checkbox" class="set-check-box" id="autoread-toggle" checked></div>
+            </div>
+            <div class="set-row set-row-block">
+              <p class="set-note" id="helper-status" role="status" aria-live="polite">{% if account.linked %}Your chats were read{% if account.checked_at %} {{ account.checked_at|timesince }} ago{% endif %}. <a href="{% url 'inbox:edit' %}">Pick which have a streak</a>.{% else %}Press Connect. If TikTok asks you to sign in, do it in the window that opens (only the first time).{% endif %}</p>
+            </div>
+            <div class="set-row set-row-block" id="helper-setup" hidden>
+              <span class="set-strong">First time on this laptop?</span>
+              <p class="set-meta">Download the setup file for your computer and open it once. It installs a small helper that starts when you log in. Then press Connect again.</p>
+              <div class="set-actions">
+                <a class="set-btn set-btn-primary" id="helper-setup-mac" href="{% url 'inbox:laptop_setup' 'mac' %}">Set up my Mac</a>
+                <a class="set-btn set-btn-primary" id="helper-setup-windows" href="{% url 'inbox:laptop_setup' 'windows' %}">Set up my Windows PC</a>
+              </div>
+              <p class="set-meta">Mac: open the downloaded zip, then right-click <em>Streak Saver Setup</em> and choose Open (once). Or paste this in Terminal: <code>curl -fsSL {{ helper_site }}{% url 'inbox:laptop_install_sh' %} | bash</code>. Windows: open the file and choose Run anyway if it warns you. It needs <a href="https://docs.astral.sh/uv/">uv</a> installed first.</p>
+            </div>
+          </div>
+          {% if account.is_connected %}{% include "inbox/_account_card.html" %}{% endif %}
+          <p class="set-note set-note-warn">Not yet run against the real TikTok: the first Connect may need the page names in <code>selectors.py</code> adjusted. TikTok's terms don't allow automated use, so your account could be limited; keep to one send a day.</p>
+        </section>
+
+        <section id="set-sending" class="set-panel" aria-labelledby="set-sending-title">
+          <div class="set-sec-head">
+            <div class="set-sec-text">
+              <h2 id="set-sending-title" class="set-h2">What to send</h2>
+              <p class="set-meta">The message that keeps a streak alive. For now it is the fire emoji.</p>
+            </div>
+          </div>
+          <form method="post" action="{% url 'streaks:send_settings' %}" class="set-list">
+            {% csrf_token %}
+            {% for field in settings_form %}
+              <div class="set-row">
+                <span class="set-row-text">
+                  <label class="set-strong" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                  {% if field.help_text %}<span class="set-meta">{{ field.help_text }}</span>{% endif %}
+                  {% for error in field.errors %}<span class="set-error">{{ error }}</span>{% endfor %}
+                </span>
+                <div class="set-row-ctl">{{ field }}</div>
+              </div>
+            {% endfor %}
+            <div class="set-row set-foot">
+              <p class="set-meta">Stickers depend on TikTok's page. With the fallback on, a sticker that can't be sent goes out as the emoji instead.</p>
+              <button type="submit" class="set-btn set-btn-primary">Save</button>
+            </div>
+          </form>
+        </section>
+
+        <section id="set-helper" class="set-panel" aria-labelledby="set-helper-title">
+          <div class="set-sec-head">
+            <div class="set-sec-text">
+              <h2 id="set-helper-title" class="set-h2">Laptop helper</h2>
+              <p class="set-meta">Sends from the same TikTok window as Connect. Keep to one send a day.</p>
+            </div>
+          </div>
+          {{ send_handles|json_script:"send-handles" }}
+          <div class="set-list">
+            <div class="set-row">
+              <span class="set-row-text">
+                <span class="set-strong">Send to my streak chats</span>
+                <span class="set-meta">{% if emoji_only %}Sends the fire emoji{% else %}Sends the sticker{% endif %} to the {{ send_handles|length }} streak chat{{ send_handles|length|pluralize }} not sent today.</span>
+              </span>
+              <div class="set-row-ctl set-actions">
+                <button type="button" class="set-btn set-btn-primary" id="helper-run">Run on my laptop</button>
+                <button type="button" class="set-btn set-btn-secondary" id="helper-test">Test run (sends nothing)</button>
+                <button type="button" class="set-btn set-btn-ghost" id="helper-stop">Stop</button>
+              </div>
+            </div>
+            <div class="set-row">
+              <span class="set-row-text">
+                <label class="set-strong" for="helper-token">Helper token</label>
+                <span class="set-meta">Filled in for you when Connect pairs this browser.</span>
+              </span>
+              <div class="set-row-ctl">
+                <input id="helper-token" class="set-input" type="password" autocomplete="off" spellcheck="false">
+                <button type="button" class="set-btn set-btn-ghost" id="helper-forget">Forget</button>
+              </div>
+            </div>
+            <div class="set-row">
+              <span class="set-row-text">
+                <span class="set-strong">Close helper</span>
+                <span class="set-meta">Switches it off until you next log in or run the installer again.</span>
+              </span>
+              <div class="set-row-ctl"><button type="button" class="set-btn set-btn-danger" id="helper-quit">Close helper</button></div>
+            </div>
+          </div>
+          <p class="set-meta">Nothing is sent to this site except your chat names and last messages. Details: <code>docs/architecture/components/laptop-bot.md</code>.</p>
+        </section>
+      </div>
+    </div>
   </div>
   <script src="{% static 'js/laptop.js' %}" defer></script>
 {% endblock %}

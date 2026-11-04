@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="htmx-config" content='{"includeIndicatorStyles": false, "historyCacheSize": 0}'>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <link rel="stylesheet" href="{% static 'css/settings.css' %}">
   <link rel="manifest" href="/manifest.json">
   <meta name="theme-color" content="#e9ebef">
   <link rel="apple-touch-icon" href="{% static 'img/apple-touch-icon.png' %}">
@@ -15,6 +16,10 @@
   <script src="{% static 'js/app.js' %}" defer></script>
   <script src="{% static 'js/ui.js' %}" defer></script>
   <script src="{% static 'js/pwa.js' %}" defer></script>
+  {% if user.is_authenticated %}
+    <script src="{% static 'js/settings.js' %}" defer></script>
+    <script src="{% static 'js/autoread.js' %}" defer></script>
+  {% endif %}
 </head>
 <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   {% if messages %}
@@ -32,10 +37,10 @@
       <div class="wrap">
         <header class="bar">
           <a href="{% url 'home' %}" class="brand"><span class="logo" aria-hidden="true">&#128293;</span><span>Streak Saver</span></a>
-          <nav class="tabs" aria-label="Main" data-tabs hx-boost="true">
+          <nav class="tabs" aria-label="Main" data-tabs hx-boost="true" hx-target="#main" hx-select="#main" hx-swap="outerHTML">
             <span class="tab-ind" aria-hidden="true"></span>
             {% for item in nav_items %}
-              <a href="{{ item.url }}"{% if nav_section == item.section %} aria-current="page"{% endif %}>{{ item.label }}</a>
+              <a href="{{ item.url }}" data-section="{{ item.section }}"{% if nav_section == item.section %} aria-current="page"{% endif %}>{{ item.label }}</a>
             {% endfor %}
           </nav>
           <div class="me">
@@ -54,6 +59,7 @@
           </div>
         </header>
       </div>
+      <div id="autoread" hidden data-linked="{{ account_linked|yesno:'1,' }}" data-url="http://127.0.0.1:{{ helper_port }}" data-import="{% url 'inbox:import' %}" data-csrf="{{ csrf_token }}"></div>
       <dialog class="profile" id="profile" aria-labelledby="profile-title">
         <form method="dialog" class="profile-close"><button class="card-close" aria-label="Close profile">&times;</button></form>
         <div class="profile-head">
@@ -65,13 +71,13 @@
         <a href="{% url 'inbox:connection' %}" class="btn line block">TikTok settings</a>
       </dialog>
     {% endif %}
-    <main class="main wrap" id="main">
+    <main class="main wrap" id="main" data-section="{{ nav_section }}">
       {% block content %}{% endblock %}
     </main>
     {% if user.is_authenticated %}
-      <nav class="tabbar" aria-label="Main" data-n="{{ nav_items|length }}" hx-boost="true">
+      <nav class="tabbar" aria-label="Main" data-n="{{ nav_items|length }}" hx-boost="true" hx-target="#main" hx-select="#main" hx-swap="outerHTML">
         {% for item in nav_items %}
-          <a href="{{ item.url }}"{% if nav_section == item.section %} aria-current="page"{% endif %}>{{ item.label }}</a>
+          <a href="{{ item.url }}" data-section="{{ item.section }}"{% if nav_section == item.section %} aria-current="page"{% endif %}>{{ item.label }}</a>
         {% endfor %}
       </nav>
     {% endif %}

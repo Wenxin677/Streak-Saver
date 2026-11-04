@@ -25,7 +25,7 @@ class Schedule(models.Model):
     timezone = models.CharField(
         max_length=64, default="UTC", validators=[validate_timezone]
     )
-    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=STICKER)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=EMOJI)
     # Typed as a message when kind is Emoji, or when a sticker can't be sent
     # and the fallback is on.
     text = models.CharField(max_length=20, default="\U0001f525")

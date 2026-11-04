@@ -12,8 +12,10 @@ from django.views.decorators.http import require_GET, require_POST
 
 from inbox import checks, laptop_install, services
 from inbox.adapters import TikTokError
+from inbox.adapters.base import EMOJI
 from inbox.forms import PasteForm, SessionUploadForm
 from streaks import services as streak_services
+from streaks.forms import SendSettingsForm
 from streaks.models import Send
 
 
@@ -200,6 +202,8 @@ def connection(request):
             "paste": paste,
             "upload": upload,
             "send_handles": [chat.handle for chat in todo],
+            "settings_form": SendSettingsForm(instance=schedule),
+            "emoji_only": schedule.kind == EMOJI,
             "helper_port": settings.LAPTOP_HELPER_PORT,
             "helper_command": _helper_command(request),
             "helper_site": _site(request),
