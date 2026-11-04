@@ -97,16 +97,24 @@ def send_emoji(page, sel, box):
         raise SendError("TikTok did not send the message.")
 
 
-def handle_chat(page, sel, handle, dry_run):
-    """Returns "sent", "emoji" (the fallback was used) or raises SendError."""
+def handle_chat(page, sel, handle, dry_run, emoji_only=False):
+    """Returns "sent", "emoji" (the fallback was used) or raises SendError.
+
+    With `emoji_only` the flame emoji is typed as the message and no sticker is
+    tried; that is "sent", because it is what was asked for."""
     from playwright.sync_api import TimeoutError as PlaywrightTimeout  # noqa: PLC0415
 
     open_chat(page, sel, handle)
     try:
         box = page.wait_for_selector(sel.MESSAGE_INPUT, timeout=STEP_WAIT_MS)
         if dry_run:
+            if emoji_only:
+                return "sent"  # the message box is there; nothing else is needed
             if page.query_selector(sel.STICKER_BUTTON) is None:
                 raise SendError("The sticker button was not found.")
+            return "sent"
+        if emoji_only:
+            send_emoji(page, sel, box)
             return "sent"
         try:
             send_sticker(page, sel, box)
@@ -130,7 +138,14 @@ def clean_handles(handles):
 
 
 def send_chats(
-    profile, handles, dry_run, should_stop, *, selectors=None, launcher=scan.launch
+    profile,
+    handles,
+    dry_run,
+    should_stop,
+    *,
+    emoji_only=False,
+    selectors=None,
+    launcher=scan.launch,
 ):
     """Go through `handles`. Returns {sent, emoji, failed: [handle], problem}.
 
@@ -152,7 +167,7 @@ def send_chats(
                     out["problem"] = "Stopped from the Settings page."
                     break
                 try:
-                    kind = handle_chat(page, sel, handle, dry_run)
+                    kind = handle_chat(page, sel, handle, dry_run, emoji_only)
                 except SendError, PlaywrightError:
                     out["failed"].append(handle)
                 else:

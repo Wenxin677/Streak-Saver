@@ -25,6 +25,8 @@ class Chat:
     unread: bool = False
     # Text of the streak badge beside the chat ("🔥 12"), or "" if it has none.
     streak_badge: str = ""
+    # Link to the contact's profile picture, or "".
+    avatar: str = ""
 
 
 # What a send puts in the chat.

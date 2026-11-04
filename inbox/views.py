@@ -46,31 +46,34 @@ def _card(account):
 
 @login_required
 def inbox(request):
-    """The Streaks page: chats with a streak, or the chats without one."""
+    """The Streaks page: chats with a streak, the chats without one, or all."""
     account = services.account_for(request.user)
     all_chats = account.conversations.all()
-    other = request.GET.get("tab") == "other"
+    tab = request.GET.get("tab")
+    tab = tab if tab in ("all", "other") else "streaks"
     streak_chats = all_chats.filter(streak_days__gt=0)
     other_chats = all_chats.filter(streak_days=0)
-    done = set()
-    if not other:
-        schedule = streak_services.schedule_for(account)
-        today = streak_services.local_now(schedule).date()
-        done = set(
-            Send.objects.filter(conversation__in=streak_chats, day=today)
-            .exclude(status=Send.Status.FAILED)
-            .values_list("conversation_id", flat=True)
-        )
+    shown = {"all": all_chats, "other": other_chats, "streaks": streak_chats}[tab]
+    schedule = streak_services.schedule_for(account)
+    today = streak_services.local_now(schedule).date()
+    done = set(
+        Send.objects.filter(conversation__in=shown, day=today)
+        .exclude(status=Send.Status.FAILED)
+        .values_list("conversation_id", flat=True)
+    )
     return render(
         request,
         "inbox/inbox.html",
         {
             "account": account,
-            "chats": other_chats if other else streak_chats,
-            "other": other,
+            "chats": shown,
+            "tab": tab,
+            "other": tab == "other",
             "streak_total": streak_chats.count(),
             "other_total": other_chats.count(),
+            "all_total": all_chats.count(),
             "done": done,
+            "helper_port": settings.LAPTOP_HELPER_PORT,
             **_check_panel(account),
         },
     )

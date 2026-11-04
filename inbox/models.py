@@ -60,6 +60,9 @@ class Conversation(models.Model):
     seen_at = models.DateTimeField()  # last check that listed this chat
     # The owner left this chat out of the daily message.
     send_paused = models.BooleanField(default=False)
+    # The contact's profile picture, as TikTok's CDN link (checked by
+    # inbox.services.clean_avatar); empty when the scan found none.
+    avatar_url = models.URLField(max_length=1000, blank=True)
 
     class Meta:
         ordering = ["-streak_days", "-last_message_at", "-pk"]

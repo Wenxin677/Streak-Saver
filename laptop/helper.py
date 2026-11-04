@@ -421,6 +421,9 @@ class HelperCore:
         if not isinstance(data, dict) or not isinstance(data.get("dry_run"), bool):
             return Response(400, {"error": "dry_run must be true or false."})
         handles = None
+        emoji_only = data.get("emoji", False)
+        if not isinstance(emoji_only, bool) or (emoji_only and "handles" not in data):
+            return Response(400, {"error": "emoji must be true or false."})
         if "handles" in data:  # the browser-window way: no pictures needed
             handles = sender.clean_handles(data["handles"])
             if handles is None or not self.send_chats:
@@ -443,7 +446,9 @@ class HelperCore:
             self._running = True
             self._stop.clear()
             self._thread = threading.Thread(
-                target=self._work, args=(data["dry_run"], handles), daemon=True
+                target=self._work,
+                args=(data["dry_run"], handles, emoji_only),
+                daemon=True,
             )
             self._thread.start()
         return Response(202, {"started": True, "dry_run": data["dry_run"]})
@@ -511,10 +516,10 @@ class HelperCore:
                 "problem": problem,
             }
 
-    def _work(self, dry_run, handles=None):
+    def _work(self, dry_run, handles=None, emoji_only=False):
         try:
             if handles is not None:
-                last = self._work_handles(dry_run, handles)
+                last = self._work_handles(dry_run, handles, emoji_only)
             else:
                 last = self._work_pictures(dry_run)
         except scan.ScanError as exc:
@@ -536,8 +541,11 @@ class HelperCore:
             "problem": problem,
         }
 
-    def _work_handles(self, dry_run, handles):
-        out = self.send_chats(dry_run, self._stop.is_set, handles)
+    def _work_handles(self, dry_run, handles, emoji_only=False):
+        if emoji_only:  # only passed when asked for, so older callers still work
+            out = self.send_chats(dry_run, self._stop.is_set, handles, emoji_only=True)
+        else:
+            out = self.send_chats(dry_run, self._stop.is_set, handles)
         return {
             "dry_run": dry_run,
             "ok": not out["failed"] and not out["problem"],
@@ -612,9 +620,13 @@ def make_server(core, port):
 
 
 def real_sender():
-    def run(dry_run, should_stop, handles):
+    def run(dry_run, should_stop, handles, emoji_only=False):
         return sender.send_chats(
-            config_dir() / "tiktok-profile", handles, dry_run, should_stop
+            config_dir() / "tiktok-profile",
+            handles,
+            dry_run,
+            should_stop,
+            emoji_only=emoji_only,
         )
 
     return run

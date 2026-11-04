@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Streaks - Streak Saver{% endblock %}
 {% block content %}
   <section class="intro">
@@ -11,13 +12,15 @@
     {% if account.is_connected %}{% include "inbox/_check_panel.html" %}{% endif %}
     {% if account.linked %}<p class="help">TikTok's web page does not show streaks. <a href="{% url 'inbox:edit' %}">Pick which chats have a streak</a>, or press Connect on <a href="{% url 'inbox:connection' %}">Settings</a> to read your chats again.</p>{% endif %}
     <nav class="seg compact" aria-label="Filter">
-      <a href="{% url 'inbox:inbox' %}"{% if not other %} aria-current="page"{% endif %}>Streaks <span class="n">{{ streak_total }}</span></a>
-      <a href="?tab=other"{% if other %} aria-current="page"{% endif %}>No streak <span class="n">{{ other_total }}</span></a>
+      <a href="{% url 'inbox:inbox' %}"{% if tab == 'streaks' %} aria-current="page"{% endif %}>Streaks <span class="n">{{ streak_total }}</span></a>
+      <a href="?tab=other"{% if tab == 'other' %} aria-current="page"{% endif %}>No streak <span class="n">{{ other_total }}</span></a>
+      <a href="?tab=all"{% if tab == 'all' %} aria-current="page"{% endif %}>All chats <span class="n">{{ all_total }}</span></a>
     </nav>
-    <section class="card pad list-card" aria-label="{% if other %}Chats without a streak{% else %}Chats with a streak{% endif %}">
+    <p class="helper-status" id="chat-send-status" role="status" aria-live="polite" hidden></p>
+    <section class="card pad list-card" id="chat-list" data-helper="http://127.0.0.1:{{ helper_port }}" data-sends="{% url 'inbox:record_sends' %}" data-csrf="{{ csrf_token }}" aria-label="{% if tab == 'other' %}Chats without a streak{% elif tab == 'all' %}All chats{% else %}Chats with a streak{% endif %}">
       {% for chat in chats %}
         <div class="convo rise{% if chat.unread %} unread{% endif %}">
-          <span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}</span>
+          <span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}{% if chat.avatar_url %}<img src="{{ chat.avatar_url }}" alt="" width="40" height="40" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
           <span class="convo-text"><b>{{ chat.name }}{% if chat.is_group %} <span class="tag group">Group</span>{% endif %}</b><small>{{ chat.preview }}</small></span>
           <span class="convo-meta">
             {% if chat.has_streak %}
@@ -27,15 +30,19 @@
                 {% csrf_token %}
                 <button type="submit" class="btn sm line">{% if chat.send_paused %}Resume{% else %}Pause{% endif %}</button>
               </form>
+            {% elif tab == 'all' %}
+              <span class="state">No streak</span>
             {% endif %}
+            {% if account.linked %}<button type="button" class="btn sm" data-send-chat data-handle="{{ chat.handle }}" data-name="{{ chat.name }}"{% if chat.pk in done %} data-sent="1"{% endif %}>Send now</button>{% endif %}
           </span>
         </div>
       {% empty %}
         <div class="empty">
-          <b>{% if other %}Every chat has a streak{% else %}No streaks yet{% endif %}</b>
+          <b>{% if tab == 'other' %}Every chat has a streak{% elif tab == 'all' %}No chats yet{% else %}No streaks yet{% endif %}</b>
           <p>{% if not account.linked %}<a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% elif account.is_connected and not account.checked_at %}Nothing has been read yet. Press Check inbox now.{% else %}<a href="{% url 'inbox:edit' %}">Pick which chats have a streak</a>.{% endif %}</p>
         </div>
       {% endfor %}
     </section>
   </div>
+  <script src="{% static 'js/chat-send.js' %}" defer></script>
 {% endblock %}

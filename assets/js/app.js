@@ -33,3 +33,22 @@ document.addEventListener("htmx:afterSettle", (event) => {
   startToasts();
   detectTimezone();
 });
+// A profile picture that fails to load (an expired link) is hidden, so the
+// letter underneath shows. `error` does not bubble, hence the capture. A picture
+// that failed before this script ran is caught by the check below.
+document.addEventListener(
+  "error",
+  (event) => {
+    if (event.target.matches && event.target.matches("img[data-avatar]")) {
+      event.target.classList.add("failed");
+    }
+  },
+  true,
+);
+function hideBrokenAvatars() {
+  document.querySelectorAll("img[data-avatar]").forEach((img) => {
+    if (img.complete && img.naturalWidth === 0) img.classList.add("failed");
+  });
+}
+window.addEventListener("DOMContentLoaded", hideBrokenAvatars);
+document.addEventListener("htmx:afterSettle", hideBrokenAvatars);

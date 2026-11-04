@@ -20,6 +20,11 @@ CHAT_LIST = (
 )
 # Inside a row: the link to the contact's profile; its @user is the stable key.
 CHAT_PROFILE_LINK = 'a[href*="/@"]'
+# Inside a row: the contact's profile picture (an <img> with an https link).
+CHAT_AVATAR = (
+    '[data-e2e*="avatar" i] img[src^="http"], img[class*="Avatar" i][src^="http"], '
+    'img[src^="http"]'
+)
 # Inside a row: the last message and its time.
 CHAT_PREVIEW = '[data-e2e="chat-lastmsg"], [class*="LastMessage"], [class*="PText"]'
 # The box you type in, once a chat is open.
@@ -49,7 +54,10 @@ SESSION_COOKIE = "sessionid"
 # the last message are excluded,
 # so a contact typing "🔥 99" cannot fake a streak (inbox/streak.py).
 READ_ROWS = """
-(found, [nameSel, handleSel, previewSel, limit, linkSel = 'a[href*="/@"]']) => {
+(found, [
+  nameSel, handleSel, previewSel, limit,
+  linkSel = 'a[href*="/@"]', avatarSel = 'img[src^="http"]',
+]) => {
   const text = (el) => (el ? el.textContent.trim() : "");
   const flame = /^\\s*(\\u{1F525}\\s*\\d{1,4}|\\d{1,4}\\s*\\u{1F525})\\s*$/u;
   return found.slice(0, limit).map((row) => {
@@ -81,8 +89,10 @@ READ_ROWS = """
     }
     const a = row.querySelector(linkSel);
     const m = /@([A-Za-z0-9._-]+)/.exec(a ? a.getAttribute("href") || "" : "");
+    const img = row.querySelector(avatarSel);
     return {
       name,
+      avatar: img ? img.getAttribute("src") || "" : "",
       link: m ? m[1] : "",
       handle: text(row.querySelector(handleSel)),
       preview: text(row.querySelector(previewSel)),

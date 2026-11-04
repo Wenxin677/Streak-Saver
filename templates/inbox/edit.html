@@ -13,7 +13,7 @@
         <input type="hidden" name="picker" value="1">
         {% for chat in chats %}
           <div class="convo edit-row">
-            <span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}</span>
+            <span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}{% if chat.avatar_url %}<img src="{{ chat.avatar_url }}" alt="" width="40" height="40" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
             <span class="convo-text"><b>{{ chat.name }}</b><small>{{ chat.preview }}</small></span>
             <span class="edit-fields">
               <label class="edit-check"><input type="checkbox" name="streak-{{ chat.pk }}"{% if chat.streak_days %} checked{% endif %} aria-label="{{ chat.name }} has a streak"> Streak</label>

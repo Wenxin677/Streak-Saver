@@ -4,7 +4,8 @@ The Settings page's Connect button asks the helper to run this. It opens a real
 browser window on TikTok's Messages page. The first time, you sign in in that
 window; the window keeps its own login in a folder on this laptop, so later
 scans need no sign-in. It scrolls the chat list to the end, reads every chat's
-name, @name and last message, closes the window and hands the list to the page.
+name, @name, last message and profile picture link, closes the window and hands
+the list to the page.
 
 Nothing here sends a message, and no password or cookie ever leaves the laptop:
 the page only gets the chat list.
@@ -59,6 +60,13 @@ def chat_key(link, at, name):
     return (f"@{link}" if link else at or name)[:200]
 
 
+def _avatar(value):
+    """The picture link as read, only if it is an https link (the site checks the
+    host again); anything else becomes ""."""
+    ok = isinstance(value, str) and value.startswith("https://") and len(value) <= 1000
+    return value if ok else ""
+
+
 def chats_from_rows(rows):
     """Rows as read from the page -> [{handle, name, preview}], repeats dropped."""
     chats = []
@@ -74,6 +82,7 @@ def chats_from_rows(rows):
                 "handle": handle,
                 "name": name or handle,
                 "preview": (row.get("preview") or "")[:300],
+                "avatar": _avatar(row.get("avatar")),
             }
         )
     return chats
@@ -108,6 +117,7 @@ def read_chats(page, sel):
             sel.CHAT_PREVIEW,
             MAX_CHATS,
             sel.CHAT_PROFILE_LINK,
+            getattr(sel, "CHAT_AVATAR", 'img[src^="http"]'),
         ],
     )
     return chats_from_rows(rows)

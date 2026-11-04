@@ -85,6 +85,18 @@ class SenderPageTests(unittest.TestCase):
         )
         self.assertEqual((kind, messages), ("sent", []))
 
+    def test_emoji_only_types_the_flame_and_skips_the_sticker(self):
+        kind, messages = self.run_page(
+            lambda p, s: sender.handle_chat(p, s, "@mia", False, emoji_only=True)
+        )
+        self.assertEqual((kind, messages), ("sent", [sender.EMOJI_TEXT]))
+
+    def test_an_emoji_only_dry_run_sends_nothing(self):
+        kind, messages = self.run_page(
+            lambda p, s: sender.handle_chat(p, s, "@mia", True, emoji_only=True)
+        )
+        self.assertEqual((kind, messages), ("sent", []))
+
     def test_a_chat_that_is_gone_is_an_error(self):
         with self.assertRaises(sender.SendError):
             self.run_page(lambda p, s: sender.handle_chat(p, s, "@nobody", False))

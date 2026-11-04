@@ -133,8 +133,9 @@ class FakeSend:
         self.error = error
         self.calls = []
 
-    def __call__(self, dry_run, should_stop, handles):
+    def __call__(self, dry_run, should_stop, handles, emoji_only=False):
         self.calls.append((dry_run, handles))
+        self.emoji_only = emoji_only
         if self.error:
             raise self.error
         return self.out
@@ -192,6 +193,34 @@ class SendByHandlesTests(CoreCase):
         self.run_handles(["@mia"])
         self.core.wait(5)
         self.assertNotIn("secret", self.call("GET", "/result").body["problem"])
+
+    def run_emoji(self, handles, emoji):
+        body = json.dumps(
+            {"dry_run": False, "handles": handles, "emoji": emoji}
+        ).encode()
+        return self.call("POST", "/run", post_headers(body), body)
+
+    def test_emoji_only_is_passed_to_the_sender(self):
+        self.make_send()
+        self.assertEqual(self.run_emoji(["@mia"], True).status, 202)
+        self.core.wait(5)
+        self.assertTrue(self.fake.emoji_only)
+
+    def test_the_sticker_way_is_the_default(self):
+        self.make_send()
+        self.run_handles(["@mia"])
+        self.core.wait(5)
+        self.assertFalse(self.fake.emoji_only)
+
+    def test_emoji_must_be_a_true_or_false_and_needs_handles(self):
+        self.make_send()
+        for bad in ("yes", 1, None):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.run_emoji(["@mia"], bad).status, 400)
+        body = json.dumps({"dry_run": False, "emoji": True}).encode()
+        response = self.call("POST", "/run", post_headers(body), body)
+        self.assertEqual(response.status, 400)
+        self.assertEqual(self.fake.calls, [])
 
     def test_the_old_picture_run_still_asks_for_pictures(self):
         self.make_send()
