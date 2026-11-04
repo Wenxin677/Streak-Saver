@@ -42,6 +42,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-04-faster-tab-switching.md](changes/2026/2026-11-04-faster-tab-switching.md): `pending()` reads today's sends in one query, not two per chat, so every tab runs about 10-17 queries instead of ~90.
 - [changes/2026/2026-11-04-edit-streak-days.md](changes/2026/2026-11-04-edit-streak-days.md): an Edit button on each streak chat in the list changes its number of days.
 - [changes/2026/2026-11-04-picker-tile-grid.md](changes/2026/2026-11-04-picker-tile-grid.md): the streak picker is a grid of tiles; tap to light a streak, search, All / Lit, sticky Save bar.
 - [changes/2026/2026-11-04-hide-non-chats-on-page-open.md](changes/2026/2026-11-04-hide-non-chats-on-page-open.md): non-chat rows stored earlier are hidden when the Streaks page opens, not only on the next read.
