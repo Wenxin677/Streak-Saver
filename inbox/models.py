@@ -1,6 +1,9 @@
 from django.conf import settings
 from django.db import models
 
+# A chat with no known place in TikTok's list goes after every read chat.
+UNPLACED = 1_000_000
+
 
 class TikTokAccount(models.Model):
     """A TikTok account a user connects. A user can link more than one; each keeps
@@ -65,12 +68,15 @@ class Conversation(models.Model):
     # The owner took this chat off the list (it has no streak). Kept as a row so a
     # later read of TikTok does not bring it back.
     removed = models.BooleanField(default=False)
+    # Where the chat was in TikTok's list at the last read (0 is the top). A chat
+    # the last read did not list keeps its old place; a chat never read sorts last.
+    position = models.PositiveIntegerField(default=UNPLACED)
     # A chat a later read found that the owner has not looked at yet; cleared when
     # the owner saves the streak picker.
     is_new = models.BooleanField(default=False)
 
     class Meta:
-        ordering = ["-streak_days", "-last_message_at", "-pk"]
+        ordering = ["-streak_days", "position", "-last_message_at", "-pk"]
         constraints = [
             models.UniqueConstraint(
                 fields=["account", "handle"], name="one_conversation_per_handle"
