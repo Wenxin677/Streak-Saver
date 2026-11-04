@@ -13,7 +13,7 @@
         {% endif %}
       </p>
       <div class="hero-cta">
-        {% if account.is_connected %}<a href="#send-panel" class="btn lg">Send now</a>{% elif account.linked %}<a href="{% url 'inbox:connection' %}#helper" class="btn lg">Send now</a>{% else %}<a href="{% url 'inbox:connection' %}" class="btn lg">Connect TikTok</a>{% endif %}
+        {% if account.linked %}{% include "streaks/_send_all.html" %}{% else %}<a href="{% url 'inbox:connection' %}" class="btn lg">Connect TikTok</a>{% endif %}
         <a href="{% url 'inbox:inbox' %}" class="btn lg line">See your streaks</a>
       </div>
     </div>
@@ -42,15 +42,8 @@
           <span class="v">{% if chat.send_paused %}Paused{% endif %}</span>
         </a>
       {% empty %}
-        <div class="empty"><b>Nothing to save</b><p>{% if account.checked_at %}The last check found no chat with a streak.{% else %}The inbox hasn't been checked yet. Press Send now and it is checked first.{% endif %}</p></div>
+        <div class="empty"><b>Nothing to save</b><p>{% if account.checked_at %}The last check found no chat with a streak.{% else %}Your chats haven't been read yet. <a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p></div>
       {% endfor %}
     </section>
-  </div>
-
-  <div class="narrow stack">
-    {% if account.last_error %}
-      <p class="alert alert-error" role="alert">{{ account.last_error }}</p>
-    {% endif %}
-    {% include "streaks/_send_panel.html" %}
   </div>
 {% endblock %}

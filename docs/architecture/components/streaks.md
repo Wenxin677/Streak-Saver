@@ -26,6 +26,8 @@ The job is `services.send_today(account, schedule)`: take the lock, check the in
 
 ## Send now
 
+**Since 2026-11-04 the Send now button on the pages (dashboard hero, Streaks) is one button that sends from the laptop** (`assets/js/send-all.js`, [change note](../../changes/2026/2026-11-04-one-send-now-button.md)); the server-side flow below has no page that starts it.
+
 `views.send_now` (POST, login required) calls `runs.start(account)`: it creates a `SendRun` and starts a daemon thread (`runs.launcher`), then returns at once. The thread runs `runs.execute`, which calls `send_today`, records `done` or `failed` with a safe summary (`TikTokError.user_message`, or a generic text for anything unexpected), and closes its database connection. Chromium is started only inside the connector's first use and closed in a `finally`.
 
 The Send now card polls `send-now/status/` every 2 s (htmx) while the run is going; when it ends, the response carries `HX-Refresh` so the lists reload. Result rows per chat: sent, sent as emoji, failed (with the safe error), skipped (already sent today, or out of retries). Pressing the button during a run just shows the run. Not connected: the card links to the TikTok tab.

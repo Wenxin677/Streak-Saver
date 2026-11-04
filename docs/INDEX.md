@@ -41,6 +41,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-04-one-send-now-button.md](changes/2026/2026-11-04-one-send-now-button.md): one Send now button (dashboard and Streaks) sends to every streak chat from the laptop; the server-side "signed you out" path is no longer used by any page.
 - [changes/2026/2026-11-04-settings-redesign-trim-dashboard.md](changes/2026/2026-11-04-settings-redesign-trim-dashboard.md): Settings in the Reel Generator's look with sections, dashboard trimmed to the top figures, Auto-reply page removed, fire emoji by default, chats read when the site opens, tab switches swap only the page body.
 - [changes/2026/2026-11-04-send-now-per-chat-all-chats-avatars.md](changes/2026/2026-11-04-send-now-per-chat-all-chats-avatars.md): Send now button on every chat (flame via the laptop), an All chats tab, profile pictures from the scan.
 - [changes/2026/2026-11-04-send-from-connect-window.md](changes/2026/2026-11-04-send-from-connect-window.md): Run on my laptop sends from the Connect window; no pictures, results logged as Sent today.

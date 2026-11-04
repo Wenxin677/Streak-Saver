@@ -1,0 +1,2 @@
+{{ send_handles|json_script:"send-all-handles" }}
+<button type="button" class="btn lg" data-send-all data-helper="http://127.0.0.1:{{ helper_port }}" data-sends="{% url 'inbox:record_sends' %}" data-csrf="{{ csrf_token }}" data-emoji="{{ emoji_only|yesno:'1,' }}">Send now</button>

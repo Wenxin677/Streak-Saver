@@ -38,8 +38,9 @@ class InboxViewTests(TestCase):
         body = self.client.get(url).content.decode()
         self.assertIn("Mia", body)
         self.assertIn("Sam", body)
-        self.assertEqual(body.count("data-send-chat"), 2)
-        self.assertIn('data-handle="@sam"', body)
+        # One Send now button for the page, not one per chat.
+        self.assertEqual(body.count("data-send-all"), 1)
+        self.assertNotIn("data-send-chat", body)
 
     def test_an_unknown_tab_shows_the_streaks(self):
         self.client.login(username="ana", password=PASSWORD)
@@ -47,7 +48,7 @@ class InboxViewTests(TestCase):
         self.assertIn("Mia", body)
         self.assertNotIn("Sam", body)
 
-    def test_a_chat_sent_to_today_is_marked_so_the_button_asks_first(self):
+    def test_send_now_lists_only_the_chats_not_sent_to_today(self):
         from streaks import services as streak_services
         from streaks.models import Send
 
@@ -55,12 +56,13 @@ class InboxViewTests(TestCase):
         schedule = streak_services.schedule_for(account)
         today = streak_services.local_now(schedule).date()
         mia = account.conversations.get(handle="@mia")
+        self.client.login(username="ana", password=PASSWORD)
+        url = reverse("inbox:inbox")
+        self.assertEqual(self.client.get(url).context["send_handles"], ["@mia"])
         Send.objects.create(
             conversation=mia, day=today, status=Send.Status.SENT, streak_days=5
         )
-        self.client.login(username="ana", password=PASSWORD)
-        body = self.client.get(reverse("inbox:inbox") + "?tab=all").content.decode()
-        self.assertEqual(body.count("data-sent="), 1)
+        self.assertEqual(self.client.get(url).context["send_handles"], [])
 
     def test_another_users_chats_are_never_shown(self):
         make_account("bob")
