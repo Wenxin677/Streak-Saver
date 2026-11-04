@@ -6,14 +6,23 @@ only on 127.0.0.1, and starts streak_bot when the Settings page asks it to.
     uv run --group laptop python laptop/helper.py --site https://YOUR-SITE
     uv run --group laptop python laptop/helper.py capture
 
-Or double-click laptop/start-helper.command (Mac) or laptop/start-helper.bat
-(Windows). The site address is remembered after the first start.
+One-time setup: double-click laptop/install.command (Mac) or laptop/install.bat
+(Windows). It runs `install` below: remembers the site address, makes the
+token, starts the helper at every login, cuts the pictures if they are missing
+and opens the Settings page, which pairs itself with the helper. The Connect
+button there does the rest.
 
-The first start makes a random token, saves it in your config folder (mode 600)
-and prints it once. Paste it into the Settings page. Every request must carry
-that token and come from the page at --site, and the Host header must be the
-loopback address, so a stranger's web page (or a DNS-rebinding trick) cannot
-make the mouse click.
+    uv run --group laptop python laptop/helper.py install
+    uv run --group laptop python laptop/helper.py uninstall
+    uv run --group laptop python laptop/helper.py pair
+
+laptop/start-helper.command and .bat still start it by hand in a window.
+
+The first start makes a random token and saves it in your config folder (mode
+600). The Settings page gets it once, from /pair, during a short window that
+`install` or `pair` opens. Every other request must carry that token and come
+from the page at --site, and the Host header must be the loopback address, so a
+stranger's web page (or a DNS-rebinding trick) cannot make the mouse click.
 
 `capture` is a wizard that cuts the three pictures the bot needs from your
 screen (see docs/architecture/components/laptop-bot.md).
@@ -24,11 +33,15 @@ import hmac
 import importlib.util
 import json
 import os
+import plistlib
 import secrets
+import shutil
+import subprocess
 import sys
 import threading
 import time
 import traceback
+import webbrowser
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -50,6 +63,10 @@ TOKEN_MIN_LENGTH = 32
 MIN_SIDE = 8
 MAX_SIDE = 400
 COUNTDOWN = 5
+# After `install` or `pair`, the Settings page may fetch the token once, this long.
+PAIR_WINDOW = 600
+SETTINGS_PATH = "/inbox/tiktok/"
+LABEL = "com.streaksaver.helper"
 # Quit waits this long for a stopped run to close its tab before shutting down.
 QUIT_WAIT = 20
 
@@ -130,6 +147,24 @@ def resolve_site(given, path, ask=None):
     return site
 
 
+def arm_pairing(path, now=None):
+    """Open the pairing window: the page may fetch the token once, soon."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(str(int(time.time() if now is None else now)) + "\n")
+
+
+def claim_pairing(path, now=None, window=PAIR_WINDOW):
+    """True once per `arm_pairing`, and only while the window is open."""
+    try:
+        stamp = int(path.read_text(encoding="utf-8").strip())
+        path.unlink()  # whoever removes the file wins; a second caller fails
+    except FileNotFoundError, ValueError, OSError:
+        return False
+    return 0 <= (time.time() if now is None else now) - stamp <= window
+
+
 # ----- the request logic (no sockets) ------------------------------------
 
 
@@ -167,10 +202,13 @@ class HelperCore:
         port=DEFAULT_PORT,
         gui_installed=None,
         on_quit=None,
+        pair_claim=None,
     ):
         if len(token) < TOKEN_MIN_LENGTH:
             raise ValueError("token too short")
+        self._token_text = token
         self._token = token.encode("utf-8")
+        self.pair_claim = pair_claim
         self.site = normalise_origin(site)
         self.images = Path(images)
         self.run_bot = run_bot
@@ -228,6 +266,11 @@ class HelperCore:
                     "Access-Control-Max-Age": "600",
                 },
             )
+        if (method, path) == ("GET", "/pair"):
+            # No token yet: the window `install`/`pair` opened is the proof.
+            if self.pair_claim and self.pair_claim():
+                return Response(200, {"token": self._token_text}, cors)
+            return self._denied(cors)
         if not self._token_ok(headers):
             return self._denied(cors)
         route = {
@@ -238,7 +281,7 @@ class HelperCore:
             ("POST", "/quit"): lambda: self._quit(),
         }.get((method, path))
         if route is None:
-            known = path in ("/status", "/result", "/run", "/stop", "/quit")
+            known = path in ("/status", "/result", "/run", "/stop", "/quit", "/pair")
             response = Response(405 if known else 404, {"error": "Not available."})
         else:
             response = route()
@@ -501,6 +544,195 @@ def capture(folder, screen, *, ask=input, say=print, sleep=time.sleep):
     return 0 if all(saved) and not left else 1
 
 
+# ----- start at login (install / uninstall / pair) ------------------------
+
+
+def project_root():
+    return Path(__file__).resolve().parent.parent
+
+
+def service_args(uv, port):
+    args = [str(uv), "run", "--group", "laptop", "python", "laptop/helper.py"]
+    if port != DEFAULT_PORT:
+        args += ["--port", str(port)]
+    return args
+
+
+def mac_plist(uv, root, port, log, path_env):
+    """A LaunchAgent: start at login, restart after a crash, not after Quit."""
+    return plistlib.dumps(
+        {
+            "Label": LABEL,
+            "ProgramArguments": service_args(uv, port),
+            "WorkingDirectory": str(root),
+            "EnvironmentVariables": {"PATH": path_env},
+            "RunAtLoad": True,
+            "KeepAlive": {"SuccessfulExit": False},
+            "ThrottleInterval": 30,
+            "StandardOutPath": str(log),
+            "StandardErrorPath": str(log),
+        }
+    )
+
+
+def windows_script(uv, root, port):
+    """A Startup-folder script that runs the helper with no window."""
+    for value in (uv, root):
+        if '"' in str(value):
+            raise ValueError("A path with a double quote cannot be used.")
+    tail = " ".join(service_args("", port)[1:])
+    command = f'""{uv}"" {tail}'
+    return (
+        'CreateObject("WScript.Shell").Run '
+        f'"cmd /c cd /d ""{root}"" && {command}", 0, False\r\n'
+    )
+
+
+def autostart_path(platform, environ, home):
+    if platform == "darwin":
+        return home / "Library" / "LaunchAgents" / f"{LABEL}.plist"
+    if platform == "win32" and environ.get("APPDATA"):
+        startup = Path(environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs"
+        return startup / "Startup" / "StreakSaverHelper.vbs"
+    return None
+
+
+def install_autostart(*, platform, uv, root, port, config, environ, home, run):
+    """Write the start-at-login file and start the helper now. Returns the path.
+
+    `run` is subprocess.run (a fake in tests). Raises OSError/ValueError with a
+    sentence for the owner when the platform is not supported.
+    """
+    path = autostart_path(platform, environ, home)
+    if path is None:
+        raise ValueError(
+            "Starting at login is set up for Mac and Windows only. "
+            "Use laptop/start-helper instead."
+        )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if platform == "darwin":
+        config.mkdir(parents=True, exist_ok=True, mode=0o700)
+        data = mac_plist(uv, root, port, config / "helper.log", environ.get("PATH", ""))
+        path.write_bytes(data)
+        target = f"gui/{os.getuid()}"
+        run(["launchctl", "bootout", f"{target}/{LABEL}"], capture_output=True)
+        run(["launchctl", "bootstrap", target, str(path)], check=True)
+    else:
+        path.write_text(windows_script(uv, root, port), encoding="utf-8")
+        run(["wscript", str(path)], check=True)
+    return path
+
+
+def remove_autostart(*, platform, environ, home, run):
+    """Stop the helper and delete the start-at-login file. True if one existed."""
+    path = autostart_path(platform, environ, home)
+    if path is None or not path.exists():
+        return False
+    if platform == "darwin":
+        run(["launchctl", "bootout", f"gui/{os.getuid()}/{LABEL}"], capture_output=True)
+    path.unlink()
+    return True
+
+
+def stop_running_helper(port, token, site):
+    """Ask a helper that is already running to quit, so the new one can start."""
+    import http.client
+
+    try:
+        connection = http.client.HTTPConnection(HOST, port, timeout=3)
+        connection.request(
+            "POST",
+            "/quit",
+            headers={"Origin": site, "Authorization": f"Bearer {token}"},
+        )
+        connection.getresponse().read()
+        connection.close()
+    except OSError:
+        return False
+    time.sleep(1.5)
+    return True
+
+
+def open_settings(site, config):
+    """Open the Settings page; its Connect button fetches the token once."""
+    arm_pairing(config / "helper-pair")
+    return webbrowser.open(site + SETTINGS_PATH)
+
+
+def install(args):
+    uv = shutil.which("uv")
+    if not uv:
+        print("uv is not installed. See https://docs.astral.sh/uv/ and try again.")
+        return 2
+    config = config_dir()
+    try:
+        site = resolve_site(
+            args.site, config / "helper-site", input if sys.stdin.isatty() else None
+        )
+    except ValueError as exc:
+        print(exc)
+        return 2
+    token, _ = load_or_create_token(config / "helper-token")
+    stop_running_helper(args.port, token, site)
+    try:
+        path = install_autostart(
+            platform=sys.platform,
+            uv=uv,
+            root=project_root(),
+            port=args.port,
+            config=config,
+            environ=os.environ,
+            home=Path.home(),
+            run=subprocess.run,
+        )
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        print(f"Could not set up starting at login: {exc}")
+        return 2
+    print(f"The helper will start whenever you log in ({path}). It is running now.")
+    missing = streak_bot.missing_images(args.images)
+    if missing and sys.stdin.isatty():
+        print("\nNow the pictures the bot looks for.")
+        capture(args.images, streak_bot.RealScreen(args.confidence))
+    open_settings(site, config)
+    print(
+        f"Opened {site}{SETTINGS_PATH}. Press Connect there. You can close this window."
+    )
+    return 0
+
+
+def uninstall(args):
+    config = config_dir()
+    removed = remove_autostart(
+        platform=sys.platform,
+        environ=os.environ,
+        home=Path.home(),
+        run=subprocess.run,
+    )
+    try:
+        token = (config / "helper-token").read_text(encoding="utf-8").strip()
+        site = (config / "helper-site").read_text(encoding="utf-8").strip()
+        stop_running_helper(args.port, token, site)
+    except OSError:
+        pass
+    print("Starting at login removed." if removed else "Nothing was installed.")
+    return 0
+
+
+def pair(args):
+    config = config_dir()
+    try:
+        site = resolve_site(
+            args.site, config / "helper-site", input if sys.stdin.isatty() else None
+        )
+    except ValueError as exc:
+        print(exc)
+        return 2
+    load_or_create_token(config / "helper-token")
+    open_settings(site, config)
+    print(f"Opened {site}{SETTINGS_PATH}. Press Connect there.")
+    return 0
+
+
 # ----- command line ------------------------------------------------------
 
 
@@ -529,20 +761,18 @@ def serve(args):
         images=args.images,
         run_bot=real_runner(args.images, args.confidence),
         port=args.port,
+        pair_claim=lambda: claim_pairing(config_dir() / "helper-pair"),
     )
     try:
         server = make_server(core, args.port)
     except OSError as exc:
-        print(f"Cannot listen on {HOST}:{args.port}: {exc.strerror}")
-        return 2
+        # Most likely the helper is already running (started at login).
+        print(f"Cannot listen on {HOST}:{args.port}: {exc.strerror}. Already running?")
+        return 0
     core.on_quit = lambda: threading.Thread(
         target=_shut_down, args=(core, server), daemon=True
     ).start()
-    if created:
-        print("Paste this token into the Settings page (shown once):")
-        print(token)
-    else:
-        print(f"Token: the one saved in {token_path}")
+    print(f"Token: {'created in' if created else 'the one saved in'} {token_path}")
     missing = streak_bot.missing_images(args.images)
     if missing:
         names = ", ".join(missing)
@@ -561,7 +791,10 @@ def serve(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
-        "command", nargs="?", choices=("serve", "capture"), default="serve"
+        "command",
+        nargs="?",
+        choices=("serve", "capture", "install", "uninstall", "pair"),
+        default="serve",
     )
     parser.add_argument(
         "--site", help="the Settings page's origin, https://... (remembered)"
@@ -572,7 +805,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "capture":
         return capture(args.images, streak_bot.RealScreen(args.confidence))
-    return serve(args)
+    handlers = {"install": install, "uninstall": uninstall, "pair": pair}
+    return handlers.get(args.command, serve)(args)
 
 
 if __name__ == "__main__":

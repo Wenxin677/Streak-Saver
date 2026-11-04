@@ -628,3 +628,178 @@ class WizardTests(TestCase):
         code, folder, _ = self.run_wizard(box * 3, answers, folder)
         self.assertEqual((folder / "streak.png").read_bytes(), b"old")
         self.assertEqual(code, 1)
+
+
+class PairingTests(CoreCase):
+    def test_pair_gives_the_token_once_when_the_window_is_open(self):
+        self.make()
+        opened = [True]
+        self.core.pair_claim = lambda: opened.pop() if opened else False
+        headers = good_headers(authorization=None)
+        first = self.call("GET", "/pair", headers)
+        self.assertEqual((first.status, first.body), (200, {"token": TOKEN}))
+        self.assertEqual(first.headers["Access-Control-Allow-Origin"], SITE)
+        self.assertEqual(self.call("GET", "/pair", headers).status, 403)
+
+    def test_pair_is_refused_when_no_window_was_opened(self):
+        self.make()
+        for claim in (None, lambda: False):
+            self.core.pair_claim = claim
+            response = self.call("GET", "/pair", good_headers(authorization=None))
+            self.assertEqual((response.status, response.body), (403, None))
+
+    def test_pair_still_needs_the_site_origin_and_a_loopback_host(self):
+        self.make()
+        self.core.pair_claim = lambda: self.fail("must not claim")
+        for headers in (
+            good_headers(authorization=None, origin="https://evil.example"),
+            good_headers(authorization=None, origin=None),
+            good_headers(authorization=None, host="evil.example"),
+        ):
+            self.assertEqual(self.call("GET", "/pair", headers).status, 403)
+
+    def test_other_methods_on_pair_are_not_a_way_to_the_token(self):
+        self.make()
+        self.core.pair_claim = lambda: self.fail("must not claim")
+        response = self.call("POST", "/pair", good_headers())
+        self.assertEqual(response.status, 405)
+
+    def test_the_window_opens_once_and_expires(self):
+        path = Path(tempfile.mkdtemp()) / "cfg" / "helper-pair"
+        self.assertFalse(helper.claim_pairing(path))
+        helper.arm_pairing(path, now=1000)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertTrue(helper.claim_pairing(path, now=1000 + helper.PAIR_WINDOW))
+        self.assertFalse(helper.claim_pairing(path, now=1001))  # used up
+        helper.arm_pairing(path, now=1000)
+        self.assertFalse(helper.claim_pairing(path, now=1000 + helper.PAIR_WINDOW + 1))
+        self.assertFalse(path.exists())  # an expired window is cleared too
+
+    def test_a_garbage_pair_file_is_not_a_window(self):
+        path = Path(tempfile.mkdtemp()) / "helper-pair"
+        path.write_text("not a number")
+        self.assertFalse(helper.claim_pairing(path))
+
+
+class FakeRun:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, args, **kwargs):
+        self.calls.append(args)
+
+
+class AutostartTests(TestCase):
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        self.config = self.home / "cfg"
+        self.run = FakeRun()
+        self.root = Path("/projects/Streak Saver")
+
+    def install(self, platform, environ=None, port=helper.DEFAULT_PORT):
+        return helper.install_autostart(
+            platform=platform,
+            uv="/usr/local/bin/uv",
+            root=self.root,
+            port=port,
+            config=self.config,
+            environ=environ or {"PATH": "/usr/bin"},
+            home=self.home,
+            run=self.run,
+        )
+
+    def test_mac_gets_a_launch_agent_that_restarts_only_after_a_crash(self):
+        import plistlib
+
+        path = self.install("darwin")
+        self.assertEqual(
+            path, self.home / "Library/LaunchAgents/com.streaksaver.helper.plist"
+        )
+        data = plistlib.loads(path.read_bytes())
+        self.assertEqual(
+            data["ProgramArguments"],
+            [
+                "/usr/local/bin/uv",
+                "run",
+                "--group",
+                "laptop",
+                "python",
+                "laptop/helper.py",
+            ],
+        )
+        self.assertEqual(data["WorkingDirectory"], str(self.root))
+        self.assertTrue(data["RunAtLoad"])
+        self.assertEqual(data["KeepAlive"], {"SuccessfulExit": False})
+        self.assertNotIn("token", path.read_text(errors="ignore").lower())
+        verbs = [call[1] for call in self.run.calls]
+        self.assertEqual(verbs, ["bootout", "bootstrap"])
+
+    def test_a_custom_port_is_passed_to_the_service(self):
+        import plistlib
+
+        path = self.install("darwin", port=9000)
+        args = plistlib.loads(path.read_bytes())["ProgramArguments"]
+        self.assertEqual(args[-2:], ["--port", "9000"])
+
+    def test_windows_gets_a_hidden_startup_script_and_starts_it_now(self):
+        path = self.install("win32", {"APPDATA": str(self.home / "AppData")})
+        self.assertEqual(path.name, "StreakSaverHelper.vbs")
+        self.assertEqual(path.parent.name, "Startup")
+        text = path.read_text()
+        self.assertIn(", 0, False", text)
+        self.assertIn('cd /d ""/projects/Streak Saver""', text)
+        self.assertIn(
+            '""/usr/local/bin/uv"" run --group laptop python laptop/helper.py', text
+        )
+        self.assertEqual(self.run.calls, [["wscript", str(path)]])
+
+    def test_a_path_with_a_quote_is_refused_on_windows(self):
+        self.root = Path('/projects/a"b')
+        with self.assertRaises(ValueError):
+            self.install("win32", {"APPDATA": str(self.home)})
+
+    def test_other_systems_get_a_clear_refusal(self):
+        with self.assertRaises(ValueError) as caught:
+            self.install("linux")
+        self.assertIn("Mac and Windows", str(caught.exception))
+        self.assertEqual(self.run.calls, [])
+
+    def test_uninstall_removes_the_file_and_stops_the_agent(self):
+        path = self.install("darwin")
+        self.run.calls.clear()
+        removed = helper.remove_autostart(
+            platform="darwin", environ={}, home=self.home, run=self.run
+        )
+        self.assertTrue(removed)
+        self.assertFalse(path.exists())
+        self.assertEqual(self.run.calls[0][1], "bootout")
+        again = helper.remove_autostart(
+            platform="darwin", environ={}, home=self.home, run=self.run
+        )
+        self.assertFalse(again)
+
+
+class ReinstallTests(TestCase):
+    def test_a_running_helper_is_asked_to_quit_with_the_token(self):
+        core = helper.HelperCore(
+            token=TOKEN, site=SITE, images=make_images(), run_bot=FakeBot()
+        )
+        quits = []
+        core.on_quit = lambda: quits.append(1)
+        server = helper.make_server(core, 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with unittest_mock_sleep():
+            self.assertTrue(helper.stop_running_helper(core.port, TOKEN, SITE))
+        self.assertEqual(quits, [1])
+
+    def test_nothing_listening_is_fine(self):
+        with unittest_mock_sleep():
+            self.assertFalse(helper.stop_running_helper(1, TOKEN, SITE))
+
+
+def unittest_mock_sleep():
+    from unittest import mock
+
+    return mock.patch.object(helper.time, "sleep", lambda s: None)

@@ -240,7 +240,11 @@ class LaptopHelperCardTests(TestCase):
             'data-start="uv run --group laptop python laptop/helper.py --site http://testserver"',
             body,
         )
-        self.assertIn("laptop/start-helper.command", body)
+        self.assertIn("Connect</button>", body)
+        self.assertIn("Stop the bot", body)
+        self.assertIn("laptop/install.command", body)
+        self.assertIn("laptop/install.bat", body)
+        self.assertIn('data-site="http://testserver"', body)
         self.assertIn('data-url="http://127.0.0.1:8765"', body)
         self.assertIn("laptop/helper.py capture", body)
         self.assertIn("js/laptop.js", body)

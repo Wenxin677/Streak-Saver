@@ -1,5 +1,5 @@
 # ADR-0005: A local helper lets the Settings page start the laptop bot
-- Status: accepted
+- Status: accepted (starting and token pasting superseded by ADR-0006)
 - Date: 2026-11-02
 
 ## Context
