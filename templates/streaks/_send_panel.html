@@ -13,8 +13,10 @@
     {% endif %}
   </div>
   <p class="sub">Checks your inbox, then sends today's message to every chat with a streak that hasn't had one yet.</p>
-  {% if not account.is_connected %}
-    <p class="alert alert-warn">TikTok isn't connected yet, so nothing can be sent. <a href="{% url 'inbox:connection' %}">Connect it on the TikTok tab</a>.</p>
+  {% if not account.is_connected and account.linked %}
+    <p class="alert alert-warn">Sending runs from your laptop. Open <a href="{% url 'inbox:connection' %}#helper">Settings</a> and press Run on my laptop.</p>
+  {% elif not account.is_connected %}
+    <p class="alert alert-warn">TikTok isn't connected yet, so nothing can be sent. <a href="{% url 'inbox:connection' %}">Connect it in Settings</a>.</p>
   {% elif run.is_running %}
     <p class="send-status" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span> Sending&hellip; this takes a minute or more. You can leave this page open or come back.</p>
   {% elif run %}

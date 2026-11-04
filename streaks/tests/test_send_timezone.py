@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from datetime import timezone as dt_timezone
 
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.urls import reverse
 
 from inbox import services as inbox_services
@@ -31,14 +31,18 @@ class SendTimezoneTests(TestCase):
     def schedule(self):
         return Schedule.objects.get(account=self.account)
 
-    def test_home_shows_the_time_zone_select(self):
-        body = self.client.get(reverse("home")).content.decode()
+    def test_settings_shows_the_time_zone_select(self):
+        body = self.client.get(reverse("inbox:connection")).content.decode()
         self.assertIn("Your time zone", body)
         self.assertIn("data-detect-timezone", body)
 
     def test_send_settings_save_the_time_zone(self):
         response = self.save_settings(timezone=PHNOM_PENH)
-        self.assertRedirects(response, reverse("home"))
+        self.assertRedirects(
+            response,
+            reverse("inbox:connection") + "#sending",
+            fetch_redirect_response=False,
+        )
         self.assertEqual(self.schedule().timezone, PHNOM_PENH)
 
     def test_unknown_time_zone_is_refused(self):
@@ -73,21 +77,3 @@ class SendTimezoneTests(TestCase):
         self.assertEqual(
             services.pending(self.account, next_day, utc(31, 23, 30)), [mia]
         )
-
-    @override_settings(SCHEDULE_ENABLED=True)
-    def test_schedule_form_still_saves(self):
-        response = self.client.post(
-            reverse("streaks:schedule"),
-            {
-                "enabled": "on",
-                "send_time": "20:30",
-                "timezone": PHNOM_PENH,
-                "kind": "sticker",
-                "text": "\U0001f525",
-                "emoji_fallback": "on",
-            },
-        )
-        self.assertEqual(response.status_code, 302)
-        schedule = self.schedule()
-        self.assertEqual(schedule.timezone, PHNOM_PENH)
-        self.assertTrue(schedule.enabled)

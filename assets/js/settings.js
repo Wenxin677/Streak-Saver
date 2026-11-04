@@ -1,0 +1,40 @@
+// Settings: the section list on the left picks one panel; the choice is kept in
+// the address (#sending) so a redirect or a link can open a section. Without
+// this script every panel shows. The auto-read switch is saved in this browser.
+(function () {
+  "use strict";
+  var SECTIONS = ["connect", "sending", "helper"];
+
+  function pick(root, name) {
+    if (SECTIONS.indexOf(name) < 0) name = SECTIONS[0];
+    root.dataset.section = name;
+    root.querySelectorAll("[data-set-section]").forEach(function (link) {
+      link.setAttribute("aria-current", String(link.dataset.setSection === name));
+    });
+  }
+
+  function init() {
+    var root = document.querySelector("[data-settings]");
+    if (!root) return;
+    pick(root, window.location.hash.slice(1));
+    root.addEventListener("click", function (event) {
+      var link = event.target.closest("[data-set-section]");
+      if (!link) return;
+      event.preventDefault();
+      pick(root, link.dataset.setSection);
+      window.history.replaceState(null, "", "#" + link.dataset.setSection);
+    });
+    var toggle = document.getElementById("autoread-toggle");
+    if (toggle) {
+      try { toggle.checked = window.localStorage.getItem("autoReadChats") !== "off"; } catch (e) { /* default on */ }
+      toggle.addEventListener("change", function () {
+        try { window.localStorage.setItem("autoReadChats", toggle.checked ? "on" : "off"); } catch (e) { /* works without storage */ }
+      });
+    }
+  }
+
+  window.addEventListener("DOMContentLoaded", init);
+  document.addEventListener("htmx:afterSettle", function (event) {
+    if (event.target.id === "main" || event.target === document.body) init();
+  });
+})();

@@ -28,20 +28,15 @@ class SendSettingsForm(forms.ModelForm):
         fields = ["timezone", "kind", "text", "emoji_fallback"]
         labels = SEND_LABELS
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Only the Settings page draws this form; its classes live in settings.css.
+        for field in self.fields.values():
+            box = isinstance(field.widget, forms.CheckboxInput)
+            field.widget.attrs["class"] = "set-check-box" if box else "set-input"
+
     def clean_text(self):
         text = self.cleaned_data["text"].strip()
         if not text:
             raise forms.ValidationError("Pick an emoji.")
         return text
-
-
-class ScheduleForm(SendSettingsForm):
-    send_time = forms.TimeField(
-        widget=forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
-        input_formats=["%H:%M", "%H:%M:%S"],
-        label="Send at",
-    )
-
-    class Meta(SendSettingsForm.Meta):
-        fields = ["enabled", "send_time", "timezone", "kind", "text", "emoji_fallback"]
-        labels = {**SEND_LABELS, "enabled": "Auto-reply is on"}

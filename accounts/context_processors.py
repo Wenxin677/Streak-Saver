@@ -1,10 +1,13 @@
+from django.conf import settings
+from django.db.models import Q
 from django.urls import reverse
+
+from inbox.models import TikTokAccount
 
 # (section, label, url name)
 NAV = (
     ("home", "Dashboard", "home"),
     ("inbox", "Streaks", "inbox:inbox"),
-    ("schedule", "Auto-reply", "streaks:schedule"),
     ("connection", "Settings", "inbox:connection"),
 )
 
@@ -16,7 +19,7 @@ def nav_section(request):
     if match is None or user is None or not user.is_authenticated:
         return {"nav_section": "", "nav_items": ()}
     app, name = match.app_name, match.url_name
-    section = {"streaks": "schedule", "inbox": "inbox"}.get(app, "")
+    section = {"inbox": "inbox"}.get(app, "")
     if name == "home":
         section = "home"
     if name == "connection":
@@ -24,4 +27,12 @@ def nav_section(request):
     items = tuple(
         {"section": s, "label": label, "url": reverse(url)} for s, label, url in NAV
     )
-    return {"nav_section": section, "nav_items": items}
+    linked = TikTokAccount.objects.filter(
+        Q(connected_at__isnull=False) | ~Q(session=""), owner=user
+    ).exists()
+    return {
+        "nav_section": section,
+        "nav_items": items,
+        "account_linked": linked,
+        "helper_port": settings.LAPTOP_HELPER_PORT,
+    }

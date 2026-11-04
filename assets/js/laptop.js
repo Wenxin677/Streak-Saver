@@ -228,12 +228,14 @@
       show("No streak chats left to send to today. Pick which chats have a streak first.", "ok");
       return;
     }
-    if (!dryRun && !window.confirm("This opens TikTok in a window and sends the sticker to " + handles.length + " streak chat(s). Continue?")) return;
+    var emoji = box.dataset.emoji === "1"; // the fire emoji is the default message
+    var what = emoji ? "the flame emoji" : "the sticker";
+    if (!dryRun && !window.confirm("This opens TikTok in a window and sends " + what + " to " + handles.length + " streak chat(s). Continue?")) return;
     busy(true);
     show("Checking the helper...", "busy");
     ensureToken().then(function (ok) {
       if (!ok) { busy(false); return; }
-      return call("POST", "/run", { dry_run: dryRun, handles: handles }).then(function (res) {
+      return call("POST", "/run", emoji ? { dry_run: dryRun, handles: handles, emoji: true } : { dry_run: dryRun, handles: handles }).then(function (res) {
         if (res.status === 202 || res.status === 409) poll();
         else if (res.status === 403) { busy(false); wrongToken(); }
         else { busy(false); show((res.data && res.data.error) || "The helper refused the request.", "error"); }

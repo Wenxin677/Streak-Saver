@@ -6,7 +6,6 @@ app_name = "streaks"
 
 urlpatterns = [
     path("cron/run/", cron.cron_run, name="cron_run"),
-    path("schedule/", views.schedule, name="schedule"),
     path("send-now/", views.send_now, name="send_now"),
     path("send-now/status/", views.send_status, name="send_status"),
     path("send-settings/", views.send_settings, name="send_settings"),

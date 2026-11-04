@@ -1,4 +1,4 @@
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.urls import reverse
 
 from inbox import services as inbox_services
@@ -15,7 +15,7 @@ class StreakViewTests(TestCase):
         )
 
     def test_login_required(self):
-        for name in ("home", "streaks:schedule"):
+        for name in ("home", "inbox:connection"):
             response = self.client.get(reverse(name))
             self.assertEqual(response.status_code, 302)
 
@@ -28,38 +28,17 @@ class StreakViewTests(TestCase):
         self.assertEqual(response.context["other_chats"], 1)
         self.assertEqual([c.name for c in response.context["top_chats"]], ["Mia"])
 
-    # Intentional change: saving needs SCHEDULE_ENABLED, off by default now.
-    @override_settings(SCHEDULE_ENABLED=True)
-    def test_save_schedule(self):
+    def test_dashboard_has_no_configuration_or_auto_reply(self):
         self.client.login(username="ana", password=PASSWORD)
-        response = self.client.post(
-            reverse("streaks:schedule"),
-            {
-                "enabled": "on",
-                "send_time": "20:30",
-                "timezone": "Asia/Phnom_Penh",
-                "kind": "sticker",
-                "text": "\U0001f525",
-                "emoji_fallback": "on",
-            },
-        )
-        self.assertRedirects(response, reverse("streaks:schedule"))
-        schedule = Schedule.objects.get(account=self.account)
-        self.assertTrue(schedule.enabled)
-        self.assertEqual(schedule.send_time.strftime("%H:%M"), "20:30")
-        self.assertEqual(schedule.timezone, "Asia/Phnom_Penh")
+        body = self.client.get(reverse("home")).content.decode()
+        self.assertNotIn("What to send", body)
+        self.assertNotIn("Auto-reply", body)
+        self.assertNotIn("Sends this week", body)
+        self.assertIn("Top streaks", body)
+        self.assertIn('id="send-panel"', body)
 
-    @override_settings(SCHEDULE_ENABLED=True)
-    def test_bad_time_zone_is_refused(self):
+    def test_the_default_message_is_the_fire_emoji(self):
         self.client.login(username="ana", password=PASSWORD)
-        response = self.client.post(
-            reverse("streaks:schedule"),
-            {
-                "send_time": "20:30",
-                "timezone": "Mars/Base",
-                "kind": "sticker",
-                "text": "x",
-            },
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(Schedule.objects.filter(timezone="Mars/Base").exists())
+        self.client.get(reverse("home"))
+        schedule = Schedule.objects.get(account=self.account)
+        self.assertEqual((schedule.kind, schedule.text), ("emoji", "\U0001f525"))
