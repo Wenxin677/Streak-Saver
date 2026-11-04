@@ -51,6 +51,13 @@ class PendingTests(TestCase):
         Conversation.objects.update(seen_at="2026-01-01T00:00:00Z")
         self.assertEqual(self.handles(), ["@leo", "@mia"])
 
+    def test_query_count_does_not_grow_with_the_number_of_chats(self):
+        # Every tab runs pending(); two queries per chat made switching slow.
+        seed(self.account, [chat(f"@c{i}", 3) for i in range(20)])
+        self.fail("@leo")
+        with self.assertNumQueries(2):
+            services.pending(self.account, DAY)
+
 
 class RecordLaptopSendsTests(TestCase):
     def setUp(self):

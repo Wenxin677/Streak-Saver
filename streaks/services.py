@@ -29,18 +29,26 @@ def local_now(schedule, now=None):
 def pending(account, day):
     """Streak chats that still need the message for `day` (the laptop sends to
     the chats the owner picked, whenever they were read)."""
-    chats = Conversation.objects.filter(
-        account=account, streak_days__gt=0, send_paused=False, removed=False
+    chats = list(
+        Conversation.objects.filter(
+            account=account, streak_days__gt=0, send_paused=False, removed=False
+        )
     )
-    todo = []
-    for chat in chats:
-        today = chat.sends.filter(day=day)
-        if today.exclude(status=Send.Status.FAILED).exists():
-            continue
-        if today.filter(status=Send.Status.FAILED).count() >= MAX_TRIES:
-            continue
-        todo.append(chat)
-    return todo
+    # Today's sends for all of them in one query, not two queries per chat:
+    # every page runs this, so it sets how fast the tabs switch.
+    done, failures = set(), {}
+    for chat_id, status in Send.objects.filter(
+        conversation__in=chats, day=day
+    ).values_list("conversation_id", "status"):
+        if status == Send.Status.FAILED:
+            failures[chat_id] = failures.get(chat_id, 0) + 1
+        else:
+            done.add(chat_id)
+    return [
+        chat
+        for chat in chats
+        if chat.pk not in done and failures.get(chat.pk, 0) < MAX_TRIES
+    ]
 
 
 def send_all_context(account):
