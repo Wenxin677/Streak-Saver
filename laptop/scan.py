@@ -72,6 +72,28 @@ def _avatar(value):
     return value if ok else ""
 
 
+INVISIBLE = re.compile(r"[​-‏⁠﻿]")
+ACTIVITY = re.compile(
+    r"^(you\s+)?(sent|shared|replied|reacted|liked|forwarded)\b", re.I
+)
+
+
+def display_name(row):
+    """What to call a chat on the site. A name that is blank, only invisible
+    characters, an activity line ("You sent a sticker") or a copy of the last
+    message was read from the wrong place, so the @name or profile link is used
+    instead."""
+    name = " ".join(INVISIBLE.sub("", row.get("name") or "").split())[:200]
+    preview = " ".join((row.get("preview") or "").split())
+    if name and name != preview and not ACTIVITY.match(name):
+        return name
+    at = (row.get("handle") or "").strip()
+    link = row.get("link") or ""
+    if at:
+        return at[:200]
+    return f"@{link}"[:200] if link else "Unknown chat"
+
+
 def chats_from_rows(rows):
     """Rows as read from the page -> [{handle, name, preview}], repeats dropped."""
     chats = []
@@ -87,7 +109,7 @@ def chats_from_rows(rows):
         chats.append(
             {
                 "handle": handle,
-                "name": name or handle,
+                "name": display_name(row),
                 "preview": (row.get("preview") or "")[:300],
                 "avatar": _avatar(row.get("avatar")),
             }

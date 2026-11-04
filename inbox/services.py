@@ -197,6 +197,27 @@ def set_streaks(account, data):
     return len(chats)
 
 
+def mark_streak(account, pk, has_streak):
+    """Say from the chat list that one chat has a streak (or does not). A chat
+    marked now starts at 1 day, or keeps the days it had; the owner can set the
+    number on the picker. Returns the chat, or None if it is not this account's."""
+    chat = account.conversations.filter(pk=pk, removed=False).first()
+    if chat is None:
+        return None
+    if has_streak:
+        chat.streak_days = chat.streak_days or 1
+        chat.streak_manual = True
+    else:
+        chat.streak_days = 0
+        chat.streak_manual = False
+        chat.awaiting_reply = False
+    chat.is_new = False
+    chat.save(
+        update_fields=["streak_days", "streak_manual", "awaiting_reply", "is_new"]
+    )
+    return chat
+
+
 MAX_IMPORT = 1000
 
 

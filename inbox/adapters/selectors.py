@@ -73,16 +73,23 @@ READ_ROWS = """
       if (flame.test(own)) { badge = own.trim(); break; }
     }
     // TikTok's name label changes; fall back to the row's first line of text
-    // that is not the last message, the time, or the badge.
+    // that is not the last message, the time, or the badge. Text that reads like
+    // an activity line ("You sent a sticker") or repeats the last message is
+    // never a name.
+    const previewText = text(row.querySelector(previewSel));
+    const activity = /^(you\\s+)?(sent|shared|replied|reacted|liked|forwarded)\\b/i;
+    const wrong = (s) => !s || activity.test(s) || s === previewText;
+    const notName = (s) => wrong(s) || flame.test(s) || /^\\d/.test(s);
     let name = text(row.querySelector(nameSel));
-    if (!name) {
+    if (wrong(name)) {
+      name = "";
       const prev = new Set(row.querySelectorAll(previewSel));
       for (const el of row.querySelectorAll("*")) {
         if (el.children.length) continue;
         let inPrev = false;
         for (const p of prev) if (p.contains(el)) { inPrev = true; break; }
         const own = text(el);
-        if (inPrev || !own || flame.test(own) || /^\d/.test(own)) continue;
+        if (inPrev || notName(own)) continue;
         name = own;
         break;
       }

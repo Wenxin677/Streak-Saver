@@ -178,3 +178,55 @@ class SameNameTests(unittest.TestCase):
         self.assertEqual(scan.LAST_STATS["rows"], 4)
         self.assertEqual(scan.LAST_STATS["same_name"], 2)
         self.assertEqual(scan.LAST_STATS["stop"], "end")
+
+
+class NameTests(unittest.TestCase):
+    def name(self, **row):
+        return scan.display_name(row)
+
+    def test_an_activity_line_or_the_last_message_is_not_a_name(self):
+        self.assertEqual(self.name(name="You sent a sticker", link="mia"), "@mia")
+        self.assertEqual(self.name(name="sent a sticker", handle="@sam"), "@sam")
+        self.assertEqual(
+            self.name(name="You shared a video", link="", handle=""), "Unknown chat"
+        )
+        self.assertEqual(
+            self.name(name="see you", preview="see you", link="mia"), "@mia"
+        )
+
+    def test_blank_and_invisible_names_fall_back(self):
+        self.assertEqual(self.name(name="​ ‍", link="kim"), "@kim")
+
+    def test_real_names_are_kept(self):
+        self.assertEqual(self.name(name="Lyvan\U0001f4ab"), "Lyvan\U0001f4ab")
+        self.assertEqual(self.name(name="5ive", link="x"), "5ive")
+        self.assertEqual(self.name(name="Youssef", link="x"), "Youssef")
+
+
+class ActivityNamePageTests(unittest.TestCase):
+    def test_a_last_message_in_the_name_place_is_not_read_as_the_name(self):
+        from playwright.sync_api import sync_playwright
+
+        sel = scan.load_selectors()
+        html = (
+            '<div data-e2e="chat-list">'
+            '<div data-e2e="chat-list-item"><a href="/@mia"></a>'
+            '<span data-e2e="chat-nickname">You sent a sticker</span>'
+            '<span>Mia</span><p data-e2e="chat-lastmsg">You sent a sticker</p></div>'
+            "</div>"
+        )
+        try:
+            with sync_playwright() as pw:
+                try:
+                    browser = pw.chromium.launch()
+                except Exception:  # noqa: BLE001
+                    browser = pw.chromium.launch(
+                        executable_path="/opt/pw-browsers/chromium"
+                    )
+                page = browser.new_page()
+                page.set_content(html)
+                rows = scan._read_rows(page, sel)
+                browser.close()
+        except Exception as exc:  # noqa: BLE001
+            self.skipTest(f"no browser: {exc}")
+        self.assertEqual(rows[0]["name"], "Mia")

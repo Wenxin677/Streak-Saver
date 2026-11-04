@@ -186,3 +186,49 @@ class ScanDetailsTests(TestCase):
         page = self.client.get(url)
         self.assertNotContains(page, "<script>")
         self.assertNotContains(page, "Last read:")
+
+
+class MarkStreakTests(TestCase):
+    def setUp(self):
+        self.account = make_account(connected=False)
+        services.import_chats(self.account, raw("@a", "@b"))
+        self.client.force_login(self.account.owner)
+
+    def post(self, chat, **data):
+        return self.client.post(reverse("inbox:mark_streak", args=[chat.pk]), data)
+
+    def test_the_list_offers_a_streak_button_on_every_chat(self):
+        page = self.client.get(reverse("inbox:inbox"), {"tab": "all"})
+        self.assertContains(page, "Has a streak", count=2)
+
+    def test_marking_a_chat_gives_it_a_streak_and_returns_to_the_tab(self):
+        chat = self.account.conversations.get(handle="@a")
+        reply = self.post(chat, streak="1", tab="all")
+        self.assertRedirects(reply, reverse("inbox:inbox") + "?tab=all")
+        chat.refresh_from_db()
+        self.assertEqual((chat.streak_days, chat.streak_manual), (1, True))
+
+    def test_unmarking_clears_it_and_a_bad_tab_is_ignored(self):
+        chat = self.account.conversations.get(handle="@a")
+        self.post(chat, streak="1")
+        reply = self.post(chat, streak="0", tab="//evil.example")
+        self.assertRedirects(reply, reverse("inbox:inbox"))
+        chat.refresh_from_db()
+        self.assertEqual((chat.streak_days, chat.streak_manual), (0, False))
+
+    def test_marking_keeps_the_days_already_set(self):
+        chat = self.account.conversations.get(handle="@a")
+        chat.streak_days = 40
+        chat.save()
+        self.post(chat, streak="1")
+        chat.refresh_from_db()
+        self.assertEqual(chat.streak_days, 40)
+
+    def test_another_owners_chat_is_not_found_and_get_is_refused(self):
+        other = make_account("other", connected=False)
+        services.import_chats(other, raw("@z"))
+        theirs = other.conversations.get(handle="@z")
+        self.assertEqual(self.post(theirs, streak="1").status_code, 404)
+        mine = self.account.conversations.get(handle="@a")
+        url = reverse("inbox:mark_streak", args=[mine.pk])
+        self.assertEqual(self.client.get(url).status_code, 405)

@@ -16,6 +16,8 @@ A user can link up to five TikTok accounts (`TikTokAccount.owner` is a `ForeignK
 
 ## Removing chats, new chats
 
+Every chat on the Streaks page has a **Has a streak / Not a streak** button (`services.mark_streak`, `POST /inbox/streak/<pk>/`): a marked chat starts at 1 day or keeps its days and is `streak_manual`. A chat's name is never an activity line ("You sent a sticker") or a copy of the last message: `READ_ROWS` and `scan.display_name` fall back to the @name or profile link.
+
 A chat without a streak can be removed (`Conversation.removed`, `services.remove_chat`, `POST /inbox/remove/<pk>/`); the page waits 5 seconds for an Undo before sending it, a streak chat is refused, and a removed chat stays hidden after later reads. A chat first seen on a read after the first one is `is_new` until the owner saves the picker; the import reply's `new` count drives the toasts and the Streaks page banner. See the [change note](../../changes/2026/2026-11-04-all-chats-remove-new-alert.md).
 
 ## Storing chats

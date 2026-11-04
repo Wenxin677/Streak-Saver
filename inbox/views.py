@@ -136,6 +136,19 @@ def remove_chat(request, pk):
     return JsonResponse({"removed": pk})
 
 
+@require_POST
+@login_required
+def mark_streak(request, pk):
+    """The Streak / Not a streak button on a chat in the list."""
+    account = services.current_account(request)
+    chat = services.mark_streak(account, pk, request.POST.get("streak") == "1")
+    if chat is None:
+        raise Http404
+    tab = request.POST.get("tab")
+    url = reverse("inbox:inbox")
+    return redirect(f"{url}?tab={tab}" if tab in ("all", "other") else url)
+
+
 def _string_list(value):
     ok = isinstance(value, list) and len(value) <= services.MAX_IMPORT
     return value if ok and all(isinstance(v, str) for v in value) else None
