@@ -42,6 +42,8 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-04-edit-streak-days.md](changes/2026/2026-11-04-edit-streak-days.md): an Edit button on each streak chat in the list changes its number of days.
+- [changes/2026/2026-11-04-picker-tile-grid.md](changes/2026/2026-11-04-picker-tile-grid.md): the streak picker is a grid of tiles; tap to light a streak, search, All / Lit, sticky Save bar.
 - [changes/2026/2026-11-04-hide-non-chats-on-page-open.md](changes/2026/2026-11-04-hide-non-chats-on-page-open.md): non-chat rows stored earlier are hidden when the Streaks page opens, not only on the next read.
 - [changes/2026/2026-11-04-send-raises-streak-count.md](changes/2026/2026-11-04-send-raises-streak-count.md): a good send raises the chat's streak by one, once per local day.
 - [changes/2026/2026-11-04-leave-out-non-chat-rows.md](changes/2026/2026-11-04-leave-out-non-chat-rows.md): rows with no profile link whose text is an activity line ("You shared a video") are not chats and are left out.

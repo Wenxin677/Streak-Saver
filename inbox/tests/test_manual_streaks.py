@@ -116,6 +116,20 @@ class SetStreaksTests(TestCase):
         self.assertContains(page, "Sam")
         self.assertContains(page, f'name="days-{self.mia.pk}"')
 
+    def test_a_long_list_of_chats_can_be_saved(self):
+        # 1200 chats' worth of fields is over Django's default limit of 1000.
+        chats = list(self.account.conversations.all())
+        data = {"picker": "1"}
+        for number in range(600):
+            data[f"streak-{number + 10_000}"] = "on"
+            data[f"days-{number + 10_000}"] = "5"
+        data[f"streak-{self.mia.pk}"] = "on"
+        data[f"days-{self.mia.pk}"] = "9"
+        response = self.client.post(self.url, data)
+        self.assertRedirects(response, reverse("inbox:inbox"))
+        self.assertEqual(stored(self.account, "@mia").streak_days, 9)
+        self.assertEqual(len(chats), 2)
+
     def test_saves_days_group_and_waiting(self):
         response = self.client.post(
             self.url,
