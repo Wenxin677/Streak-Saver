@@ -9,7 +9,7 @@
   </section>
   <div class="narrow stack">
     <section class="card pad laptop-card" id="laptop" aria-label="Connect TikTok">
-      <div class="helper" id="helper" data-url="http://127.0.0.1:{{ helper_port }}" data-start="{{ helper_command }}" data-site="{{ helper_site }}" data-import="{% url 'inbox:import' %}" data-csrf="{{ csrf_token }}" data-capture="uv run --group laptop python laptop/helper.py capture">
+      <div class="helper" id="helper" data-url="http://127.0.0.1:{{ helper_port }}" data-start="{{ helper_command }}" data-site="{{ helper_site }}" data-import="{% url 'inbox:import' %}" data-sends="{% url 'inbox:record_sends' %}" data-csrf="{{ csrf_token }}" data-capture="uv run --group laptop python laptop/helper.py capture">
         <div class="form-actions">
           <button type="button" class="btn lg" id="helper-connect">{% if account.linked %}Read my chats again{% else %}Connect{% endif %}</button>
         </div>
@@ -22,9 +22,10 @@
           </div>
           <p class="help">Mac: open the downloaded zip, then right-click <em>Streak Saver Setup</em> and choose Open (once). Or paste this in Terminal: <code>curl -fsSL {{ helper_site }}{% url 'inbox:laptop_install_sh' %} | bash</code>. Windows: open the file and choose Run anyway if it warns you. It needs <a href="https://docs.astral.sh/uv/">uv</a> installed first.</p>
         </div>
+        {{ send_handles|json_script:"send-handles" }}
         <details class="helper-advanced">
           <summary>Send with the bot, and other tools</summary>
-          <p class="help">The bot clicks the sticker in each streak chat on your screen. It needs three pictures cut once with <code>uv run --group laptop python laptop/helper.py capture</code>. Hands off the mouse while it runs; a screen corner stops it at once.</p>
+          <p class="help">Opens the same TikTok window as Connect and sends the sticker to the {{ send_handles|length }} streak chat{{ send_handles|length|pluralize }} not sent today. A chat the sticker can't be confirmed in gets a flame emoji instead. Keep to one send a day.</p>
           <div class="form-actions">
             <button type="button" class="btn" id="helper-run">Run on my laptop</button>
             <button type="button" class="btn line" id="helper-test">Test run (sends nothing)</button>

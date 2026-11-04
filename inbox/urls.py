@@ -16,6 +16,7 @@ urlpatterns = [
     path("profile/", views.profile, name="profile"),
     path("edit/", views.edit_streaks, name="edit"),
     path("import/", views.import_chat_list, name="import"),
+    path("sends/", views.record_laptop_sends, name="record_sends"),
     path("check/", views.inbox_check, name="check"),
     path("check/status/", views.inbox_check_status, name="check_status"),
 ]

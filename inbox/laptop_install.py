@@ -24,6 +24,7 @@ BUNDLE_FILES = (
     ("laptop/__init__.py", "laptop/__init__.py"),
     ("laptop/helper.py", "laptop/helper.py"),
     ("laptop/scan.py", "laptop/scan.py"),
+    ("laptop/sender.py", "laptop/sender.py"),
     ("laptop/streak_bot.py", "laptop/streak_bot.py"),
     ("inbox/adapters/selectors.py", "laptop/tiktok_selectors.py"),
 )

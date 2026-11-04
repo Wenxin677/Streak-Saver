@@ -1,7 +1,14 @@
+import json
 import threading
 
 from laptop import scan
-from laptop.test_helper import CoreCase, FakeBot, good_headers
+from laptop.test_helper import (
+    CoreCase,
+    FakeBot,
+    good_headers,
+    make_images,
+    post_headers,
+)
 
 CHATS = [{"handle": "@mia", "name": "Mia", "preview": "hi"}]
 
@@ -113,3 +120,81 @@ class ScanTests(CoreCase):
     def test_wrong_method_is_405(self):
         self.make_scan()
         self.assertEqual(self.call("PUT", "/scan").status, 405)
+
+
+class FakeSend:
+    def __init__(self, out=None, error=None):
+        self.out = out or {
+            "sent": ["@mia"],
+            "emoji": ["@sam"],
+            "failed": ["@zed"],
+            "problem": "",
+        }
+        self.error = error
+        self.calls = []
+
+    def __call__(self, dry_run, should_stop, handles):
+        self.calls.append((dry_run, handles))
+        if self.error:
+            raise self.error
+        return self.out
+
+
+class SendByHandlesTests(CoreCase):
+    def make_send(self, fake=None):
+        self.fake = fake or FakeSend()
+        self.make(gui=False, images=make_images(names=()))  # no pictures, no pyautogui
+        self.core.send_chats = self.fake
+        self.core.scan_installed = lambda: True
+        return self.core
+
+    def run_handles(self, handles, dry_run=False):
+        body = json.dumps({"dry_run": dry_run, "handles": handles}).encode()
+        return self.call("POST", "/run", post_headers(body), body)
+
+    def test_runs_without_pictures_and_reports_handles(self):
+        self.make_send()
+        self.assertEqual(self.run_handles(["@mia", "@sam", "@zed"]).status, 202)
+        self.core.wait(5)
+        last = self.call("GET", "/result").body
+        self.assertEqual((last["sent"], last["skipped"], last["ok"]), (2, 1, False))
+        self.assertEqual(last["sent_handles"], ["@mia"])
+        self.assertEqual(last["emoji_handles"], ["@sam"])
+        self.assertEqual(last["failed_handles"], ["@zed"])
+        self.assertEqual(self.fake.calls, [(False, ["@mia", "@sam", "@zed"])])
+
+    def test_bad_handles_are_refused(self):
+        self.make_send()
+        for bad in ("x", [1], ["a" * 201], [""], ["@a"] * 0 + [None], ["@a"] * 0):
+            with self.subTest(bad=bad):
+                status = self.run_handles(bad).status
+                self.assertIn(status, (400, 422))
+        self.assertEqual(self.fake.calls, [])
+
+    def test_an_empty_list_has_nothing_to_send(self):
+        self.make_send()
+        self.assertEqual(self.run_handles([]).status, 422)
+
+    def test_repeated_handles_are_sent_once(self):
+        self.make_send()
+        self.run_handles(["@mia", "@mia"])
+        self.core.wait(5)
+        self.assertEqual(self.fake.calls[0][1], ["@mia"])
+
+    def test_a_scan_error_shows_its_safe_text(self):
+        self.make_send(FakeSend(error=scan.ScanError("Window closed.")))
+        self.run_handles(["@mia"])
+        self.core.wait(5)
+        self.assertEqual(self.call("GET", "/result").body["problem"], "Window closed.")
+
+    def test_an_unexpected_error_never_leaks_its_text(self):
+        self.make_send(FakeSend(error=RuntimeError("secret path /home/me/x")))
+        self.run_handles(["@mia"])
+        self.core.wait(5)
+        self.assertNotIn("secret", self.call("GET", "/result").body["problem"])
+
+    def test_the_old_picture_run_still_asks_for_pictures(self):
+        self.make_send()
+        body = json.dumps({"dry_run": True}).encode()
+        response = self.call("POST", "/run", post_headers(body), body)
+        self.assertEqual(response.status, 422)

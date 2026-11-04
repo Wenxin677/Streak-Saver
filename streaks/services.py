@@ -40,15 +40,17 @@ def is_due(schedule, now=None):
     return schedule.enabled and local_now(schedule, now).time() >= schedule.send_time
 
 
-def pending(account, day, now=None):
-    """Streak chats from a fresh check that still need the message for `day`."""
+def pending(account, day, now=None, fresh=True):
+    """Streak chats from a fresh check that still need the message for `day`.
+
+    With `fresh=False` the age of the last check does not matter (the laptop
+    sends to the chats the owner picked, whenever they were read)."""
     now = now or timezone.now()
     chats = Conversation.objects.filter(
-        account=account,
-        streak_days__gt=0,
-        seen_at__gte=now - FRESH,
-        send_paused=False,
+        account=account, streak_days__gt=0, send_paused=False
     )
+    if fresh:
+        chats = chats.filter(seen_at__gte=now - FRESH)
     todo = []
     for chat in chats:
         today = chat.sends.filter(day=day)
@@ -84,6 +86,39 @@ def send_one(schedule, connector, chat, day):
         error=error[:300],
         streak_days=chat.streak_days,
     )
+
+
+def record_laptop_sends(account, day, sent, emoji, failed):
+    """Log what the laptop sent: lists of handles. Only the account's own streak
+    chats count; any other handle is ignored. Returns the number logged."""
+    chats = {
+        c.handle: c
+        for c in Conversation.objects.filter(
+            account=account, handle__in=[*sent, *emoji, *failed]
+        )
+    }
+    made = 0
+    for handles, status, error in (
+        (sent, Send.Status.SENT, ""),
+        (emoji, Send.Status.SENT_EMOJI, "The sticker failed; the emoji was sent."),
+        (failed, Send.Status.FAILED, "The laptop could not send to this chat."),
+    ):
+        for handle in dict.fromkeys(handles):
+            chat = chats.get(handle)
+            if chat is None:
+                continue
+            if status != Send.Status.FAILED and chat.awaiting_reply:
+                chat.awaiting_reply = False
+                chat.save(update_fields=["awaiting_reply"])
+            Send.objects.create(
+                conversation=chat,
+                day=day,
+                status=status,
+                error=error,
+                streak_days=chat.streak_days,
+            )
+            made += 1
+    return made
 
 
 def schedule_for(account):

@@ -89,10 +89,6 @@
     input.value = "";
     notPaired();
   }
-  function missingImages(names) {
-    show(["Pictures missing: " + names.join(", ") + ". Cut them with ",
-      { code: box.dataset.capture }, "."], "error");
-  }
   function counts(r) {
     var label = r.dry_run ? "Test run done: " : "Done: ";
     var tail = r.dry_run ? " would be sent, " : " sent, ";
@@ -101,27 +97,24 @@
   function finished(r) {
     if (r.problem) show(r.problem, "error");
     else show(counts(r), r.ok ? "ok" : "error");
+    if (!r.dry_run && (r.sent_handles || r.emoji_handles || r.failed_handles)) record(r);
   }
 
-  // Look at the helper and say what is wrong, or that it is ready.
-  function check(thenRunning) {
-    return call("GET", "/status").then(function (res) {
-      if (res.status === 403) { wrongToken(); return null; }
-      if (res.status !== 200 || !res.data) { show("The helper gave an unexpected answer.", "error"); return null; }
-      var s = res.data;
-      if (s.running) { poll(); return s; }
-      if (!s.gui_installed) {
-        show(["The laptop packages are missing. Run ", { code: "uv sync --group laptop" }, "."], "error");
-        return null;
-      }
-      var missing = Object.keys(s.images).filter(function (n) { return !s.images[n]; });
-      if (missing.length) { missingImages(missing); return null; }
-      if (!thenRunning) {
-        if (s.last) finished(s.last);
-        else show("Connected. Press Run on my laptop, or Test run first.", "ok");
-      }
-      return s;
-    }, function () { notRunning(); return null; });
+  // Tell the site what was sent, so the Streaks page shows "Sent today".
+  function record(r) {
+    fetch(box.dataset.sends, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": box.dataset.csrf },
+      body: JSON.stringify({
+        sent: r.sent_handles || [], emoji: r.emoji_handles || [], failed: r.failed_handles || []
+      })
+    }).catch(function () { /* the sticker was sent; only the page note is missing */ });
+  }
+
+  function streakHandles() {
+    var node = document.getElementById("send-handles");
+    try { return JSON.parse(node.textContent); } catch (e) { return []; }
   }
 
   // Make sure this browser has the token (fetching it once from a freshly
@@ -138,12 +131,6 @@
       notPaired();
       return false;
     }, function () { notRunning(); return false; });
-  }
-
-  // The token, then a look at the helper (for the bot buttons). Resolves to
-  // the helper's status or null.
-  function connect(thenRunning) {
-    return ensureToken().then(function (ok) { return ok ? check(thenRunning) : null; });
   }
 
   // Connect: open TikTok in a window on the laptop, read the chats, hand them
@@ -219,7 +206,7 @@
 
   function poll() {
     busy(true);
-    show("Running. Do not touch the mouse; a screen corner stops it.", "busy");
+    show("Running in the TikTok window. Leave it open.", "busy");
     clearTimeout(timer);
     timer = setTimeout(function () {
       call("GET", "/status").then(function (res) {
@@ -236,17 +223,19 @@
   }
 
   function start(dryRun) {
-    if (!dryRun && !window.confirm("This takes over your mouse for a few minutes and sends the sticker in each streak chat. Continue?")) return;
+    var handles = streakHandles();
+    if (!handles.length) {
+      show("No streak chats left to send to today. Pick which chats have a streak first.", "ok");
+      return;
+    }
+    if (!dryRun && !window.confirm("This opens TikTok in a window and sends the sticker to " + handles.length + " streak chat(s). Continue?")) return;
     busy(true);
     show("Checking the helper...", "busy");
-    connect(true).then(function (s) {
-      if (!s) { busy(false); return; }
-      if (s.running) return;
-      return call("POST", "/run", { dry_run: dryRun }).then(function (res) {
-        if (res.status === 202) poll();
-        else if (res.status === 409) poll();
+    ensureToken().then(function (ok) {
+      if (!ok) { busy(false); return; }
+      return call("POST", "/run", { dry_run: dryRun, handles: handles }).then(function (res) {
+        if (res.status === 202 || res.status === 409) poll();
         else if (res.status === 403) { busy(false); wrongToken(); }
-        else if (res.status === 422 && res.data && res.data.missing) { busy(false); missingImages(res.data.missing); }
         else { busy(false); show((res.data && res.data.error) || "The helper refused the request.", "error"); }
       }, function () { busy(false); notRunning(); });
     });

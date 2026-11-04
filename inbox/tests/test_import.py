@@ -154,3 +154,50 @@ class PickerTests(TestCase):
             },
         )
         self.assertEqual(Conversation.objects.get(pk=self.mia.pk).streak_days, 0)
+
+
+class RecordLaptopSendsTests(TestCase):
+    def setUp(self):
+        from streaks.models import Send
+
+        self.Send = Send
+        self.account = make_account(connected=False)
+        services.import_chats(self.account, CHATS)
+        Conversation.objects.update(streak_days=4, streak_manual=True)
+        self.client.force_login(self.account.owner)
+        self.url = reverse("inbox:record_sends")
+
+    def post(self, payload):
+        return self.client.post(
+            self.url, json.dumps(payload), content_type="application/json"
+        )
+
+    def test_logs_each_result_and_it_shows_as_sent_today(self):
+        response = self.post({"sent": ["@mia"], "emoji": ["@sam"], "failed": []})
+        self.assertEqual(response.json(), {"count": 2})
+        statuses = dict(self.Send.objects.values_list("conversation__handle", "status"))
+        self.assertEqual(statuses, {"@mia": "sent", "@sam": "sent_emoji"})
+        page = self.client.get(reverse("inbox:inbox")).content.decode()
+        self.assertEqual(page.count("Sent today"), 2)
+
+    def test_the_settings_page_lists_only_chats_still_to_send(self):
+        self.post({"sent": ["@mia"], "emoji": [], "failed": []})
+        body = self.client.get(reverse("inbox:connection")).content.decode()
+        self.assertIn('id="send-handles"', body)
+        self.assertIn("@sam", body)
+        self.assertNotIn("@mia", body)
+
+    def test_other_handles_and_bad_input_are_ignored_or_refused(self):
+        other = make_account("bo", connected=False)
+        services.import_chats(other, [{"handle": "@zed", "name": "Zed"}])
+        self.assertEqual(self.post({"sent": ["@zed", "@nobody"]}).json(), {"count": 0})
+        for bad in ({"sent": "x"}, {"sent": [1]}, [1], {"emoji": [None]}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.post(bad).status_code, 400)
+        self.assertEqual(self.Send.objects.count(), 0)
+
+    def test_needs_login_and_post(self):
+        self.client.logout()
+        self.assertEqual(self.post({"sent": []}).status_code, 302)
+        self.client.force_login(self.account.owner)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
