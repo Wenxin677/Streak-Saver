@@ -19,6 +19,7 @@ Nothing is sent from the server. The one **Send now** button (dashboard hero and
 2. A failed chat is offered again, at most 3 failures per day (`MAX_TRIES`).
 3. A paused chat is left out.
 4. `record_laptop_sends` logs only the caller's own chats and ignores other handles.
+5. The first good send to a chat on a local day raises its `streak_days` by one (not on failures, not twice a day, not for chats with no streak, at most 9999).
 
 The pause between sends, the sticker-to-emoji fallback and the confirmation of a send are done by the laptop (`laptop/sender.py`).
 

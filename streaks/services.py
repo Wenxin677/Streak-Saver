@@ -19,6 +19,7 @@ from inbox.models import Conversation
 from streaks.models import Schedule, Send
 
 MAX_TRIES = 3  # failed attempts per chat per day
+MAX_STREAK_DAYS = 9999  # the most the picker accepts
 
 
 def local_now(schedule, now=None):
@@ -73,9 +74,14 @@ def record_laptop_sends(account, day, sent, emoji, failed):
             chat = chats.get(handle)
             if chat is None:
                 continue
-            if status != Send.Status.FAILED and chat.awaiting_reply:
-                chat.awaiting_reply = False
-                chat.save(update_fields=["awaiting_reply"])
+            ok = status != Send.Status.FAILED
+            # The streak grows by one for the first good send of a chat each day,
+            # so pressing Send now again the same day does not count twice.
+            first_today = ok and not (
+                Send.objects.filter(conversation=chat, day=day)
+                .exclude(status=Send.Status.FAILED)
+                .exists()
+            )
             Send.objects.create(
                 conversation=chat,
                 day=day,
@@ -84,6 +90,16 @@ def record_laptop_sends(account, day, sent, emoji, failed):
                 streak_days=chat.streak_days,
             )
             made += 1
+            if ok:
+                changed = []
+                if chat.awaiting_reply:
+                    chat.awaiting_reply = False
+                    changed.append("awaiting_reply")
+                if first_today and 0 < chat.streak_days < MAX_STREAK_DAYS:
+                    chat.streak_days += 1
+                    changed.append("streak_days")
+                if changed:
+                    chat.save(update_fields=changed)
     return made
 
 

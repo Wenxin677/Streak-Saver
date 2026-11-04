@@ -42,6 +42,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-04-send-raises-streak-count.md](changes/2026/2026-11-04-send-raises-streak-count.md): a good send raises the chat's streak by one, once per local day.
 - [changes/2026/2026-11-04-streak-button-and-chat-names.md](changes/2026/2026-11-04-streak-button-and-chat-names.md): a Has a streak / Not a streak button on every chat; activity lines ("You sent a sticker") are not read as names (helper version 6).
 - [changes/2026/2026-11-04-scan-details-same-name-chats.md](changes/2026/2026-11-04-scan-details-same-name-chats.md): same-named chats without a link are kept apart; the picker shows how the last read went (helper version 5).
 - [changes/2026/2026-11-04-tiktok-order-and-harder-scroll.md](changes/2026/2026-11-04-tiktok-order-and-harder-scroll.md): chats listed in TikTok's order (new `position`); scan also uses the mouse wheel and waits longer.
