@@ -64,3 +64,13 @@ class BaseTemplateTests(TestCase):
         self.assertIn('<link rel="manifest" href="/manifest.json">', body)
         self.assertIn('name="theme-color"', body)
         self.assertIn("js/pwa.js", body)
+
+
+class ThemeToggleTests(TestCase):
+    def test_script_loads_before_paint_and_signed_in_header_has_toggle(self):
+        anonymous = self.client.get(reverse("login")).content.decode()
+        self.assertRegex(anonymous, r'<script src="[^"]*js/theme\.js"></script>')
+        make_user("ana-the-user")
+        self.client.login(username="ana-the-user", password=PASSWORD)
+        body = self.client.get(reverse("home"), follow=True).content.decode()
+        self.assertIn("data-theme-toggle", body)
