@@ -100,7 +100,19 @@
     });
   }
 
+  // A run that goes on far longer than its chats need is stuck: ask the helper to
+  // stop, and if it still does not end, tell the owner instead of waiting forever.
+  var SECONDS_BASE = 60, SECONDS_PER_CHAT = 20, SECONDS_AFTER_STOP = 60;
+
   function poll(box, tok) {
+    if (!box.deadline) box.deadline = Date.now() + (SECONDS_BASE + SECONDS_PER_CHAT * box.count) * 1000;
+    if (Date.now() > box.deadline) {
+      if (box.stopped) { fail("The send is stuck. Close the TikTok window, then press Send now again."); return; }
+      box.stopped = true;
+      box.deadline = Date.now() + SECONDS_AFTER_STOP * 1000;
+      say("This is taking too long. Stopping.", true);
+      call(box.base, "POST", "/stop", tok).catch(function () { /* the next poll reports it */ });
+    }
     setTimeout(function () {
       call(box.base, "GET", "/status", tok).then(function (res) {
         if (res.status === 200 && res.data && res.data.running) { poll(box, tok); return; }
@@ -116,7 +128,7 @@
   function start(button) {
     var list = handles();
     if (!list.length) { say("Nothing left to send today."); return; }
-    var box = { base: button.dataset.helper, sends: button.dataset.sends, csrf: button.dataset.csrf, account: parseInt(button.dataset.account, 10) || 0 };
+    var box = { base: button.dataset.helper, sends: button.dataset.sends, csrf: button.dataset.csrf, account: parseInt(button.dataset.account, 10) || 0, count: list.length };
     var profile = button.dataset.profile || "";
     var body = { dry_run: false, handles: list };
     if (profile) body.profile = profile; // another account's browser folder on the laptop
