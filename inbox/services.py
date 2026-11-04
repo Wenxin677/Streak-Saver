@@ -1,5 +1,6 @@
 """Every state-changing inbox operation: import the chat list, pick streaks."""
 
+import secrets
 from urllib.parse import urlsplit
 
 from django.db import transaction
@@ -33,9 +34,88 @@ def clean_avatar(value):
     return value if ok else ""
 
 
-def account_for(user):
-    account, _ = TikTokAccount.objects.get_or_create(owner=user)
+SESSION_KEY = "tiktok_account"
+MAX_ACCOUNTS = 5
+MAX_LABEL = 60
+
+
+def selected_account(request):
+    """The TikTok account the owner picked in this browser session, else their
+    first one; None when they have none yet. Only the owner's own accounts count,
+    so a stale or forged session value falls back to the first."""
+    accounts = owner_accounts(request)
+    if not accounts:
+        return None
+    pk = request.session.get(SESSION_KEY)
+    return next((a for a in accounts if a.pk == pk), accounts[0])
+
+
+def owner_accounts(request):
+    """The signed-in user's accounts, read once per request."""
+    if not hasattr(request, "_tiktok_accounts"):
+        request._tiktok_accounts = list(
+            TikTokAccount.objects.filter(owner=request.user)
+        )
+    return request._tiktok_accounts
+
+
+def current_account(request):
+    """The account every page works on; the first one is created on first use."""
+    account = selected_account(request)
+    if account is None:
+        account = TikTokAccount.objects.create(owner=request.user)
+        request._tiktok_accounts = [account]
     return account
+
+
+def account_named_in(request, data):
+    """The account a page says its data belongs to (`data["account"]`, set when
+    the page was drawn), so a switch in another tab cannot send a chat list or a
+    send log to the wrong account. Falls back to the active account; an id that is
+    not the owner's is ignored."""
+    pk = data.get("account") if isinstance(data, dict) else None
+    if isinstance(pk, int) and not isinstance(pk, bool):
+        account = TikTokAccount.objects.filter(owner=request.user, pk=pk).first()
+        if account is not None:
+            return account
+    return current_account(request)
+
+
+def select_account(request, pk):
+    """Make one of the owner's accounts the active one. None if it is not theirs."""
+    account = TikTokAccount.objects.filter(owner=request.user, pk=pk).first()
+    if account is not None:
+        request.session[SESSION_KEY] = account.pk
+    return account
+
+
+def add_account(user, label):
+    """Add another TikTok account with its own browser folder on the laptop.
+    Raises ValueError (text safe to show) for a bad name or too many accounts."""
+    label = " ".join(str(label or "").split())
+    if not label or len(label) > MAX_LABEL:
+        raise ValueError(f"Give the account a name of 1 to {MAX_LABEL} characters.")
+    existing = TikTokAccount.objects.filter(owner=user)
+    if existing.count() >= MAX_ACCOUNTS:
+        raise ValueError(f"You can link at most {MAX_ACCOUNTS} accounts.")
+    if any(a.label.casefold() == label.casefold() for a in existing):
+        raise ValueError("You already have an account with that name.")
+    return TikTokAccount.objects.create(
+        owner=user, label=label, profile=secrets.token_hex(4)
+    )
+
+
+def remove_account(request, pk):
+    """Unlink one account and delete its chats and send history. The last one
+    cannot be removed. Returns the account removed, or None."""
+    accounts = list(TikTokAccount.objects.filter(owner=request.user))
+    target = next((a for a in accounts if a.pk == pk), None)
+    if target is None:
+        return None
+    if len(accounts) < 2:
+        raise ValueError("You need at least one account.")
+    target.delete()
+    return target
 
 
 @transaction.atomic

@@ -20,6 +20,21 @@
   var connectBtn = document.getElementById("helper-connect");
   var setupBox = document.getElementById("helper-setup");
   var timer = null;
+  var ACCOUNT = parseInt(box.dataset.account, 10) || 0; // the TikTok account this page works on
+  var PROFILE = box.dataset.profile || ""; // its browser folder on the laptop ("" is the first)
+  var PROFILE_HELPER = 4; // the first helper version that understands a profile
+
+  // Another account needs a helper that knows about profiles; an older one would
+  // quietly use the first account's login. Resolves to true when it is safe.
+  function profileOk() {
+    if (!PROFILE) return Promise.resolve(true);
+    return call("GET", "/status").then(function (res) {
+      if (res.status === 200 && res.data && (res.data.version || 0) >= PROFILE_HELPER) return true;
+      busy(false);
+      if (res.status === 403) wrongToken(); else outdated();
+      return false;
+    }, function () { busy(false); notRunning(); return false; });
+  }
 
   function load() {
     try { return window.localStorage.getItem(KEY) || ""; } catch (e) { return ""; }
@@ -133,7 +148,7 @@
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRFToken": box.dataset.csrf },
       body: JSON.stringify({
-        sent: r.sent_handles || [], emoji: r.emoji_handles || [], failed: r.failed_handles || []
+        account: ACCOUNT, sent: r.sent_handles || [], emoji: r.emoji_handles || [], failed: r.failed_handles || []
       })
     }).catch(function () { /* the sticker was sent; only the page note is missing */ });
   }
@@ -167,7 +182,7 @@
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRFToken": box.dataset.csrf },
-      body: JSON.stringify({ chats: chats })
+      body: JSON.stringify({ account: ACCOUNT, chats: chats })
     }).then(function (r) {
       return r.json().then(function (data) { return { ok: r.ok, data: data }; });
     }).then(function (res) {
@@ -213,19 +228,22 @@
     show("Connecting...", "busy");
     ensureToken().then(function (ok) {
       if (!ok) { busy(false); return; }
-      show(PHASES.opening, "busy");
-      return call("POST", "/scan").then(function (res) {
-        if (res.status === 202 || res.status === 409) { pollScan(); return; }
-        busy(false);
-        if (res.status === 403) wrongToken();
-        else if (res.status === 404 || res.status === 405) {
-          outdated();
-        } else if (res.status === 422) {
-          revealSetup(true);
-          show(["The laptop packages are missing. Run the setup in step 1 again, or run ",
-            { code: "uv sync --group laptop" }, "."], "error");
-        } else show((res.data && res.data.error) || "The helper refused the request.", "error");
-      }, function () { busy(false); notRunning(); });
+      return profileOk().then(function (fine) {
+        if (!fine) return;
+        show(PHASES.opening, "busy");
+        return call("POST", "/scan", PROFILE ? { profile: PROFILE } : undefined).then(function (res) {
+          if (res.status === 202 || res.status === 409) { pollScan(); return; }
+          busy(false);
+          if (res.status === 403) wrongToken();
+          else if (res.status === 404 || res.status === 405) {
+            outdated();
+          } else if (res.status === 422) {
+            revealSetup(true);
+            show(["The laptop packages are missing. Run the setup in step 1 again, or run ",
+              { code: "uv sync --group laptop" }, "."], "error");
+          } else show((res.data && res.data.error) || "The helper refused the request.", "error");
+        }, function () { busy(false); notRunning(); });
+      });
     });
   }
 
@@ -260,12 +278,18 @@
     show("Checking the helper...", "busy");
     ensureToken().then(function (ok) {
       if (!ok) { busy(false); return; }
-      return call("POST", "/run", emoji ? { dry_run: dryRun, handles: handles, emoji: true } : { dry_run: dryRun, handles: handles }).then(function (res) {
-        if (res.status === 202 || res.status === 409) poll();
-        else if (res.status === 403) { busy(false); wrongToken(); }
-        else if (res.status === 422 && res.data && res.data.missing) { busy(false); outdated(); }
-        else { busy(false); show((res.data && res.data.error) || "The helper refused the request.", "error"); }
-      }, function () { busy(false); notRunning(); });
+      return profileOk().then(function (fine) {
+        if (!fine) return;
+        var body = { dry_run: dryRun, handles: handles };
+        if (emoji) body.emoji = true;
+        if (PROFILE) body.profile = PROFILE;
+        return call("POST", "/run", body).then(function (res) {
+          if (res.status === 202 || res.status === 409) poll();
+          else if (res.status === 403) { busy(false); wrongToken(); }
+          else if (res.status === 422 && res.data && res.data.missing) { busy(false); outdated(); }
+          else { busy(false); show((res.data && res.data.error) || "The helper refused the request.", "error"); }
+        }, function () { busy(false); notRunning(); });
+      });
     });
   }
 

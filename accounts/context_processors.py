@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.urls import reverse
 
-from inbox.models import TikTokAccount
+from inbox.services import owner_accounts, selected_account
 
 # (section, label, url name)
 NAV = (
@@ -26,12 +26,13 @@ def nav_section(request):
     items = tuple(
         {"section": s, "label": label, "url": reverse(url)} for s, label, url in NAV
     )
-    linked = TikTokAccount.objects.filter(
-        connected_at__isnull=False, owner=user
-    ).exists()
+    account = selected_account(request)
+    linked = bool(account and account.linked)
     return {
         "nav_section": section,
         "nav_items": items,
         "account_linked": linked,
+        "current_account": account,
+        "tiktok_account_count": len(owner_accounts(request)),
         "helper_port": settings.LAPTOP_HELPER_PORT,
     }

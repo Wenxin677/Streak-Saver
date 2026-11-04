@@ -22,8 +22,9 @@ class FakeScan:
         if not hold:
             self.release.set()
 
-    def __call__(self, should_stop, say):
+    def __call__(self, should_stop, say, profile=""):
         self.should_stop = should_stop
+        self.profile = profile
         say("login")
         self.started.set()
         self.release.wait(5)
@@ -121,6 +122,33 @@ class ScanTests(CoreCase):
         self.make_scan()
         self.assertEqual(self.call("PUT", "/scan").status, 405)
 
+    def scan_with(self, payload):
+        body = json.dumps(payload).encode()
+        return self.call("POST", "/scan", post_headers(body), body)
+
+    def test_a_scan_uses_the_first_folder_by_default(self):
+        self.make_scan()
+        self.call("POST", "/scan")
+        self.core.wait(5)
+        self.assertEqual(self.fake.profile, "")
+
+    def test_a_scan_can_name_another_accounts_folder(self):
+        self.make_scan()
+        self.assertEqual(self.scan_with({"profile": "a1b2c3d4"}).status, 202)
+        self.core.wait(5)
+        self.assertEqual(self.fake.profile, "a1b2c3d4")
+
+    def test_a_bad_profile_never_starts_a_scan(self):
+        self.make_scan()
+        for bad in ("../x", "A", "a" * 17, "a b", 5, ["a"]):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.scan_with({"profile": bad}).status, 400)
+        self.assertFalse(hasattr(self.fake, "profile"))
+
+    def test_a_scan_body_that_is_not_an_object_is_refused(self):
+        self.make_scan()
+        self.assertEqual(self.scan_with([1]).status, 400)
+
 
 class FakeSend:
     def __init__(self, out=None, error=None):
@@ -133,9 +161,10 @@ class FakeSend:
         self.error = error
         self.calls = []
 
-    def __call__(self, dry_run, should_stop, handles, emoji_only=False):
+    def __call__(self, dry_run, should_stop, handles, emoji_only=False, profile=""):
         self.calls.append((dry_run, handles))
         self.emoji_only = emoji_only
+        self.profile = profile
         if self.error:
             raise self.error
         return self.out
@@ -222,8 +251,50 @@ class SendByHandlesTests(CoreCase):
         self.assertEqual(response.status, 400)
         self.assertEqual(self.fake.calls, [])
 
+    def run_profile(self, profile):
+        body = json.dumps(
+            {"dry_run": False, "handles": ["@mia"], "profile": profile}
+        ).encode()
+        return self.call("POST", "/run", post_headers(body), body)
+
+    def test_a_run_can_name_another_accounts_folder(self):
+        self.make_send()
+        self.assertEqual(self.run_profile("a1b2c3d4").status, 202)
+        self.core.wait(5)
+        self.assertEqual(self.fake.profile, "a1b2c3d4")
+
+    def test_a_run_uses_the_first_folder_by_default(self):
+        self.make_send()
+        self.run_handles(["@mia"])
+        self.core.wait(5)
+        self.assertEqual(self.fake.profile, "")
+
+    def test_a_bad_profile_never_starts_a_run(self):
+        self.make_send()
+        for bad in ("../x", "A", "a" * 17, 5):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.run_profile(bad).status, 400)
+        self.assertEqual(self.fake.calls, [])
+
     def test_the_old_picture_run_still_asks_for_pictures(self):
         self.make_send()
         body = json.dumps({"dry_run": True}).encode()
         response = self.call("POST", "/run", post_headers(body), body)
         self.assertEqual(response.status, 422)
+
+
+class ProfileFolderTests(CoreCase):
+    def test_the_first_account_keeps_the_original_folder(self):
+        from laptop import helper
+
+        self.assertEqual(helper.profile_dir().name, "tiktok-profile")
+        self.assertEqual(helper.profile_dir("ab12").name, "tiktok-profile-ab12")
+
+    def test_only_short_lowercase_keys_are_accepted(self):
+        from laptop import helper
+
+        self.assertEqual(helper.clean_profile(None), "")
+        self.assertEqual(helper.clean_profile(""), "")
+        self.assertEqual(helper.clean_profile("ab12cd34"), "ab12cd34")
+        for bad in ("..", "a/b", "AB", "a" * 17, 3):
+            self.assertIsNone(helper.clean_profile(bad))

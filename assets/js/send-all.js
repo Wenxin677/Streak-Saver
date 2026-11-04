@@ -87,7 +87,7 @@
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json", "X-CSRFToken": box.csrf },
-        body: JSON.stringify({ sent: last.sent_handles || [], emoji: last.emoji_handles || [], failed: last.failed_handles || [] })
+        body: JSON.stringify({ account: box.account, sent: last.sent_handles || [], emoji: last.emoji_handles || [], failed: last.failed_handles || [] })
       }).catch(function () { /* sent; only the page note is missing */ });
     }
     working = false;
@@ -115,18 +115,29 @@
   function start(button) {
     var list = handles();
     if (!list.length) { say("Nothing left to send today."); return; }
-    var box = { base: button.dataset.helper, sends: button.dataset.sends, csrf: button.dataset.csrf };
+    var box = { base: button.dataset.helper, sends: button.dataset.sends, csrf: button.dataset.csrf, account: parseInt(button.dataset.account, 10) || 0 };
+    var profile = button.dataset.profile || "";
     var body = { dry_run: false, handles: list };
+    if (profile) body.profile = profile; // another account's browser folder on the laptop
     if (button.dataset.emoji === "1") body.emoji = true; // the fire emoji is the default message
     busy(true);
     token(box.base).then(function (tok) {
       if (!tok) return;
-      return call(box.base, "POST", "/run", tok, body).then(function (res) {
+      // A helper older than version 4 would quietly use the first account's login.
+      var safe = profile ? call(box.base, "GET", "/status", tok).then(function (r) {
+        return r.status === 200 && r.data && (r.data.version || 0) >= 4;
+      }) : Promise.resolve(true);
+      return safe.then(function (ok) {
+        if (!ok) { fail("The helper on this laptop is out of date for a second account. Open Settings and press Check helper, then Update."); return; }
+        return call(box.base, "POST", "/run", tok, body).then(function (res) {
         if (res.status === 202) { say("Sending in the TikTok window. Leave it open."); poll(box, tok); return; }
         if (res.status === 403) { save(""); fail("The helper no longer trusts this browser. Press Connect on Settings."); }
         else if (res.status === 409) fail("The helper is busy with another run. Try again in a minute.");
         else if (res.status === 422 && res.data && res.data.missing) fail("The helper on this laptop is out of date. Open Settings and press Check helper, then Update.");
         else fail((res.data && res.data.error) || "The helper refused the request (it may be out of date: run the setup again).");
+      }, function () {
+        fail("Cannot reach the helper on this laptop. Open Settings and press Connect first.");
+        });
       }, function () {
         fail("Cannot reach the helper on this laptop. Open Settings and press Connect first.");
       });

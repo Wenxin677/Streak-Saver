@@ -19,7 +19,7 @@ from streaks.models import Send
 @login_required
 def inbox(request):
     """The Streaks page: chats with a streak, the chats without one, or all."""
-    account = services.account_for(request.user)
+    account = services.current_account(request)
     all_chats = account.conversations.all()
     tab = request.GET.get("tab")
     tab = tab if tab in ("all", "other") else "streaks"
@@ -56,7 +56,7 @@ def edit_streaks(request):
     """Every chat from the last check, so the owner can say which have a streak
     (TikTok's web page does not show it), how many days, which are groups and
     which are waiting for a reply."""
-    account = services.account_for(request.user)
+    account = services.current_account(request)
     if request.method == "POST":
         try:
             services.set_streaks(account, request.POST)
@@ -78,7 +78,6 @@ MAX_IMPORT_BYTES = 400_000
 def import_chat_list(request):
     """The Connect button posts the chat list the laptop read; the owner then
     picks the streaks on the next page."""
-    account = services.account_for(request.user)
     length = request.headers.get("content-length", "0")
     if not length.isascii() or not length.isdigit() or int(length) > MAX_IMPORT_BYTES:
         return JsonResponse({"error": "The chat list is too large."}, status=413)
@@ -86,6 +85,7 @@ def import_chat_list(request):
         data = json.loads(request.body or b"null")
     except ValueError:
         return JsonResponse({"error": "Bad request."}, status=400)
+    account = services.account_named_in(request, data)
     try:
         count = services.import_chats(
             account, data.get("chats") if isinstance(data, dict) else None
@@ -104,7 +104,6 @@ def _string_list(value):
 @login_required
 def record_laptop_sends(request):
     """The page reports what the laptop sent, so the Streaks page can say so."""
-    account = services.account_for(request.user)
     length = request.headers.get("content-length", "0")
     if not length.isascii() or not length.isdigit() or int(length) > MAX_IMPORT_BYTES:
         return JsonResponse({"error": "Too large."}, status=413)
@@ -112,6 +111,7 @@ def record_laptop_sends(request):
         data = json.loads(request.body or b"null")
     except ValueError:
         data = None
+    account = services.account_named_in(request, data)
     lists = (
         [_string_list(data.get(k, [])) for k in ("sent", "emoji", "failed")]
         if (isinstance(data, dict))
@@ -138,7 +138,7 @@ def _helper_command(request):
 
 @login_required
 def connection(request):
-    account = services.account_for(request.user)
+    account = services.current_account(request)
     schedule = streak_services.schedule_for(account)
     today = streak_services.local_now(schedule).date()
     todo = streak_services.pending(account, today)
@@ -147,6 +147,8 @@ def connection(request):
         "inbox/connection.html",
         {
             "account": account,
+            "accounts": list(request.user.tiktok_accounts.all()),
+            "max_accounts": services.MAX_ACCOUNTS,
             "send_handles": [chat.handle for chat in todo],
             "settings_form": SendSettingsForm(instance=schedule),
             "emoji_only": schedule.kind == EMOJI,
@@ -158,12 +160,58 @@ def connection(request):
     )
 
 
+def _back_to_accounts():
+    return redirect(f"{reverse('inbox:connection')}#accounts")
+
+
+@require_POST
+@login_required
+def account_add(request):
+    """Link another TikTok account and make it the active one, so the next
+    Connect signs into it in its own laptop browser folder."""
+    try:
+        account = services.add_account(request.user, request.POST.get("label"))
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    else:
+        services.select_account(request, account.pk)
+        messages.success(
+            request,
+            f"{account.label} added and selected. Press Connect to sign in to it.",
+        )
+    return _back_to_accounts()
+
+
+@require_POST
+@login_required
+def account_switch(request, pk):
+    account = services.select_account(request, pk)
+    if account is None:
+        raise Http404
+    messages.success(request, f"Now using {account.label}.")
+    return _back_to_accounts()
+
+
+@require_POST
+@login_required
+def account_remove(request, pk):
+    try:
+        account = services.remove_account(request, pk)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return _back_to_accounts()
+    if account is None:
+        raise Http404
+    messages.success(request, f"{account.label} removed.")
+    return _back_to_accounts()
+
+
 @login_required
 @require_GET
 def profile(request):
     """The numbers in the profile card. Loaded when the card opens, so ordinary
     page loads do not pay for these queries."""
-    account = services.account_for(request.user)
+    account = services.current_account(request)
     streaks = account.conversations.filter(streak_days__gt=0)
     return render(
         request,
