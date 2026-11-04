@@ -49,9 +49,9 @@
     connectBtn.disabled = on;
   }
 
-  function call(method, path, body, noToken) {
+  function call(method, path, body, noToken, seconds) {
     var controller = new AbortController();
-    var stop = setTimeout(function () { controller.abort(); }, 6000);
+    var stop = setTimeout(function () { controller.abort(); }, (seconds || 6) * 1000);
     var options = { method: method, signal: controller.signal, headers: {} };
     if (!noToken) options.headers.Authorization = "Bearer " + input.value.trim();
     if (body !== undefined) {
@@ -76,9 +76,8 @@
       { code: box.dataset.start }, ".)"], "error");
   }
   function notPaired() {
-    show(["The helper is running but this browser is not paired with it. Open the setup file again ",
-      "(or run ", { code: "uv run --group laptop python laptop/helper.py pair" },
-      "); it reopens this page. Then press Connect."], "error");
+    show(["The helper did not let this browser connect (you pressed Don't allow, or the prompt was missed). ",
+      "Press Connect again and choose Allow on the prompt that appears on your laptop."], "error");
   }
   function wrongToken() {
     save("");
@@ -124,7 +123,8 @@
   // installed helper), then look at the helper. Resolves to its status or null.
   function connect(thenRunning) {
     if (input.value.trim()) return check(thenRunning);
-    return call("GET", "/pair", undefined, true).then(function (res) {
+    show("Look at your laptop: choose Allow on the Streak Saver prompt.", "busy");
+    return call("GET", "/pair", undefined, true, 75).then(function (res) {
       if (res.status === 200 && res.data && res.data.token) {
         input.value = res.data.token;
         save(res.data.token);
@@ -209,6 +209,10 @@
   });
 
   var saved = load();
-  if (saved) input.value = saved;
-  connect(false);
+  // Only a browser that already has the key checks by itself on load; everyone
+  // else presses Connect, so the Allow prompt never appears unasked.
+  if (saved) {
+    input.value = saved;
+    connect(false);
+  }
 })();

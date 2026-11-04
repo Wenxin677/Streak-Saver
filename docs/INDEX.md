@@ -29,6 +29,7 @@ These rules were carried over from the Computer Science A project, with its agen
 - [decisions/ADR-0005-local-laptop-helper.md](decisions/ADR-0005-local-laptop-helper.md): a token- and origin-guarded helper on 127.0.0.1 lets the Settings page start the laptop bot.
 - [decisions/ADR-0006-installer-autostart-pairing.md](decisions/ADR-0006-installer-autostart-pairing.md): a one-time installer starts the helper at login; the Connect button pairs with it through a short one-shot window.
 - [decisions/ADR-0007-downloadable-installer.md](decisions/ADR-0007-downloadable-installer.md): the Settings page hands out the installer; the helper code comes from the site, not a project folder.
+- [decisions/ADR-0008-approve-pairing-on-laptop.md](decisions/ADR-0008-approve-pairing-on-laptop.md): Connect pairs through an Allow prompt on the laptop when no pairing window is open.
 - [decisions/ADR-0003-send-now-free-hosting.md](decisions/ADR-0003-send-now-free-hosting.md): Send now on the free web service; the schedule waits for a worker.
 
 ## Security, testing
@@ -40,6 +41,7 @@ These rules were carried over from the Computer Science A project, with its agen
 ## Changes (`changes/`)
 
 - [changes/2026/2026-11-02-laptop-helper-button.md](changes/2026/2026-11-02-laptop-helper-button.md): "Run on my laptop" and "Test run" buttons on Settings, the local helper, and the guided picture capture.
+- [changes/2026/2026-11-04-approve-pairing-prompt.md](changes/2026/2026-11-04-approve-pairing-prompt.md): Connect shows an Allow / Don't allow prompt on the laptop instead of asking for a terminal command.
 - [changes/2026/2026-11-04-installer-port-clash.md](changes/2026/2026-11-04-installer-port-clash.md): the installer no longer crashes when another program holds the helper port; default port is now 18765.
 - [changes/2026/2026-11-04-downloadable-installer.md](changes/2026/2026-11-04-downloadable-installer.md): "Set up my Mac / Windows PC" buttons download an installer that fetches the helper from the site.
 - [changes/2026/2026-11-04-installer-autostart-connect.md](changes/2026/2026-11-04-installer-autostart-connect.md): double-click installer, helper starts at login, Connect button pairs itself, always-on "Stop the bot".

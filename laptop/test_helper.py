@@ -1,5 +1,6 @@
 import http.client
 import json
+import subprocess
 import tempfile
 import threading
 from pathlib import Path
@@ -648,6 +649,59 @@ class PairingTests(CoreCase):
             response = self.call("GET", "/pair", good_headers(authorization=None))
             self.assertEqual((response.status, response.body), (403, None))
 
+    def test_the_owner_can_allow_pairing_on_the_laptop(self):
+        self.make()
+        asked = []
+        self.core.pair_approve = lambda: asked.append(1) or True
+        headers = good_headers(authorization=None)
+        first = self.call("GET", "/pair", headers)
+        self.assertEqual((first.status, first.body), (200, {"token": TOKEN}))
+        self.assertEqual(asked, [1])
+
+    def test_a_refusal_gives_nothing_and_blocks_the_next_prompt_for_a_while(self):
+        self.make()
+        asked = []
+        self.core.pair_approve = lambda: asked.append(1) or False
+        headers = good_headers(authorization=None)
+        self.assertEqual(self.call("GET", "/pair", headers).status, 403)
+        self.assertEqual(self.call("GET", "/pair", headers).status, 403)
+        self.assertEqual(asked, [1])  # the second try did not ask again
+        self.core._approve_blocked_until = 0
+        self.core.pair_approve = lambda: True
+        self.assertEqual(self.call("GET", "/pair", headers).status, 200)
+
+    def test_only_one_prompt_is_on_screen_at_a_time(self):
+        self.make()
+        inner = []
+
+        def approve():
+            inner.append(self.call("GET", "/pair", good_headers(authorization=None)))
+            return True
+
+        self.core.pair_approve = approve
+        outer = self.call("GET", "/pair", good_headers(authorization=None))
+        self.assertEqual(outer.status, 200)
+        self.assertEqual(inner[0].status, 403)
+
+    def test_an_open_window_needs_no_prompt(self):
+        self.make()
+        self.core.pair_claim = lambda: True
+        self.core.pair_approve = lambda: self.fail("must not ask")
+        self.assertEqual(
+            self.call("GET", "/pair", good_headers(authorization=None)).status, 200
+        )
+
+    def test_a_forged_request_never_reaches_the_prompt(self):
+        self.make()
+        self.core.pair_approve = lambda: self.fail("must not ask")
+        for headers in (
+            good_headers(authorization=None, origin="https://evil.example"),
+            good_headers(authorization=None, origin=None),
+            good_headers(authorization=None, host="evil.example"),
+        ):
+            self.assertEqual(self.call("GET", "/pair", headers).status, 403)
+        self.assertEqual(self.call("POST", "/pair", good_headers()).status, 405)
+
     def test_pair_still_needs_the_site_origin_and_a_loopback_host(self):
         self.make()
         self.core.pair_claim = lambda: self.fail("must not claim")
@@ -797,6 +851,52 @@ class ReinstallTests(TestCase):
     def test_nothing_listening_is_fine(self):
         with unittest_mock_sleep():
             self.assertFalse(helper.stop_running_helper(1, TOKEN, SITE))
+
+
+class AskOwnerTests(TestCase):
+    class Done:
+        def __init__(self, code=0, out=""):
+            self.returncode, self.stdout = code, out
+
+    def ask(self, platform, result=None, site=SITE):
+        calls = []
+
+        def run(args, **kwargs):
+            calls.append(args)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        return helper.ask_owner(site, platform=platform, run=run), calls
+
+    def test_mac_allow_is_yes_and_anything_else_is_no(self):
+        yes, calls = self.ask(
+            "darwin", self.Done(0, "button returned:Allow, gave up:false")
+        )
+        self.assertTrue(yes)
+        script = calls[0][2]
+        self.assertIn('default button "Don\'t allow"', script)
+        self.assertIn(SITE, script)
+        for result in (
+            self.Done(0, "button returned:Don't allow"),
+            self.Done(0, "button returned:, gave up:true"),
+            self.Done(1, ""),
+            OSError("no osascript"),
+            subprocess.TimeoutExpired("osascript", 1),
+        ):
+            self.assertFalse(self.ask("darwin", result)[0])
+
+    def test_the_prompt_text_cannot_be_broken_out_of(self):
+        _, calls = self.ask("darwin", self.Done(), site='https://x.com" & quit "')
+        self.assertNotIn('" & quit', calls[0][2])
+
+    def test_other_systems_and_a_missing_windows_api_mean_no(self):
+        self.assertEqual(
+            self.ask("linux", self.Done(0, "button returned:Allow")), (False, [])
+        )
+        self.assertFalse(
+            helper.ask_owner(SITE, platform="win32")
+        )  # no ctypes.windll here
 
 
 class ForeignProgram:
