@@ -9,6 +9,7 @@ sticker button, and sends nothing.
 """
 
 import re
+import time
 import traceback
 from pathlib import Path
 
@@ -30,6 +31,10 @@ MAX_FAILS_IN_A_ROW = 5
 # after FIND_STALL scrolls that show the same last row.
 FIND_ROUNDS = 80
 FIND_STALL = 4
+# No single browser step may wait longer than this, so a stuck page fails the
+# chat instead of hanging the run. Looking for one chat gets FIND_SECONDS.
+STEP_TIMEOUT_MS = 15_000
+FIND_SECONDS = 45
 
 # Back to the first row. The nearest scrollable parent of a row is the list.
 TOP_JS = """
@@ -92,8 +97,9 @@ def find_in_list(page, sel, handle):
     scroll_to_top(page, sel)
     row = find_row(page, sel, handle)
     last, same = None, 0
+    deadline = time.monotonic() + FIND_SECONDS
     for _ in range(FIND_ROUNDS):
-        if row is not None:
+        if row is not None or time.monotonic() >= deadline:
             return row
         scan._scroll_once(page, sel)
         row = find_row(page, sel, handle)
@@ -245,6 +251,7 @@ def send_chats(
         context = launcher(pw, Path(profile))
         try:
             page = context.pages[0] if context.pages else context.new_page()
+            page.set_default_timeout(STEP_TIMEOUT_MS)
             page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000)
             scan.wait_for_chats(page, context, sel, should_stop, lambda phase: None)
             send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out)

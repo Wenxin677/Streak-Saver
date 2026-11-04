@@ -222,3 +222,16 @@ class PartialResultTests(unittest.TestCase):
 
         with self.assertRaises(scan.ScanError):
             self.send(loop)
+
+
+class FindTimeLimitTests(unittest.TestCase):
+    def test_looking_for_a_chat_gives_up_when_the_time_is_spent(self):
+        page = mock.MagicMock()
+        page.query_selector_all.return_value = []
+        page.locator.return_value.count.return_value = 0
+        with (
+            mock.patch.object(sender, "FIND_SECONDS", 0),
+            mock.patch.object(scan, "_scroll_once") as scroll,
+        ):
+            self.assertIsNone(sender.find_in_list(page, mock.MagicMock(), "@x"))
+        scroll.assert_not_called()
