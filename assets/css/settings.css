@@ -92,7 +92,7 @@
 .set-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; scroll-margin-top: 24px; }
 /* With scripting on, the list picks one panel and only it shows. */
 .set[data-section] .set-panel { display: none; }
-.set[data-section="connect"] #set-connect, .set[data-section="sending"] #set-sending, .set[data-section="helper"] #set-helper { display: flex; }
+.set[data-section="start"] #set-start, .set[data-section="sending"] #set-sending, .set[data-section="help"] #set-help, .set[data-section="advanced"] #set-advanced { display: flex; }
 
 /* A panel: its title and line, then a card of rows. */
 .set-sec-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 0 4px; }
@@ -159,6 +159,12 @@ select.set-input { appearance: none; padding-right: 36px; cursor: pointer; backg
 .set-details > summary { cursor: pointer; padding: 16px 24px; font-size: 16px; font-weight: 500; color: var(--ink); }
 .set-details[open] > summary { border-bottom: 1px solid var(--line); }
 .set-details > .set-row, .set-details > .set-note { margin: 0; }
+.set-meta[data-state="ok"] { color: var(--success); }
+.set-meta[data-state="error"] { color: var(--danger); }
+.set-meta[data-state="busy"] { color: var(--warning); }
 .set-spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: set-spin 0.8s linear infinite; }
 @keyframes set-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .set-spin { animation: none; } .set-btn { transition: none; } }
+.set-btn[hidden] { display: none; }
+.set-more > summary { cursor: pointer; font-size: 14px; color: var(--accent); }
+.set-more[open] > summary { margin-bottom: 8px; }

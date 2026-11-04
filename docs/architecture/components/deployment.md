@@ -8,7 +8,7 @@
 2. In Render: New, Blueprint, pick this repo and its default branch (`main`, as set by `branch:` in `render.yaml`). The service deploys from there.
 3. In the `streak-saver` environment group set `DATABASE_URL`. `SECRET_KEY` is generated.
 4. Open the web URL and sign up: the first account is allowed, later ones are closed unless `SIGNUP_OPEN=true`.
-5. On the Settings page press **Set up my Mac** / **Set up my Windows PC** once, then **Connect**: sign in to TikTok in the browser window that opens on your laptop ([laptop bot](laptop-bot.md)). Nothing about TikTok is entered on the site.
+5. On the Settings page open **Start here**, press **Check helper**, then the Mac / Windows setup button it shows (the first time), then **Connect**: sign in to TikTok in the browser window that opens on your laptop ([laptop bot](laptop-bot.md)). Nothing about TikTok is entered on the site.
 6. On the dashboard or Streaks page press **Send now** (the free service sleeps when idle; the first load after a sleep is slow).
 
 Upgrading from a version that stored a TikTok session: migration `inbox/0005` drops the saved session, so it is deleted from the database. `FIELD_ENCRYPTION_KEY`, `TIKTOK_ADAPTER`, `SCHEDULE_ENABLED` and `CRON_SECRET` can be removed from the env group, and the `STREAK_SAVER_URL` / `CRON_SECRET` GitHub secrets are no longer used.

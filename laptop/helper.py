@@ -55,6 +55,9 @@ except ImportError:  # run as `python laptop/helper.py`
     import sender
     import streak_bot
 
+# Bumped whenever the helper changes in a way the site needs. The Settings page
+# compares it with the copy the site hands out, to say "update the helper".
+HELPER_VERSION = 3
 HOST = "127.0.0.1"
 DEFAULT_PORT = 18765
 # The body is {"dry_run": true, "handles": [...]}; anything bigger is refused unread.
@@ -388,6 +391,7 @@ class HelperCore:
         return Response(
             200,
             {
+                "version": HELPER_VERSION,
                 "ready": gui and all(present.values()),
                 "gui_installed": gui,
                 "running": running,

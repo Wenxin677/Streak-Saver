@@ -15,7 +15,7 @@ uv run python manage.py runserver
 
 ## Use it with TikTok
 
-Sign in to the site, open **Settings**, and press **Set up my Mac** or **Set up my Windows PC** once (it installs the laptop helper; `uv` must be installed first). Then press **Connect**: a browser window opens on your laptop. Sign in to TikTok there (only the first time); your chats are read and the site asks which of them have a streak. **Send now** (dashboard or Streaks page) then sends from that same window. See [docs/architecture/components/laptop-bot.md](docs/architecture/components/laptop-bot.md).
+Sign in to the site, open **Settings**, and press **Check helper**, then the setup button for your computer (once; the same button updates an old helper) (it installs the laptop helper; `uv` must be installed first). Then press **Connect**: a browser window opens on your laptop. Sign in to TikTok there (only the first time); your chats are read and the site asks which of them have a streak. **Send now** (dashboard or Streaks page) then sends from that same window. See [docs/architecture/components/laptop-bot.md](docs/architecture/components/laptop-bot.md).
 
 Deploying to Render: [docs/architecture/components/deployment.md](docs/architecture/components/deployment.md).
 

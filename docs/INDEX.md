@@ -42,6 +42,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-04-settings-steps-help-update.md](changes/2026/2026-11-04-settings-steps-help-update.md): Settings in four sections (Start here steps, What to send, Help, Advanced); Check helper / Update helper by helper version.
 - [changes/2026/2026-11-04-remove-cookie-server-flow.md](changes/2026/2026-11-04-remove-cookie-server-flow.md): the cookie / saved-session flow and everything built on it (server Send now, checks, schedule, worker, cron) is removed; `TikTokAccount.session` dropped.
 - [changes/2026/2026-11-04-one-send-now-button.md](changes/2026/2026-11-04-one-send-now-button.md): one Send now button (dashboard and Streaks) sends to every streak chat from the laptop; the server-side "signed you out" path is no longer used by any page.
 - [changes/2026/2026-11-04-settings-redesign-trim-dashboard.md](changes/2026/2026-11-04-settings-redesign-trim-dashboard.md): Settings in the Reel Generator's look with sections, dashboard trimmed to the top figures, Auto-reply page removed, fire emoji by default, chats read when the site opens, tab switches swap only the page body.

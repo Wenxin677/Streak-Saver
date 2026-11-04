@@ -389,6 +389,12 @@ class StatusTests(CoreCase):
         )
         self.assertIsNone(body["last"])
 
+    def test_status_reports_the_helper_version(self):
+        self.make()
+        self.assertEqual(
+            self.call("GET", "/status").body["version"], helper.HELPER_VERSION
+        )
+
     def test_ready_when_everything_is_there(self):
         self.make()
         self.assertTrue(self.call("GET", "/status").body["ready"])
