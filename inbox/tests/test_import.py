@@ -22,7 +22,6 @@ class ImportChatsTests(TestCase):
         self.assertEqual(services.import_chats(self.account, CHATS), 2)
         self.account.refresh_from_db()
         self.assertTrue(self.account.linked)
-        self.assertFalse(self.account.is_connected)  # no session was saved
         self.assertEqual(
             list(self.account.conversations.values_list("streak_days", flat=True)),
             [0, 0],

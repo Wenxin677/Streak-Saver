@@ -1,21 +1,15 @@
-import json
-
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from inbox import services
-from inbox.adapters.fake import FakeConnector
-from inbox.tests.helpers import PASSWORD, chat, make_account
-from inbox.tests.test_services import KEY, SESSION
+from inbox.tests.helpers import PASSWORD, chat, make_account, seed
 
 
 class InboxViewTests(TestCase):
     def setUp(self):
         self.account = make_account("ana")
-        services.check(self.account, FakeConnector([chat("@mia", 5), chat("@sam")]))
+        seed(self.account, [chat("@mia", 5), chat("@sam")])
 
     def test_login_required(self):
         for name in ("inbox:inbox", "inbox:connection"):
@@ -70,25 +64,16 @@ class InboxViewTests(TestCase):
         body = self.client.get(reverse("inbox:inbox")).content.decode()
         self.assertNotIn("Mia", body)
 
-    @override_settings(FIELD_ENCRYPTION_KEY=KEY)
-    def test_upload_connects_and_wrong_file_is_refused(self):
-        make_account("cy", connected=False)
-        self.client.login(username="cy", password=PASSWORD)
-        url = reverse("inbox:connection")
-        bad = SimpleUploadedFile("s.json", b"nope")
-        self.assertContains(
-            self.client.post(url, {"session": bad}, follow=True), "isn", status_code=200
-        )
-        good = SimpleUploadedFile("s.json", json.dumps(SESSION).encode())
-        response = self.client.post(url, {"session": good}, follow=True)
-        self.assertContains(response, "TikTok connected")
-
-    def test_disconnect_needs_post(self):
+    def test_the_removed_cookie_and_server_routes_are_gone(self):
         self.client.login(username="ana", password=PASSWORD)
-        self.assertEqual(self.client.get(reverse("inbox:disconnect")).status_code, 405)
-        self.client.post(reverse("inbox:disconnect"))
-        self.account.refresh_from_db()
-        self.assertFalse(self.account.is_connected)
+        for path in (
+            "/inbox/tiktok/test/",
+            "/inbox/tiktok/disconnect/",
+            "/inbox/check/",
+            "/streaks/send-now/",
+            "/streaks/cron/run/",
+        ):
+            self.assertEqual(self.client.post(path).status_code, 404, path)
 
 
 class ProfileCardTests(TestCase):
@@ -97,7 +82,7 @@ class ProfileCardTests(TestCase):
 
     def test_shows_only_own_numbers(self):
         account = make_account("ana")
-        services.check(account, FakeConnector([chat("@mia", 5), chat("@sam")]))
+        seed(account, [chat("@mia", 5), chat("@sam")])
         make_account("bob")
         self.client.login(username="ana", password=PASSWORD)
         body = self.client.get(reverse("inbox:profile")).content.decode()

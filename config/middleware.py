@@ -1,7 +1,7 @@
 from django.http import HttpResponse
 from django.utils.cache import add_never_cache_headers
 
-# The largest request body: a saved TikTok session is a few hundred KB at most.
+# The largest request body: the chat list the laptop posts is a few hundred KB at most.
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 

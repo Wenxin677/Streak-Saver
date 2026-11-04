@@ -1,30 +1,32 @@
 # Architecture Overview: Streak Saver
 
 - Status: accepted (v1)
-- Last updated: 2026-10-31
+- Last updated: 2026-11-04
 
 ## 1. What it does
 
-1. Connects **one TikTok account** per user.
-2. Reads the **chat inbox** and finds the chats with a **streak** (the flame and day count).
-3. On **Send now** (or, with `SCHEDULE_ENABLED` and a worker, at a time the user sets), sends **one sticker** to every chat that has a streak, once per day.
+1. Keeps a list of the chats of **one TikTok account** per user. The list comes from the **laptop helper**: a browser window on the owner's laptop where the owner signs in to TikTok, which reads the chat list.
+2. The owner marks the chats that have a **streak** (TikTok's web page shows no flame).
+3. On **Send now** the laptop helper sends **one fire emoji** (or a sticker) to every marked chat that has not had one today, from that same window, and the page tells the site what went out.
+
+The site never holds a TikTok login, cookie or password ([ADR-0010](../decisions/ADR-0010-remove-server-side-tiktok.md)).
 
 ## 2. Where it comes from
 
-The structure is copied from the Computer Science A project (Simplified Business): a Django server-rendered monolith, htmx, plain-CSS design system "Clear", `core/` helpers, the same `services.py` / `views.py` split, the same docs rules. Left out on purpose: businesses and tenancy, inventory, publishing, analytics, AI, chat, sales, plans, Tailwind sign-in art, translations, the installable app, and every setting page.
+The structure is copied from the Computer Science A project (Simplified Business): a Django server-rendered monolith, htmx, plain-CSS design system "Clear", `core/` helpers, the same `services.py` / `views.py` split, the same docs rules. Left out on purpose: businesses and tenancy, inventory, publishing, analytics, AI, chat, sales, plans, Tailwind sign-in art, translations.
 
 ## 3. Shape
 
 ```mermaid
 flowchart LR
-    U[Owner<br/>browser] -- pages, Send now --> W[Web service<br/>Django + gunicorn<br/>1 worker, 4 threads]
+    U[Owner<br/>browser] -- pages --> W[Web service<br/>Django + gunicorn]
     W --> DB[(Postgres)]
-    W -- background thread:<br/>headless Chromium,<br/>saved session --> T[TikTok Messages page]
-    K[Optional worker<br/>manage.py streak_run] -.-> DB
-    K -. same job .-> T
+    U -- fetch, 127.0.0.1 --> H[Laptop helper<br/>laptop/helper.py]
+    H -- visible browser window,<br/>owner signed in --> T[TikTok Messages page]
+    U -- chat list, send results --> W
 ```
 
-The web service shows state and, on **Send now**, runs the job in a background thread inside the request's process (state in `SendRun`, polled by the page). The **worker** is optional: it is the only way to send at a set time, because a free web service sleeps ([ADR-0003](../decisions/ADR-0003-send-now-free-hosting.md), which partly supersedes [ADR-0002](../decisions/ADR-0002-worker-on-render.md)). Both call the same function, `streaks.services.send_today`.
+The web service shows state and stores what the page posts: the chat list (`POST /inbox/import/`) and the send results (`POST /inbox/sends/`). The page talks to the helper on `127.0.0.1` with a paired token ([laptop bot](components/laptop-bot.md)). Nothing runs on a timer and nothing on the server talks to TikTok.
 
 ## 4. Stack
 
@@ -33,12 +35,11 @@ The web service shows state and, on **Send now**, runs the job in a background t
 | Language, framework | Python 3.14, Django 6.1 |
 | Pages | Server-rendered templates, htmx (vendored), plain CSS `assets/css/app.css` |
 | Database | SQLite locally, Postgres on Render |
-| TikTok | Playwright (headless Chromium) with a saved, encrypted session ([ADR-0001](../decisions/ADR-0001-tiktok-via-browser.md)) |
-| Secrets | Fernet encryption (`core/crypto.py`), key in `FIELD_ENCRYPTION_KEY` |
-| Hosting | Render free web service ([ADR-0003](../decisions/ADR-0003-send-now-free-hosting.md)); a paid worker is optional ([ADR-0002](../decisions/ADR-0002-worker-on-render.md)); one Docker image |
+| TikTok | Playwright on the owner's laptop, with its own profile folder holding the login ([ADR-0009](../decisions/ADR-0009-connect-reads-chats-in-laptop-browser.md)) |
+| Hosting | Render free web service ([deployment](components/deployment.md)); one Docker image |
 | Quality | Ruff, Django test runner |
 
-Approved dependencies: `django`, `psycopg[binary]`, `dj-database-url`, `whitenoise`, `gunicorn`, `cryptography`, `playwright`. Dev: `ruff`. Anything else needs the owner's approval.
+Approved dependencies: `django`, `psycopg[binary]`, `dj-database-url`, `whitenoise`, `gunicorn`, `cryptography` (now unused), `playwright`. Dev: `ruff`. Laptop group: `pyautogui`, `opencv-python`, `Pillow`, `playwright`. Anything else needs the owner's approval.
 
 ## 5. Apps
 
@@ -49,11 +50,11 @@ accounts  <--  inbox  <--  streaks
 | App | Owns |
 |---|---|
 | `accounts` | `User`, login lock-out (`throttle.py`), sign-up (first account only unless `SIGNUP_OPEN`) |
-| `inbox` | `TikTokAccount`, `Conversation`, connectors (`adapters/`), streak reading (`streak.py`), checks |
-| `streaks` | `Schedule`, `Send` log, `SendRun`, the daily send rules, Send now (`runs.py`), the `streak_run` command, the home and schedule pages |
-| `core` | `crypto.py`, `limits.py` (locks), `deadline.py` |
+| `inbox` | `TikTokAccount`, `Conversation`, the chat import and the streak picker, the page names shared with the laptop (`adapters/selectors.py`), the laptop installer |
+| `streaks` | `Schedule` (the send settings), the `Send` log, the daily send rules (`pending`, `record_laptop_sends`), the dashboard, Telegram alerts |
+| `core` | `limits.py` (locks), `deadline.py`, `notify.py` |
 
-Only `inbox/adapters/` may talk to TikTok. Only `inbox/adapters/selectors.py` knows how TikTok's page is built.
+Only the laptop helper talks to TikTok. Only `inbox/adapters/selectors.py` knows how TikTok's page is built (the helper bundle ships it as `tiktok_selectors.py`).
 
 `config/pwa.py` serves `/manifest.json`, `/sw.js` and `/offline/`: the site can be installed as an app; the service worker stores only static files and the offline page.
 
@@ -62,4 +63,4 @@ Only `inbox/adapters/` may talk to TikTok. Only `inbox/adapters/selectors.py` kn
 - Every query is filtered by the signed-in user's own `TikTokAccount`; another user's data never appears.
 - Time: `USE_TZ = True`; the schedule has its own IANA time zone and "today" means that zone's day.
 - No inline scripts or styles (CSP `self` only).
-- Errors from TikTok become `TikTokError` with a user-safe message; details go to logs, never secrets.
+- The site stores no TikTok secret. Errors become `TikTokError` with a user-safe message; details go to logs, never secrets.

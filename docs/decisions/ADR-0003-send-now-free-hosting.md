@@ -1,5 +1,5 @@
 # ADR-0003: Send now on a free web service; the schedule waits for a worker
-- Status: accepted
+- Status: superseded by [ADR-0010](ADR-0010-remove-server-side-tiktok.md) (Send now runs on the laptop)
 - Date: 2026-10-31
 ## Context
 The owner wants to host on Render's free plan. Render has no free background worker (about 7 USD a month), and a free web service sleeps when idle, so nothing can fire at a set time. [ADR-0002](ADR-0002-worker-on-render.md) assumed an always-on worker.

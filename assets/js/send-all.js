@@ -1,8 +1,8 @@
 // The Send now button (dashboard and Streaks): asks the laptop helper on
 // 127.0.0.1 to send today's message to every streak chat not sent to yet, in the
 // signed-in TikTok window, then tells the site what went out. One press, no
-// questions. The sending happens on the laptop, never on the server: TikTok
-// signs out a server's browser, so the saved session on the site is not used.
+// questions. The sending happens on the laptop, never on the server: the site
+// holds no TikTok login.
 // Everything is written with textContent; nothing from the helper becomes HTML.
 (function () {
   "use strict";

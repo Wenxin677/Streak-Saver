@@ -1,5 +1,5 @@
 # ADR-0001: Reach TikTok through a signed-in headless browser
-- Status: accepted
+- Status: accepted for the laptop helper only; the server-side headless browser was removed by [ADR-0010](ADR-0010-remove-server-side-tiktok.md)
 - Date: 2026-10-30
 ## Context
 The app must read a TikTok inbox, see streaks and send a sticker. TikTok's official APIs cover posting and public profile data, not direct messages or streaks. The Computer Science A project's Zernio route has no TikTok DMs.

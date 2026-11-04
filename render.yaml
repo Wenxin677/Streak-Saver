@@ -1,8 +1,7 @@
 # Render Blueprint for the FREE plan: one web service, no worker.
-# Sending is done with the Send now button on the Streaks page; the web service
-# runs the job in a background thread (docs/decisions/ADR-0003-send-now-free-hosting.md).
-# The service deploys from the default branch (main). A free web service sleeps
-# when idle, which is fine because nothing runs on a timer.
+# The site only shows state and records what the laptop helper sends; all
+# TikTok work happens on the owner's laptop (docs/decisions/ADR-0010-remove-server-side-tiktok.md).
+# The service deploys from the default branch (main).
 services:
   - type: web
     name: streak-saver
@@ -13,41 +12,18 @@ services:
     envVars:
       - fromGroup: streak-saver
 
-# To bring automatic daily sending back (a paid, always-on worker, about 7 USD
-# a month): add the worker below to `services`, and add SCHEDULE_ENABLED=true to
-# the env group so the Auto-reply page works again.
-#
-#  - type: worker
-#    name: streak-saver-worker
-#    runtime: docker
-#    branch: main
-#    # Chromium needs memory: if the worker is killed (out of memory), pick a
-#    # bigger plan.
-#    plan: starter
-#    dockerCommand: python manage.py streak_run
-#    envVars:
-#      - fromGroup: streak-saver
-
 envVarGroups:
   - name: streak-saver
     envVars:
       - key: SECRET_KEY
         generateValue: true
-      # Generate once: see .env.example. Losing it means connecting TikTok again.
-      - key: FIELD_ENCRYPTION_KEY
-        sync: false
       # The Postgres connection string (Neon or Render Postgres).
       - key: DATABASE_URL
         sync: false
       # Neon's direct (not -pooler) address, used for migrations only.
       - key: DATABASE_URL_UNPOOLED
         sync: false
-      - key: TIKTOK_ADAPTER
-        value: playwright
-      # Optional: secret for the cron endpoint (automatic sending on the free
-      # plan) and Telegram alerts. Leave empty to keep them off.
-      - key: CRON_SECRET
-        sync: false
+      # Optional: Telegram alerts. Leave empty to keep them off.
       - key: TELEGRAM_BOT_TOKEN
         sync: false
       - key: TELEGRAM_CHAT_ID

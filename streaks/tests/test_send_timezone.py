@@ -6,9 +6,7 @@ from datetime import timezone as dt_timezone
 from django.test import TestCase
 from django.urls import reverse
 
-from inbox import services as inbox_services
-from inbox.adapters.fake import FakeConnector
-from inbox.tests.helpers import PASSWORD, chat, make_account
+from inbox.tests.helpers import PASSWORD, chat, make_account, seed
 from streaks import services
 from streaks.models import Schedule, Send
 
@@ -60,20 +58,14 @@ class SendTimezoneTests(TestCase):
         self.assertEqual(noon.date(), date(2026, 10, 31))
 
     def test_chat_is_pending_again_next_local_morning(self):
-        inbox_services.check(self.account, FakeConnector([chat("@mia", 9)]))
+        seed(self.account, [chat("@mia", 9)])
         schedule = Schedule.objects.create(account=self.account, timezone=PHNOM_PENH)
         mia = self.account.conversations.get(handle="@mia")
-        mia.seen_at = utc(31, 13)
-        mia.save()
         first = services.local_now(schedule, utc(31, 13)).date()
         Send.objects.create(
             conversation=mia, day=first, status=Send.Status.SENT, streak_days=9
         )
-        self.assertEqual(services.pending(self.account, first, utc(31, 13)), [])
+        self.assertEqual(services.pending(self.account, first), [])
         next_day = services.local_now(schedule, utc(31, 23, 30)).date()
         self.assertNotEqual(first, next_day)
-        mia.seen_at = utc(31, 23, 25)  # a fresh check, as before a real send
-        mia.save()
-        self.assertEqual(
-            services.pending(self.account, next_day, utc(31, 23, 30)), [mia]
-        )
+        self.assertEqual(services.pending(self.account, next_day), [mia])

@@ -180,34 +180,13 @@ STORAGES = {
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
 }
 
-# Fernet key that encrypts the saved TikTok session. Losing it makes the stored
-# session unreadable (connect again); nothing else is affected.
-FIELD_ENCRYPTION_KEY = os.environ.get("FIELD_ENCRYPTION_KEY", "")
-
-# Telegram bot for alerts (session expired, chat failing, streak lost). Both
-# must be set; either empty turns alerts off.
+# Telegram bot for alerts (chat failing, streak lost). Both must be set; either
+# empty turns alerts off.
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 
-# "playwright" drives a real browser on TikTok; "fake" is an in-memory TikTok
-# for trying the app without an account (inbox/adapters/__init__.py).
-TIKTOK_ADAPTER = os.environ.get("TIKTOK_ADAPTER", "playwright")
-if TIKTOK_ADAPTER not in {"playwright", "fake"}:
-    raise ImproperlyConfigured("TIKTOK_ADAPTER must be 'playwright' or 'fake'.")
-
-# Sign-up is open only for the first account (the owner) unless this is true:
-# every account can store a TikTok session and uses the browser worker.
+# Sign-up is open only for the first account (the owner) unless this is true.
 SIGNUP_OPEN = env_bool("SIGNUP_OPEN", False)
-
-# Automatic daily sending needs the always-on worker (`manage.py streak_run`).
-# While false the Auto-reply page shows "Coming soon", the schedule cannot be
-# saved, and Send now is the way to send. Set true together with a worker.
-SCHEDULE_ENABLED = env_bool("SCHEDULE_ENABLED", False)
-
-# Secret for POST /streaks/cron/run/, which an outside timer calls to run the
-# due schedules on the free plan. Unset or under 32 characters: the endpoint
-# answers 404. Make one: python -c "import secrets; print(secrets.token_urlsafe(48))"
-CRON_SECRET = os.environ.get("CRON_SECRET", "")
 
 SESSION_COOKIE_AGE = 24 * 60 * 60
 SESSION_SAVE_EVERY_REQUEST = True

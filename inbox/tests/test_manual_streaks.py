@@ -5,12 +5,11 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from inbox import services, streak
-from inbox.adapters.fake import FakeConnector
+from inbox import streak
 from inbox.models import Conversation
-from inbox.tests.helpers import chat, make_account
+from inbox.tests.helpers import chat, make_account, seed
 from streaks import services as streak_services
-from streaks.models import Schedule, Send
+from streaks.models import Send
 
 
 def video_chat(handle="@mia", unread=True, preview="[Video]"):
@@ -34,27 +33,27 @@ class LooksLikeVideoTests(TestCase):
 class CheckKeepsManualStreaksTests(TestCase):
     def setUp(self):
         self.account = make_account()
-        services.check(self.account, FakeConnector([chat("@mia")]))
+        seed(self.account, [chat("@mia")])
         Conversation.objects.filter(handle="@mia").update(
             streak_days=30, streak_manual=True
         )
 
     def test_a_check_without_a_badge_keeps_the_typed_streak(self):
-        services.check(self.account, FakeConnector([chat("@mia")]))
+        seed(self.account, [chat("@mia")])
         mia = stored(self.account, "@mia")
         self.assertEqual((mia.streak_days, mia.streak_manual), (30, True))
 
     def test_a_badge_from_tiktok_replaces_the_typed_streak(self):
-        services.check(self.account, FakeConnector([chat("@mia", 31)]))
+        seed(self.account, [chat("@mia", 31)])
         mia = stored(self.account, "@mia")
         self.assertEqual((mia.streak_days, mia.streak_manual), (31, False))
 
     def test_a_typed_streak_survives_a_chat_missing_from_a_check(self):
-        services.check(self.account, FakeConnector([chat("@sam")]))
+        seed(self.account, [chat("@sam")])
         self.assertEqual(stored(self.account, "@mia").streak_days, 30)
 
     def test_a_typed_streak_makes_the_chat_due_for_a_send(self):
-        services.check(self.account, FakeConnector([chat("@mia")]))
+        seed(self.account, [chat("@mia")])
         day = date(2026, 11, 2)
         todo = streak_services.pending(self.account, day)
         self.assertEqual([c.handle for c in todo], ["@mia"])
@@ -65,47 +64,42 @@ class WaitingForReplyTests(TestCase):
         self.account = make_account()
 
     def test_an_unread_video_marks_the_chat_waiting(self):
-        services.check(self.account, FakeConnector([video_chat()]))
+        seed(self.account, [video_chat()])
         self.assertTrue(stored(self.account, "@mia").awaiting_reply)
 
     def test_a_read_video_does_not_mark_it(self):
-        services.check(self.account, FakeConnector([video_chat(unread=False)]))
+        seed(self.account, [video_chat(unread=False)])
         self.assertFalse(stored(self.account, "@mia").awaiting_reply)
 
     def test_a_later_check_does_not_clear_it(self):
-        services.check(self.account, FakeConnector([video_chat()]))
-        services.check(self.account, FakeConnector([video_chat(unread=False)]))
+        seed(self.account, [video_chat()])
+        seed(self.account, [video_chat(unread=False)])
         self.assertTrue(stored(self.account, "@mia").awaiting_reply)
 
     def test_a_successful_send_clears_it(self):
-        services.check(self.account, FakeConnector([video_chat()]))
+        seed(self.account, [video_chat()])
         Conversation.objects.update(streak_days=5, streak_manual=True)
-        schedule = Schedule.objects.create(account=self.account, timezone="UTC")
-        convo = stored(self.account, "@mia")
-        made = streak_services.send_one(
-            schedule, FakeConnector([video_chat()]), convo, date(2026, 11, 2)
+        made = streak_services.record_laptop_sends(
+            self.account, date(2026, 11, 2), ["@mia"], [], []
         )
-        self.assertNotEqual(made.status, Send.Status.FAILED)
+        self.assertEqual(made, 1)
+        self.assertNotEqual(Send.objects.get().status, Send.Status.FAILED)
         self.assertFalse(stored(self.account, "@mia").awaiting_reply)
 
     def test_a_failed_send_keeps_it(self):
-        services.check(self.account, FakeConnector([video_chat()]))
-        schedule = Schedule.objects.create(account=self.account, timezone="UTC")
-        convo = stored(self.account, "@mia")
-        made = streak_services.send_one(
-            schedule,
-            FakeConnector([video_chat()], fail_for={"@mia"}),
-            convo,
-            date(2026, 11, 2),
+        seed(self.account, [video_chat()])
+        Conversation.objects.update(streak_days=5, streak_manual=True)
+        streak_services.record_laptop_sends(
+            self.account, date(2026, 11, 2), [], [], ["@mia"]
         )
-        self.assertEqual(made.status, Send.Status.FAILED)
+        self.assertEqual(Send.objects.get().status, Send.Status.FAILED)
         self.assertTrue(stored(self.account, "@mia").awaiting_reply)
 
 
 class SetStreaksTests(TestCase):
     def setUp(self):
         self.account = make_account()
-        services.check(self.account, FakeConnector([chat("@mia"), chat("@sam")]))
+        seed(self.account, [chat("@mia"), chat("@sam")])
         self.mia = stored(self.account, "@mia")
         self.sam = stored(self.account, "@sam")
         self.client.force_login(self.account.owner)
@@ -164,7 +158,7 @@ class SetStreaksTests(TestCase):
 
     def test_another_users_chats_are_untouched(self):
         other = make_account("bo")
-        services.check(other, FakeConnector([chat("@zed")]))
+        seed(other, [chat("@zed")])
         zed = stored(other, "@zed")
         self.client.post(self.url, {f"days-{zed.pk}": "99"})
         self.assertEqual(stored(other, "@zed").streak_days, 0)
@@ -215,14 +209,14 @@ class SettingsPageTests(TestCase):
         self.assertNotIn("cookie-steps", body)
         self.assertNotIn('id="tiktok-card"', body)
 
-    def test_a_connected_account_still_gets_test_and_disconnect(self):
+    def test_a_linked_account_has_no_saved_login_card(self):
         account = make_account("lou")
         self.client.force_login(account.owner)
         body = self.client.get(reverse("inbox:connection")).content.decode()
-        self.assertIn('id="tiktok-card"', body)
-        self.assertIn("Test connection", body)
-        self.assertIn("Disconnect", body)
-        self.assertNotIn("#replace", body)
+        self.assertIn("Read chats</button>", body)
+        self.assertNotIn('id="tiktok-card"', body)
+        self.assertNotIn("Test connection", body)
+        self.assertNotIn("Disconnect", body)
         self.assertNotIn('name="cookie"', body)
 
 

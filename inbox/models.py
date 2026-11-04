@@ -8,9 +8,6 @@ class TikTokAccount(models.Model):
     owner = models.OneToOneField(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="tiktok"
     )
-    # Fernet-encrypted browser session (Playwright storage state). Only
-    # inbox/adapters/ decrypts it; it is never rendered or logged.
-    session = models.TextField(blank=True)
     connected_at = models.DateTimeField(null=True, blank=True)
     checked_at = models.DateTimeField(null=True, blank=True)
     last_error = models.CharField(max_length=300, blank=True)  # user-safe only
@@ -19,19 +16,10 @@ class TikTokAccount(models.Model):
         return f"TikTok of {self.owner}"
 
     @property
-    def is_connected(self):
-        return bool(self.session)
-
-    @property
     def linked(self):
-        """The chat list was read at least once (by the laptop helper or a saved
-        session), so the Streaks pages have something to show."""
-        return self.is_connected or self.connected_at is not None
-
-    @property
-    def needs_reconnect(self):
-        """The last check says TikTok signed the session out."""
-        return self.is_connected and "signed you out" in self.last_error
+        """The laptop helper read the chat list at least once, so the Streaks
+        pages have something to show."""
+        return self.connected_at is not None
 
 
 class Conversation(models.Model):

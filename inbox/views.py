@@ -7,43 +7,13 @@ from django.db.models import Max
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
-from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
 
-from inbox import checks, laptop_install, services
-from inbox.adapters import TikTokError
+from inbox import laptop_install, services
 from inbox.adapters.base import EMOJI
-from inbox.forms import PasteForm, SessionUploadForm
 from streaks import services as streak_services
 from streaks.forms import SendSettingsForm
 from streaks.models import Send
-
-
-def _is_htmx(request):
-    return request.headers.get("HX-Request") == "true"
-
-
-def _check_panel(account):
-    """Context for the Inbox page's "Check inbox now" panel."""
-    running = checks.is_running(account)
-    return {
-        "account": account,
-        "running": running,
-        "busy_note": "" if running else checks.busy_note(account),
-    }
-
-
-def _card(account):
-    """Context for the account card (also the polled partial)."""
-    running = checks.is_running(account)
-    return {
-        "account": account,
-        "running": running,
-        "result": None if running else checks.result(account),
-        "busy_note": "" if running else checks.busy_note(account),
-        "probe": None if running else checks.probe_result(account),
-        "hint": services.session_hint(account),
-    }
 
 
 @login_required
@@ -77,7 +47,6 @@ def inbox(request):
             "done": done,
             "helper_port": settings.LAPTOP_HELPER_PORT,
             **streak_services.send_all_context(account),
-            **_check_panel(account),
         },
     )
 
@@ -168,40 +137,16 @@ def _helper_command(request):
 
 
 @login_required
-@sensitive_post_parameters("cookie", "session")
 def connection(request):
     account = services.account_for(request.user)
     schedule = streak_services.schedule_for(account)
     today = streak_services.local_now(schedule).date()
-    todo = streak_services.pending(account, today, fresh=False)
-    paste = PasteForm()
-    upload = SessionUploadForm()
-    if request.method == "POST":
-        if "cookie" in request.POST:
-            paste = PasteForm(request.POST)
-            ok = paste.is_valid()
-            raw = paste.cleaned_data.get("cookie") if ok else None
-        else:
-            upload = SessionUploadForm(request.POST, request.FILES)
-            ok = upload.is_valid()
-            raw = upload.cleaned_data.get("session") if ok else None
-        if ok:
-            try:
-                services.connect(account, raw)
-            except (ValueError, TikTokError) as exc:
-                messages.error(request, getattr(exc, "user_message", None) or str(exc))
-            else:
-                messages.success(
-                    request, "TikTok connected. Press Test connection to check it."
-                )
-                return redirect("inbox:connection")
+    todo = streak_services.pending(account, today)
     return render(
         request,
         "inbox/connection.html",
         {
-            **_card(account),
-            "paste": paste,
-            "upload": upload,
+            "account": account,
             "send_handles": [chat.handle for chat in todo],
             "settings_form": SendSettingsForm(instance=schedule),
             "emoji_only": schedule.kind == EMOJI,
@@ -210,58 +155,6 @@ def connection(request):
             "helper_site": _site(request),
         },
     )
-
-
-@require_POST
-@login_required
-def disconnect(request):
-    services.disconnect(services.account_for(request.user))
-    messages.success(request, "TikTok disconnected and the saved session deleted.")
-    return redirect("inbox:connection")
-
-
-@require_POST
-@login_required
-def test_connection(request):
-    account = services.account_for(request.user)
-    if not account.is_connected:
-        messages.error(request, "Connect TikTok first.")
-        return redirect("inbox:connection")
-    checks.start(account, probe=True)  # one already going is just shown
-    if _is_htmx(request):
-        return render(request, "inbox/_account_card.html", _card(account))
-    return redirect("inbox:connection")
-
-
-@require_GET
-@login_required
-def test_status(request):
-    account = services.account_for(request.user)
-    return render(request, "inbox/_account_card.html", _card(account))
-
-
-@require_POST
-@login_required
-def inbox_check(request):
-    account = services.account_for(request.user)
-    if not account.is_connected:
-        messages.error(request, "Connect TikTok first.")
-        return redirect("inbox:connection")
-    checks.start(account)  # one already going is just shown
-    if _is_htmx(request):
-        return render(request, "inbox/_check_panel.html", _check_panel(account))
-    return redirect("inbox:inbox")
-
-
-@require_GET
-@login_required
-def inbox_check_status(request):
-    account = services.account_for(request.user)
-    context = _check_panel(account)
-    response = render(request, "inbox/_check_panel.html", context)
-    if not context["running"]:
-        response["HX-Refresh"] = "true"  # reload the list once, then stop polling
-    return response
 
 
 @login_required
