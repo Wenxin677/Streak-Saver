@@ -19,7 +19,7 @@ Build **3 now**; leave **2** out until **4** exists, then allow 2 on top of 4 if
 
 - 3 removes what actually hurts (finding and running a file, OS warnings, `uv`), and keeps an owner decision in front of every code change, matching ADR-0006's "nothing runs unasked" and ADR-0008's approve-on-the-laptop idea.
 - 2 on its own makes the site (and anything that can push to it) a remote code execution path on every owner's laptop with no human in the loop. Not acceptable without 4.
-- 4 is worth it only when the helper is used by people other than the owner or silent updates are wanted; it adds a signing key to protect (CLAUDE.md: secrets), key rotation and a verification library or stdlib workaround. Ask before adding that dependency.
+- 4 is worth it only when the helper is used by people other than the owner or silent updates are wanted; it adds a signing key to protect (the repository rules on secrets apply), key rotation and a verification library or stdlib workaround. Ask before adding that dependency.
 
 ## Design sketch for option 3 (to be turned into a plan before any code)
 - New `POST /update` on the helper, same checks as every route (token, exact site Origin, loopback Host), refused with 409 while a run or scan is going. Body empty; the source is only the helper's own saved `--site`, never a value from the request.
