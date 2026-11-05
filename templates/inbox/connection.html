@@ -65,7 +65,7 @@
             <div class="set-row">
               <span class="set-row-text">
                 <span class="set-strong">4. Send now</span>
-                <span class="set-meta">{% if emoji_only %}Sends 🔥{% else %}Sends a sticker{% endif %} to {{ send_handles|length }} chat{{ send_handles|length|pluralize }} today. Once a day is enough.</span>
+                <span class="set-meta">{% if emoji_only %}Sends 🔥{% else %}Sends a sticker{% endif %} to {{ send_handles|length }} chat{{ send_handles|length|pluralize }}. The streak only goes up on the first send of the day.</span>
               </span>
               <div class="set-row-ctl"><a class="set-btn set-btn-secondary" href="{% url 'inbox:inbox' %}">Go to Streaks</a></div>
             </div>
@@ -189,7 +189,7 @@
           <details class="set-list set-details">
             <summary>How often should I send?</summary>
             <div class="set-row set-row-block">
-              <p class="set-meta">Once a day, to each streak chat. The Streaks page shows "Sent today" for the chats already done.</p>
+              <p class="set-meta">To each streak chat, as often as you press it. The Streaks page shows "Sent today" for the chats already done, and the streak only goes up on the first send of the day.</p>
             </div>
           </details>
         </section>
@@ -206,7 +206,7 @@
             <div class="set-row">
               <span class="set-row-text">
                 <span class="set-strong">Send to my streak chats</span>
-                <span class="set-meta">The same as Send now on the Streaks page: {% if emoji_only %}the fire emoji{% else %}the sticker{% endif %} to the {{ send_handles|length }} streak chat{{ send_handles|length|pluralize }} not sent today.</span>
+                <span class="set-meta">The same as Send now on the Streaks page: {% if emoji_only %}the fire emoji{% else %}the sticker{% endif %} to the {{ send_handles|length }} streak chat{{ send_handles|length|pluralize }}.</span>
               </span>
               <div class="set-row-ctl set-actions">
                 <button type="button" class="set-btn set-btn-primary" id="helper-run">Run on my laptop</button>
