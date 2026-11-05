@@ -42,6 +42,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-05-same-name-chats-keep-their-identity.md](changes/2026/2026-11-05-same-name-chats-keep-their-identity.md): during a send, same-name chats without a link are found by their picture so a retry or second pass cannot hit the wrong one (helper version 11).
 - [changes/2026/2026-11-05-send-misses-fewer-chats.md](changes/2026/2026-11-05-send-misses-fewer-chats.md): Send now waits for chat names, retries a failed chat once, and scrolls half a screen per step (helper version 10).
 - [changes/2026/2026-11-05-send-in-one-pass-down-the-inbox.md](changes/2026/2026-11-05-send-in-one-pass-down-the-inbox.md): Send now reads the inbox once from the top and sends to each streak chat as it meets it, instead of searching for every chat (helper version 9).
 - [changes/2026/2026-11-05-read-names-wait-for-rows.md](changes/2026/2026-11-05-read-names-wait-for-rows.md): the scan waits for each row to finish loading and reads the name (first line), not the last message (helper version 8).

@@ -198,15 +198,45 @@ def clean_handles(handles):
     return list(dict.fromkeys(handles))
 
 
+def name_only(row):
+    """A chat Connect could only key by its name (no profile link or @name)."""
+    return not (row.get("link") or row.get("handle"))
+
+
 def wanted_on_screen(page, sel, wanted, state):
     """[(key, row index)] for the rows on screen whose key is still to send.
 
     Rows draw their last message before their name, so the read waits for names
     (as Connect does) or a chat read too early would have the wrong key and be
-    scrolled past. A page whose names never load is waited for only once."""
+    scrolled past. A page whose names never load is waited for only once.
+
+    Chats with the same name and no link are keyed "name", "name#2" by their order
+    on the page, but a chat that was sent to moves to the top and the numbers
+    change under the rest. So the first time such a key is seen, the chat's
+    picture is remembered, and from then on the chat is found by its picture. Two
+    chats with the same picture (or none) are still told apart by order."""
     rows, settled = scan._read_settled(page, sel, state["patient"])
     state["patient"] = state["patient"] and settled
-    return [(k, i) for k, _row, i in scan._snapshot_indexed(rows) if k in wanted]
+    snapshot = scan._snapshot_indexed(rows)
+    who = state["who"]
+    for key, row, _ in snapshot:
+        if name_only(row) and row.get("avatar") and key not in who:
+            who[key] = row["avatar"]
+    counts = {}
+    for avatar in who.values():
+        counts[avatar] = counts.get(avatar, 0) + 1
+    owner = {a: k for k, a in who.items() if counts[a] == 1}
+    hits = []
+    for key, row, index in snapshot:
+        if name_only(row):
+            avatar = row.get("avatar") or ""
+            if avatar in owner:
+                key = owner[avatar]
+            elif key in who and counts[who[key]] == 1:
+                continue  # that key belongs to a chat with another picture
+        if key in wanted:
+            hits.append((key, index))
+    return hits
 
 
 def sweep(page, sel, wanted, dry_run, should_stop, emoji_only, out, state):
@@ -216,7 +246,8 @@ def sweep(page, sel, wanted, dry_run, should_stop, emoji_only, out, state):
     out of `wanted`, anything else is scrolled past. Ends when `wanted` is empty,
     at the end of the list, on Stop, or when `out["problem"]` is set. `state` is
     {"in_a_row": failures in a row, "tried": chats tried, "patient": wait for
-    names, "retried" / "later": chats that failed once / to try again}."""
+    names, "who": picture of each name-only chat, "retried" / "later": chats
+    that failed once / to try again}."""
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
 
     scroll_to_top(page, sel)
@@ -276,6 +307,7 @@ def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
         "in_a_row": 0,
         "tried": 0,
         "patient": True,
+        "who": {},
         "retried": set(),
         "later": set(),
     }

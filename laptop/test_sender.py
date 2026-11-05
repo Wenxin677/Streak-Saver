@@ -191,6 +191,7 @@ class PassDownTests(unittest.TestCase):
                             tries.append(1)
                             if len(tries) == 1:
                                 raise sender.SendError("slow")
+                            page.evaluate("window.moveLast && window.moveLast()")
                             return "sent"
 
                         patches.append(
@@ -259,6 +260,47 @@ class PassDownTests(unittest.TestCase):
     def test_a_chat_that_fails_twice_is_reported_failed(self):
         out, _, _ = self.run_loop(["@user3"], fail_after=0)
         self.assertEqual((out["sent"], out["failed"]), ([], ["@user3"]))
+
+    def test_a_retry_finds_the_same_name_chat_again_after_the_order_changed(self):
+        # Ann (picture a) fails once; Ann#2 (picture b) is then sent and moves to
+        # the top, so the page now calls picture b "Ann". The retry must still be a.
+        out, clicked, _ = self.run_loop(["Ann", "Ann#2"], html=ANN_PAGE, flaky=True)
+        self.assertEqual(clicked, ["a", "b", "a"])
+        self.assertEqual((sorted(out["sent"]), out["failed"]), (["Ann", "Ann#2"], []))
+
+    def test_same_name_chats_without_pictures_are_told_apart_by_order(self):
+        out, clicked, _ = self.run_loop(["Ann#2"], html=ANN_PAGE_NO_PICTURES)
+        self.assertEqual((out["sent"], clicked), (["Ann#2"], ["b"]))
+
+
+def ann_page(pictures):
+    def img(name):
+        return f'<img src="https://example.com/{name}.png">' if pictures else ""
+
+    return f"""
+<div data-e2e="chat-list" id="list">
+  <div data-e2e="chat-list-item" id="a">
+    <span data-e2e="chat-nickname">Ann</span>{img("a")}</div>
+  <div data-e2e="chat-list-item" id="b">
+    <span data-e2e="chat-nickname">Ann</span>{img("b")}</div>
+</div>
+<div data-e2e="message-input-area"><div contenteditable="true"></div></div>
+<script>
+  window.log = [];
+  window.last = null;
+  window.moveLast = () => {{
+    const list = document.getElementById('list');
+    list.prepend(document.getElementById(window.last));
+  }};
+  for (const row of document.getElementById('list').children) {{
+    row.onclick = () => {{ window.last = row.id; window.log.push(row.id); }};
+  }}
+</script>
+"""
+
+
+ANN_PAGE = ann_page(True)
+ANN_PAGE_NO_PICTURES = ann_page(False)
 
 
 SLOW_PAGE = """
