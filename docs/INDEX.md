@@ -42,6 +42,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-05-header-background.md](changes/2026/2026-11-05-header-background.md): the fixed header has the page background behind it so rows do not show through.
 - [changes/2026/2026-11-05-fixed-header.md](changes/2026/2026-11-05-fixed-header.md): the top bar stays fixed at the top while scrolling.
 - [changes/2026/2026-11-05-helper-update-notice.md](changes/2026/2026-11-05-helper-update-notice.md): a toast on every page but Settings, once per tab, when the laptop helper is older than the site's version.
 - [changes/2026/2026-11-05-send-in-one-pass-down-the-inbox.md](changes/2026/2026-11-05-send-in-one-pass-down-the-inbox.md): Send now reads the inbox once from the top and sends to each streak chat as it meets it, instead of searching for every chat (helper version 9).
