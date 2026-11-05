@@ -98,15 +98,68 @@
     if (!setupBox) return;
     setupBox.hidden = false;
     var windows = /Windows/i.test(navigator.userAgent), mac = /Mac/i.test(navigator.userAgent);
-    var macBtn = document.getElementById("helper-setup-mac");
-    var winBtn = document.getElementById("helper-setup-windows");
-    if (mac && !windows) winBtn.hidden = true;
-    if (windows) macBtn.hidden = true;
+    var macBox = document.getElementById("helper-setup-mac-box");
+    var winBox = document.getElementById("helper-setup-windows-box");
+    if (mac && !windows) winBox.hidden = true;
+    if (windows) macBox.hidden = true;
     document.getElementById("helper-setup-title").textContent =
       update ? "Update the helper" : "Set up the helper";
     document.getElementById("helper-setup-text").textContent = update
-      ? "Your helper is older than this site. Download the setup file and open it once; it replaces the helper with the newest one and keeps your settings. Then press Check helper again."
-      : "The helper is not set up on this laptop yet. Download the setup file for your computer and open it once; it starts the helper whenever you log in. Then press Check helper.";
+      ? "Your helper is older than this site. Run the setup once; it replaces the helper with the newest one and keeps your settings. This page notices when it is done."
+      : "The helper is not set up on this laptop yet. Run the setup once; it starts the helper whenever you log in. This page notices when it is done.";
+  }
+
+  // After the owner starts the setup, look for the helper every 3 seconds (10 minutes
+  // at most, the length of the pairing window the installer opens) and finish the
+  // check by itself. With no token it asks /pair, which answers silently only inside
+  // that window; any other answer stops the watch so no Allow prompt is ever stacked.
+  var watching = null;
+  function watchSetup() {
+    var note = document.getElementById("helper-setup-wait");
+    if (watching) return;
+    var until = Date.now() + 600000;
+    if (note) { note.hidden = false; note.textContent = "Waiting for the setup to finish on your laptop..."; }
+    function done(text) {
+      watching = null;
+      if (note) note.textContent = text;
+    }
+    function step() {
+      if (Date.now() > until) { done("Did not see the helper yet. Press Check helper after the setup finishes."); return; }
+      var ask = input.value.trim()
+        ? call("GET", "/status", undefined, false, 4)
+        : call("GET", "/pair", undefined, true, 4);
+      ask.then(function (res) {
+        if (res.status === 200 && res.data && res.data.token) {
+          input.value = res.data.token;
+          save(res.data.token);
+        } else if (res.status !== 200) {
+          done("The helper answered but did not pair. Press Check helper.");
+          return;
+        }
+        if (res.data && !res.data.token && (res.data.version || 0) < WANT) {
+          watching = setTimeout(step, 3000); // still the old helper; the update is not done
+          return;
+        }
+        checkHelper(true).then(function () {
+          var good = stateEl && stateEl.dataset.state === "ok";
+          done(good ? "Helper found. Next: press Connect in step 2." : "Found the helper, but it is not ready. See the line above.");
+        });
+      }, function () { watching = setTimeout(step, 3000); });
+    }
+    watching = setTimeout(step, 3000);
+  }
+  if (setupBox) {
+    setupBox.addEventListener("click", function (event) {
+      if (event.target.closest("[data-setup-link]")) watchSetup();
+    });
+    var copyBtn = document.getElementById("helper-curl-copy");
+    if (copyBtn) copyBtn.addEventListener("click", function () {
+      var text = document.getElementById("helper-curl").textContent;
+      var ok = function () { copyBtn.textContent = "Copied"; };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, ok);
+      else ok();
+      watchSetup();
+    });
   }
   function outdated() {
     revealSetup(true);

@@ -133,3 +133,19 @@ class ViewTests(TestCase):
         self.assertIn(reverse("inbox:laptop_setup", args=["mac"]), body)
         self.assertIn(reverse("inbox:laptop_setup", args=["windows"]), body)
         self.assertIn("laptop/install.sh | bash", body)
+
+    def test_the_settings_page_guides_the_setup(self):
+        self.client.force_login(make_account("kim", connected=False).owner)
+        body = self.client.get(reverse("inbox:connection")).content.decode()
+        # the no-warning line comes first on a Mac, with a copy button
+        self.assertLess(
+            body.index('id="helper-curl"'), body.index('id="helper-setup-mac"')
+        )
+        self.assertIn('id="helper-curl-copy"', body)
+        # what the OS warning looks like and how to get past it
+        self.assertIn("right-click Streak Saver Setup and choose Open", body)
+        self.assertIn("Windows protected your PC", body)
+        self.assertIn("Run anyway", body)
+        # the page watches for the helper after the setup is started
+        self.assertIn('id="helper-setup-wait"', body)
+        self.assertEqual(body.count("data-setup-link"), 2)
