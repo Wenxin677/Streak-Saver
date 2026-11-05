@@ -36,7 +36,7 @@
   {% endif %}
   {% block body %}
     {% if user.is_authenticated %}
-      <div class="wrap">
+      <div class="wrap bar-wrap">
         <header class="bar">
           <a href="{% url 'home' %}" class="brand"><span class="logo" aria-hidden="true">&#128293;</span><span>Streak Saver</span></a>
           <nav class="tabs" aria-label="Main" data-tabs hx-boost="true" hx-target="#main" hx-select="#main" hx-swap="outerHTML">
