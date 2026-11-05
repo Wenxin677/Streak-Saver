@@ -43,7 +43,12 @@ ACTIVITY = re.compile(
 
 
 def not_a_chat(handle):
-    return not handle.startswith("@") and bool(ACTIVITY.match(handle.strip()))
+    """True for a key that is an activity line or has no letter or digit (a lone
+    emoji, with or without the "#2" that keeps same-named chats apart)."""
+    if handle.startswith("@"):
+        return False
+    text = re.sub(r"#\d+$", "", handle).strip()
+    return bool(ACTIVITY.match(handle.strip())) or not any(c.isalnum() for c in text)
 
 
 def hide_non_chats(account):
