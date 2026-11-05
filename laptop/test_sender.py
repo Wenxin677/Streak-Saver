@@ -112,6 +112,7 @@ LONG_PAGE = """
 <div id="msgs"></div>
 <div data-e2e="message-input-area"><div contenteditable="true"></div></div>
 <script>
+  window.log = [];
   const list = document.getElementById('list');
   for (let i = 0; i < 40; i++) {
     const d = document.createElement('div');
@@ -119,19 +120,25 @@ LONG_PAGE = """
     d.style.height = '60px';
     d.innerHTML = '<a href="/@user' + i + '">x</a>'
       + '<span data-e2e="chat-nickname">U' + i + '</span>';
-    d.onclick = () => { window.clicked = 'user' + i; };
+    d.onclick = () => { window.clicked = 'user' + i; window.log.push('user' + i); };
     list.appendChild(d);
   }
-  list.children[1].onclick = () => { window.clicked = 'second ann'; };
+  list.children[1].onclick = () => {
+    window.clicked = 'second ann'; window.log.push('second ann');
+  };
+  list.children[2].onclick = () => { window.log.push('Zed'); };
 </script>
 """
 
 
-class FindChatTests(unittest.TestCase):
-    def find(self, handle):
+class PassDownTests(unittest.TestCase):
+    """send_loop in a real Chromium: one pass down a long list."""
+
+    def run_loop(self, handles, *, fail_after=None, stop_after=None):
         from playwright.sync_api import sync_playwright
 
         sel = scan.load_selectors()
+        out = fresh_out()
         try:
             with sync_playwright() as pw:
                 try:
@@ -143,27 +150,86 @@ class FindChatTests(unittest.TestCase):
                 try:
                     page = browser.new_page()
                     page.set_content(LONG_PAGE)
-                    with mock.patch.object(scan, "SCROLL_WAIT_MS", 50):
-                        row = sender.find_in_list(page, sel, handle)
-                        if row is not None:
-                            row.click()
-                        return row is not None, page.evaluate("window.clicked || ''")
+                    calls = {"top": 0, "step": 0}
+                    real_top, real_step = sender.scroll_to_top, sender.scroll_step
+
+                    def top(*a):
+                        calls["top"] += 1
+                        return real_top(*a)
+
+                    def step(*a):
+                        calls["step"] += 1
+                        return real_step(*a)
+
+                    def should_stop():
+                        return (
+                            stop_after is not None
+                            and len(page.evaluate("window.log")) >= stop_after
+                        )
+
+                    patches = [
+                        mock.patch.object(scan, "SCROLL_WAIT_MS", 50),
+                        mock.patch.object(sender, "PAUSE_MS", 0),
+                        mock.patch.object(sender, "scroll_to_top", top),
+                        mock.patch.object(sender, "scroll_step", step),
+                    ]
+                    if fail_after is not None:
+                        patches.append(
+                            mock.patch.object(
+                                sender,
+                                "send_in_open_chat",
+                                side_effect=sender.SendError("x"),
+                            )
+                        )
+                    for patch in patches:
+                        patch.start()
+                    try:
+                        sender.send_loop(
+                            page, sel, handles, True, should_stop, True, out
+                        )
+                    finally:
+                        mock.patch.stopall()
+                    return out, page.evaluate("window.log"), calls
                 finally:
                     browser.close()
         except Exception as exc:  # noqa: BLE001
             raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
 
-    def test_a_chat_whose_name_was_read_from_the_row_text_is_found(self):
-        self.assertEqual(self.find("Zed")[0], True)
+    def test_chats_are_sent_in_the_order_the_inbox_shows_them_in_one_pass(self):
+        out, clicked, calls = self.run_loop(["@user30", "Zed", "@user5"])
+        self.assertEqual(clicked, ["Zed", "user5", "user30"])
+        self.assertEqual(sorted(out["sent"]), ["@user30", "@user5", "Zed"])
+        self.assertEqual((out["failed"], out["problem"]), ([], ""))
+        self.assertEqual(calls["top"], 1)
+
+    def test_it_stops_scrolling_when_the_whole_list_is_done(self):
+        _, clicked, calls = self.run_loop(["Zed", "@user2"])
+        self.assertEqual(clicked, ["Zed", "user2"])
+        # user2 is within the first screen; no scroll is needed to reach it
+        self.assertLessEqual(calls["step"], 1)
 
     def test_a_second_chat_with_the_same_name_is_found_apart_from_the_first(self):
-        self.assertEqual(self.find("Ann#2"), (True, "second ann"))
+        out, clicked, _ = self.run_loop(["Ann#2"])
+        self.assertEqual((out["sent"], clicked), (["Ann#2"], ["second ann"]))
 
-    def test_a_chat_far_down_is_reached_by_scrolling_from_the_top(self):
-        self.assertEqual(self.find("@user30"), (True, "user30"))
+    def test_a_chat_that_is_not_in_the_inbox_fails_and_the_rest_are_sent(self):
+        out, clicked, _ = self.run_loop(["@nobody", "@user30"])
+        self.assertEqual(clicked, ["user30"])
+        self.assertEqual((out["sent"], out["failed"]), (["@user30"], ["@nobody"]))
+        self.assertEqual(out["problem"], "")
 
-    def test_a_missing_chat_is_not_found(self):
-        self.assertEqual(self.find("@nobody"), (False, ""))
+    def test_stop_leaves_the_chats_not_reached_unmarked(self):
+        out, clicked, _ = self.run_loop(["Zed", "@user30"], stop_after=1)
+        self.assertEqual((clicked, out["sent"]), (["Zed"], ["Zed"]))
+        self.assertEqual(out["failed"], [])
+        self.assertIn("Stopped", out["problem"])
+
+    def test_failures_in_a_row_end_the_run_and_leave_the_rest_untried(self):
+        n = sender.MAX_FAILS_IN_A_ROW
+        handles = [f"@user{i}" for i in range(n + 3)]
+        out, _, _ = self.run_loop(handles, fail_after=0)
+        self.assertEqual(out["failed"], handles[:n])
+        self.assertIn("still to send", out["problem"])
 
 
 class HandlesTests(unittest.TestCase):
@@ -175,57 +241,8 @@ class HandlesTests(unittest.TestCase):
                 self.assertIsNone(sender.clean_handles(bad))
 
 
-class FakePage:
-    def __init__(self):
-        self.waits = []
-
-    def wait_for_timeout(self, ms):
-        self.waits.append(ms)
-
-
 def fresh_out():
     return {"sent": [], "emoji": [], "failed": [], "problem": ""}
-
-
-class SendLoopTests(unittest.TestCase):
-    def run_loop(self, handles, results, should_stop=lambda: False):
-        out, page = fresh_out(), FakePage()
-
-        def fake(page_, sel, handle, dry_run, emoji_only):
-            result = results[handle]
-            if isinstance(result, Exception):
-                raise result
-            return result
-
-        with mock.patch.object(sender, "handle_chat", fake):
-            sender.send_loop(page, None, handles, False, should_stop, False, out)
-        return out, page
-
-    def test_pauses_between_chats_but_not_before_the_first(self):
-        out, page = self.run_loop(["a", "b", "c"], dict(a="sent", b="sent", c="emoji"))
-        self.assertEqual(page.waits, [sender.PAUSE_MS] * 2)
-        self.assertEqual((out["sent"], out["emoji"]), (["a", "b"], ["c"]))
-
-    def test_stops_after_failures_in_a_row_and_leaves_the_rest_untried(self):
-        n = sender.MAX_FAILS_IN_A_ROW
-        handles = [f"h{i}" for i in range(n + 3)]
-        err = sender.SendError("x")
-        out, _ = self.run_loop(handles, {h: err for h in handles})
-        self.assertEqual(out["failed"], handles[:n])
-        self.assertIn("still to send", out["problem"])
-
-    def test_a_success_resets_the_failure_count(self):
-        err = sender.SendError("x")
-        handles = [f"h{i}" for i in range(2 * sender.MAX_FAILS_IN_A_ROW)]
-        results = {h: (err if i % 2 == 0 else "sent") for i, h in enumerate(handles)}
-        out, _ = self.run_loop(handles, results)
-        self.assertEqual(out["problem"], "")
-        self.assertEqual(len(out["failed"]), sender.MAX_FAILS_IN_A_ROW)
-
-    def test_stop_ends_the_loop(self):
-        out, _ = self.run_loop(["a"], dict(a="sent"), should_stop=lambda: True)
-        self.assertEqual(out["sent"], [])
-        self.assertIn("Stopped", out["problem"])
 
 
 class PartialResultTests(unittest.TestCase):
@@ -286,16 +303,3 @@ class PartialResultTests(unittest.TestCase):
 
         with self.assertRaises(scan.ScanError):
             self.send(loop)
-
-
-class FindTimeLimitTests(unittest.TestCase):
-    def test_looking_for_a_chat_gives_up_when_the_time_is_spent(self):
-        page = mock.MagicMock()
-        page.locator.return_value.count.return_value = 0
-        page.locator.return_value.evaluate_all.return_value = []
-        with (
-            mock.patch.object(sender, "FIND_SECONDS", 0),
-            mock.patch.object(sender, "scroll_step") as scroll,
-        ):
-            self.assertIsNone(sender.find_in_list(page, mock.MagicMock(), "@x"))
-        scroll.assert_not_called()

@@ -1,14 +1,15 @@
 """Send the daily sticker from the same browser window Connect uses.
 
 No pictures and no mouse control: the helper opens TikTok's Messages page in the
-signed-in window (laptop/scan.py), clicks each chat it was given, opens the
-sticker panel and sends the first sticker, the way the server connector does.
+signed-in window (laptop/scan.py) and reads the chat list once, from the top to
+the bottom. Every chat it meets that is in the list it was given gets the message
+(a sticker, or the flame emoji); it stops as soon as the whole list is done, so it
+never searches the inbox again for each chat.
 A sticker that cannot be confirmed falls back to a flame emoji, so the streak is
 not lost. A dry run opens each chat and looks for the message box and the
 sticker button, and sends nothing.
 """
 
-import time
 import traceback
 from pathlib import Path
 
@@ -26,14 +27,17 @@ PAUSE_MS = 2_500
 # TikTok is refusing sends, or the list cannot be read. The chats not tried are
 # not marked failed, so the next Send now still offers them.
 MAX_FAILS_IN_A_ROW = 5
-# Looking for a chat: scroll from the top, give up after this many scrolls, or
-# after FIND_STALL scrolls that show the same last row.
+# One pass down the inbox: give up after this many scrolls, or after FIND_STALL
+# scrolls in a row that show the same last row (the end of the list).
 FIND_ROUNDS = 200
 FIND_STALL = 4
+# Sending moves a chat to the top of TikTok's list, so rows can shift. When chats
+# are still missing after a pass that sent something, go down once more, at most
+# this many passes in all.
+MAX_PASSES = 2
 # No single browser step may wait longer than this, so a stuck page fails the
-# chat instead of hanging the run. Looking for one chat gets FIND_SECONDS.
+# chat instead of hanging the run.
 STEP_TIMEOUT_MS = 15_000
-FIND_SECONDS = 45
 
 # Back to the first row. The nearest scrollable parent of a row is the list.
 TOP_JS = """
@@ -103,35 +107,6 @@ def last_row_text(page, sel):
     return rows.last.inner_text() if rows.count() else ""
 
 
-def find_in_list(page, sel, handle):
-    """Look from the top of the list, then scroll down a step at a time.
-
-    TikTok can drop rows that have scrolled out of view, so a chat found earlier
-    may not be on the page now; always start from the top."""
-    scroll_to_top(page, sel)
-    row = find_row(page, sel, handle)
-    last, same = None, 0
-    deadline = time.monotonic() + FIND_SECONDS
-    for _ in range(FIND_ROUNDS):
-        if row is not None or time.monotonic() >= deadline:
-            return row
-        scroll_step(page, sel)
-        row = find_row(page, sel, handle)
-        shown = last_row_text(page, sel)
-        same = same + 1 if shown == last else 0
-        last = shown
-        if same >= FIND_STALL:
-            break
-    return row
-
-
-def open_chat(page, sel, handle):
-    row = find_in_list(page, sel, handle)
-    if row is None:
-        raise SendError("That chat is not in your TikTok inbox any more.")
-    row.click()
-
-
 def settled_count(page, sel, poll_ms=250, quiet_ms=1_000, max_ms=3_000):
     """Messages in the open chat, once the count has stopped changing."""
     count = page.locator(sel.MESSAGE_ITEM).count()
@@ -174,14 +149,13 @@ def send_emoji(page, sel, box):
         raise SendError("TikTok did not send the message.")
 
 
-def handle_chat(page, sel, handle, dry_run, emoji_only=False):
+def send_in_open_chat(page, sel, dry_run, emoji_only):
     """Returns "sent", "emoji" (the fallback was used) or raises SendError.
 
     With `emoji_only` the flame emoji is typed as the message and no sticker is
     tried; that is "sent", because it is what was asked for."""
     from playwright.sync_api import TimeoutError as PlaywrightTimeout  # noqa: PLC0415
 
-    open_chat(page, sel, handle)
     try:
         box = page.wait_for_selector(sel.MESSAGE_INPUT, timeout=STEP_WAIT_MS)
         if dry_run:
@@ -203,6 +177,15 @@ def handle_chat(page, sel, handle, dry_run, emoji_only=False):
         raise SendError("The message box did not open.") from exc
 
 
+def handle_chat(page, sel, handle, dry_run, emoji_only=False):
+    """Send to one chat that is on screen now (no scrolling)."""
+    row = find_row(page, sel, handle)
+    if row is None:
+        raise SendError("That chat is not in your TikTok inbox any more.")
+    row.click()
+    return send_in_open_chat(page, sel, dry_run, emoji_only)
+
+
 def clean_handles(handles):
     """The list the page sent, or None when it is not a list of short strings."""
     if (
@@ -214,32 +197,78 @@ def clean_handles(handles):
     return list(dict.fromkeys(handles))
 
 
-def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
-    """Send to each handle in turn, filling `out`. Ends early on Stop or after
-    MAX_FAILS_IN_A_ROW failures in a row."""
+def wanted_on_screen(page, sel, wanted):
+    """[(key, row index)] for the rows on screen whose key is still to send."""
+    rows = scan._read_rows(page, sel)
+    return [(k, i) for k, _row, i in scan._snapshot_indexed(rows) if k in wanted]
+
+
+def sweep(page, sel, wanted, dry_run, should_stop, emoji_only, out, state):
+    """One pass from the top of the inbox to the bottom.
+
+    Reads the rows on screen; a row whose key is in `wanted` is sent to and taken
+    out of `wanted`, anything else is scrolled past. Ends when `wanted` is empty,
+    at the end of the list, on Stop, or when `out["problem"]` is set. `state` is
+    {"in_a_row": failures in a row, "sent_any": whether the run has sent}."""
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
 
-    in_a_row = 0
-    for number, handle in enumerate(handles):
+    scroll_to_top(page, sel)
+    last, same, scrolls = None, 0, 0
+    while wanted and not out["problem"]:
         if should_stop():
             out["problem"] = "Stopped from the Settings page."
+            return
+        hits = wanted_on_screen(page, sel, wanted)
+        if hits:
+            key, index = hits[0]
+            wanted.discard(key)
+            if state["tried"]:
+                page.wait_for_timeout(PAUSE_MS)
+            state["tried"] += 1
+            try:
+                page.locator(sel.CHAT_ROW).nth(index).click()
+                kind = send_in_open_chat(page, sel, dry_run, emoji_only)
+            except SendError, PlaywrightError:
+                out["failed"].append(key)
+                state["in_a_row"] += 1
+                if state["in_a_row"] >= MAX_FAILS_IN_A_ROW:
+                    out["problem"] = (
+                        f"Stopped after {state['in_a_row']} chats in a row could "
+                        "not be sent. The chats not tried are still to send."
+                    )
+            else:
+                state["in_a_row"] = 0
+                out["sent" if kind == "sent" else "emoji"].append(key)
+            last, same = None, 0
+            continue  # read again from here: a sent chat may have moved up
+        if scrolls >= FIND_ROUNDS:
+            return
+        scroll_step(page, sel)
+        scrolls += 1
+        shown = last_row_text(page, sel)
+        same = same + 1 if shown == last else 0
+        last = shown
+        if same >= FIND_STALL:
+            return
+
+
+def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
+    """Send to every handle in one pass down the inbox, filling `out`.
+
+    The chats are not looked up one by one: the inbox is read from the top and a
+    chat is sent to the moment it is met, so the cost is one trip down the list,
+    not one per chat. Ends early on Stop, after MAX_FAILS_IN_A_ROW failures in a
+    row, or when the list ends. Chats never met are reported as failed (they are
+    not in the inbox); chats not tried because the run stopped are left out."""
+    wanted = set(handles)
+    state = {"in_a_row": 0, "tried": 0}
+    for _ in range(MAX_PASSES):
+        before = len(wanted)
+        sweep(page, sel, wanted, dry_run, should_stop, emoji_only, out, state)
+        if out["problem"] or not wanted or len(wanted) == before:
             break
-        if number:
-            page.wait_for_timeout(PAUSE_MS)
-        try:
-            kind = handle_chat(page, sel, handle, dry_run, emoji_only)
-        except SendError, PlaywrightError:
-            out["failed"].append(handle)
-            in_a_row += 1
-            if in_a_row >= MAX_FAILS_IN_A_ROW:
-                out["problem"] = (
-                    f"Stopped after {in_a_row} chats in a row could not be sent. "
-                    "The chats not tried are still to send."
-                )
-                break
-        else:
-            in_a_row = 0
-            out["sent" if kind == "sent" else "emoji"].append(handle)
+    if not out["problem"]:
+        out["failed"].extend(h for h in handles if h in wanted)
 
 
 def send_chats(
