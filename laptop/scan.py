@@ -84,11 +84,12 @@ ACTIVITY = re.compile(
 
 def not_a_chat(row):
     """A row with no profile link or @name whose text is an activity line ("You
-    shared a video") is not a chat: it is a notification or a stray message."""
+    shared a video") or has no letter or digit at all (a lone emoji: a message,
+    not a name) is not a chat: it is a notification or a stray message."""
     if row.get("link") or row.get("handle"):
         return False
     name = " ".join(INVISIBLE.sub("", row.get("name") or "").split())
-    return bool(ACTIVITY.match(name))
+    return bool(ACTIVITY.match(name)) or not any(c.isalnum() for c in name)
 
 
 def display_name(row):
