@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.urls import reverse
 
+from inbox import laptop_install
 from inbox.services import owner_accounts, selected_account
 
 # (section, label, url name)
@@ -35,4 +36,5 @@ def nav_section(request):
         "current_account": account,
         "tiktok_account_count": len(owner_accounts(request)),
         "helper_port": settings.LAPTOP_HELPER_PORT,
+        "helper_version": laptop_install.helper_version(),
     }

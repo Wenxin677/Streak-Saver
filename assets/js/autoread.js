@@ -4,6 +4,10 @@
 // the switch on Settings is not off, and the last read is older than 30 minutes.
 // A site cannot look into another tab, so the helper's own TikTok window does the
 // reading; nothing here ever starts the Allow prompt or a first sign-in.
+// The same helper check also warns, on any page but Settings, when the helper on
+// this laptop is older than the one the site hands out, so nobody has to open
+// Settings to find out. The warning shows once per tab, whatever the 30 minute
+// clock or the Settings switch say.
 // Everything is written with textContent; nothing from the helper becomes HTML.
 (function () {
   "use strict";
@@ -19,6 +23,8 @@
   var ACCOUNT = parseInt(root.dataset.account, 10) || 0; // the TikTok account this page shows
   var PROFILE = root.dataset.profile || ""; // its browser folder on the laptop
   var LAST = "autoReadAt" + ACCOUNT; // each account has its own 30 minute clock
+  var WANT = parseInt(root.dataset.version, 10) || 0; // the helper version the site hands out
+  var NOTICE = "helperUpdateNoticed"; // sessionStorage: warned already in this tab
 
   function get(key) {
     try { return window.localStorage.getItem(key) || ""; } catch (e) { return ""; }
@@ -28,8 +34,8 @@
   }
 
   var token = get(TOKEN);
-  if (!token || get(OFF) === "off") return;
-  if (Date.now() - Number(get(LAST) || 0) < EVERY) return;
+  if (!token) return;
+  var due = get(OFF) !== "off" && Date.now() - Number(get(LAST) || 0) >= EVERY;
 
   function call(method, path, body, seconds) {
     var controller = new AbortController();
@@ -50,7 +56,7 @@
       .finally(function () { clearTimeout(stop); });
   }
 
-  function toast(text, bad) {
+  function toast(text, bad, link, seconds) {
     var box = document.createElement("div");
     box.className = "toasts";
     box.setAttribute("aria-live", "polite");
@@ -64,9 +70,31 @@
     label.textContent = text;
     item.appendChild(dot);
     item.appendChild(label);
+    if (link && link.href) {
+      var a = document.createElement("a");
+      a.href = link.href;
+      a.className = "toast-link";
+      a.textContent = link.text;
+      item.appendChild(a);
+    }
     box.appendChild(item);
     document.body.appendChild(box);
-    setTimeout(function () { box.remove(); }, 6000);
+    setTimeout(function () { box.remove(); }, (seconds || 6) * 1000);
+  }
+
+  // The helper is older than the site expects: say so once per tab.
+  function warnOutdated(version) {
+    if (!WANT || version >= WANT) return;
+    try {
+      if (window.sessionStorage.getItem(NOTICE)) return;
+      window.sessionStorage.setItem(NOTICE, "1");
+    } catch (e) { /* no storage: warn on every page load */ }
+    toast(
+      "The helper on your laptop needs an update. Open Settings, press Check helper, then Update.",
+      true,
+      { href: root.dataset.settings, text: "Open Settings" },
+      15
+    );
   }
 
   // The page the owner is on shows the new chats without a reload.
@@ -114,7 +142,9 @@
 
   call("GET", "/status").then(function (res) {
     var s = res.data;
-    if (res.status !== 200 || !s || s.running || s.scanning || !s.can_scan) return;
+    if (res.status !== 200 || !s) return;
+    warnOutdated(s.version || 0); // a helper without a version is the oldest
+    if (!due || s.running || s.scanning || !s.can_scan) return;
     // A helper older than version 4 would read the first account's chats.
     if (PROFILE && (s.version || 0) < 4) return;
     return call("POST", "/scan", PROFILE ? { profile: PROFILE } : undefined).then(function (started) {
