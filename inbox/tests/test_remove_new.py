@@ -309,6 +309,18 @@ class NotAChatTests(TestCase):
         self.assertEqual(count, 1)
         self.assertEqual(self.account.conversations.count(), 1)
 
+    def test_lone_emoji_rows_are_hidden_and_not_stored(self):
+        old = self.account.conversations.create(
+            handle="\U0001F525#2", name="\U0001F525", seen_at=timezone.now()
+        )
+        count = services.import_chats(
+            self.account,
+            [self.row("@a"), self.row("\U0001F525"), self.row("\U0001F44D\U0001F44D")],
+        )
+        self.assertEqual(count, 1)
+        old.refresh_from_db()
+        self.assertTrue(old.removed)
+
     def test_a_read_of_only_activity_lines_is_refused(self):
         with self.assertRaises(ValueError):
             services.import_chats(self.account, [self.row("You shared a video")])
