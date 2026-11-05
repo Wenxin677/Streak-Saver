@@ -164,13 +164,13 @@
   function outdated() {
     revealSetup(true);
     if (stateEl) fill(stateEl, "Out of date. Press Update below, open the file, then Check helper again.", "error");
-    show("The helper on this laptop is out of date. Use the update buttons in step 1, then try again.", "error");
+    show("The helper on this laptop is out of date. Run the setup in step 1, then try again.", "error");
   }
   function notRunning() {
     revealSetup(false);
     if (stateEl) fill(stateEl, "Not reachable. It is not running or not set up on this laptop.", "error");
     show(["Cannot reach the helper, so it is not set up on this laptop yet. Press ",
-      "Set up my Mac or Set up my Windows PC below, open the file you get once, ",
+      "the setup steps below, run them once, ",
       "then press Connect. (Running by hand instead: ",
       { code: box.dataset.start }, ".)"], "error");
   }
