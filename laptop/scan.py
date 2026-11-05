@@ -26,7 +26,11 @@ MAX_CHATS = 1000
 # row that found nothing new, or after MAX_ROUNDS rounds in all.
 STALL_ROUNDS = 8
 MAX_ROUNDS = 600
-SCROLL_WAIT_MS = 1500
+SCROLL_WAIT_MS = 2500
+# Rows draw their last message before their name and picture. Before rows are
+# kept, wait until every row on screen has its name, up to SETTLE_TRIES waits.
+SETTLE_WAIT_MS = 1000
+SETTLE_TRIES = 8
 # How long to wait for the owner to sign in, and for the page to load.
 LOGIN_WAIT = 300
 PAGE_WAIT_MS = 45_000
@@ -182,6 +186,23 @@ def _read_rows(page, sel):
     )
 
 
+def _read_settled(page, sel, patient=True):
+    """Read the rows, first waiting for rows that have not finished loading.
+
+    Returns (rows, settled). Rows that never get their name are returned anyway
+    after SETTLE_TRIES waits, with settled False so the caller stops waiting for
+    them again (a page whose name label this file does not know)."""
+    rows = _read_rows(page, sel)
+    if not patient:
+        return rows, False
+    for _ in range(SETTLE_TRIES):
+        if all(r.get("ready", True) for r in rows):
+            return rows, True
+        page.wait_for_timeout(SETTLE_WAIT_MS)
+        rows = _read_rows(page, sel)
+    return rows, all(r.get("ready", True) for r in rows)
+
+
 def _row_key(row):
     name = (row.get("name") or "")[:200]
     return chat_key(row.get("link", ""), row.get("handle", ""), name)
@@ -232,10 +253,12 @@ def read_chats(page, sel):
     found = {}
     still = rounds = skipped = 0
     stop = "rounds"
+    patient = True
     while rounds < MAX_ROUNDS:
         rounds += 1
         before = len(found)
-        rows = _read_rows(page, sel)
+        rows, settled = _read_settled(page, sel, patient)
+        patient = patient and settled
         skipped = max(skipped, sum(1 for r in rows if not _row_key(r)))
         for key, row in _snapshot(rows):
             if key not in found:

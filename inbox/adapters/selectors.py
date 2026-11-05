@@ -81,10 +81,18 @@ READ_ROWS = """
     const wrong = (s) => !s || activity.test(s) || s === previewText;
     const notName = (s) => wrong(s) || flame.test(s) || /^\\d/.test(s);
     let name = text(row.querySelector(nameSel));
+    // "ready" means the row's own name label has loaded; until then the row only
+    // shows its last message, which must not be read as a name.
+    const ready = !wrong(name);
     if (wrong(name)) {
       name = "";
+      // On screen the name is the first line of the row, above the last message.
+      for (const line of (row.innerText || "").split("\\n")) {
+        const own = line.trim();
+        if (own && !notName(own)) { name = own; break; }
+      }
       const prev = new Set(row.querySelectorAll(previewSel));
-      for (const el of row.querySelectorAll("*")) {
+      for (const el of (name ? [] : row.querySelectorAll("*"))) {
         if (el.children.length) continue;
         let inPrev = false;
         for (const p of prev) if (p.contains(el)) { inPrev = true; break; }
@@ -105,6 +113,7 @@ READ_ROWS = """
       preview: text(row.querySelector(previewSel)),
       unread: !!row.querySelector('[class*="nread"], [data-e2e*="unread"]'),
       badge,
+      ready,
     };
   });
 }
