@@ -44,6 +44,8 @@ These rules were carried over from the Computer Science A project, with its agen
 
 - [changes/2026/2026-11-05-same-name-chats-keep-their-identity.md](changes/2026/2026-11-05-same-name-chats-keep-their-identity.md): during a send, same-name chats without a link are found by their picture so a retry or second pass cannot hit the wrong one (helper version 11).
 - [changes/2026/2026-11-05-send-misses-fewer-chats.md](changes/2026/2026-11-05-send-misses-fewer-chats.md): Send now waits for chat names, retries a failed chat once, and scrolls half a screen per step (helper version 10).
+- [changes/2026/2026-11-05-fixed-header.md](changes/2026/2026-11-05-fixed-header.md): the top bar stays fixed at the top while scrolling.
+- [changes/2026/2026-11-05-helper-update-notice.md](changes/2026/2026-11-05-helper-update-notice.md): a toast on every page but Settings, once per tab, when the laptop helper is older than the site's version.
 - [changes/2026/2026-11-05-send-in-one-pass-down-the-inbox.md](changes/2026/2026-11-05-send-in-one-pass-down-the-inbox.md): Send now reads the inbox once from the top and sends to each streak chat as it meets it, instead of searching for every chat (helper version 9).
 - [changes/2026/2026-11-05-read-names-wait-for-rows.md](changes/2026/2026-11-05-read-names-wait-for-rows.md): the scan waits for each row to finish loading and reads the name (first line), not the last message (helper version 8).
 - [changes/2026/2026-11-05-send-now-many-times.md](changes/2026/2026-11-05-send-now-many-times.md): Send now can be pressed many times a day; the streak still goes up only on the first good send.

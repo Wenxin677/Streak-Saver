@@ -36,7 +36,7 @@
   {% endif %}
   {% block body %}
     {% if user.is_authenticated %}
-      <div class="wrap">
+      <div class="wrap bar-wrap">
         <header class="bar">
           <a href="{% url 'home' %}" class="brand"><span class="logo" aria-hidden="true">&#128293;</span><span>Streak Saver</span></a>
           <nav class="tabs" aria-label="Main" data-tabs hx-boost="true" hx-target="#main" hx-select="#main" hx-swap="outerHTML">
@@ -61,7 +61,7 @@
           </div>
         </header>
       </div>
-      <div id="autoread" hidden data-linked="{{ account_linked|yesno:'1,' }}" data-account="{{ current_account.pk|default:'' }}" data-profile="{{ current_account.profile }}" data-url="http://127.0.0.1:{{ helper_port }}" data-import="{% url 'inbox:import' %}" data-csrf="{{ csrf_token }}"></div>
+      <div id="autoread" hidden data-linked="{{ account_linked|yesno:'1,' }}" data-account="{{ current_account.pk|default:'' }}" data-profile="{{ current_account.profile }}" data-url="http://127.0.0.1:{{ helper_port }}" data-version="{{ helper_version }}" data-settings="{% url 'inbox:connection' %}" data-import="{% url 'inbox:import' %}" data-csrf="{{ csrf_token }}"></div>
       <dialog class="profile" id="profile" aria-labelledby="profile-title">
         <form method="dialog" class="profile-close"><button class="card-close" aria-label="Close profile">&times;</button></form>
         <div class="profile-head">
