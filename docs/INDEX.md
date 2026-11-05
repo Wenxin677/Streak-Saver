@@ -42,6 +42,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-05-settings-one-section.md](changes/2026/2026-11-05-settings-one-section.md): Settings shows only the picked section again; the script was finding the wrong `data-settings` element.
 - [changes/2026/2026-11-05-leave-out-lone-emoji-rows.md](changes/2026/2026-11-05-leave-out-lone-emoji-rows.md): rows named only by an emoji (a last message read as a name), with no profile link, are not chats and are hidden (helper version 12).
 - [changes/2026/2026-11-05-same-name-chats-keep-their-identity.md](changes/2026/2026-11-05-same-name-chats-keep-their-identity.md): during a send, same-name chats without a link are found by their picture so a retry or second pass cannot hit the wrong one (helper version 11).
 - [changes/2026/2026-11-05-send-misses-fewer-chats.md](changes/2026/2026-11-05-send-misses-fewer-chats.md): Send now waits for chat names, retries a failed chat once, and scrolls half a screen per step (helper version 12).
