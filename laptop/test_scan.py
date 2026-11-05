@@ -242,3 +242,72 @@ class NotAChatTests(unittest.TestCase):
         names = [c["name"] for c in scan.chats_from_rows(rows)]
         self.assertEqual(names, ["@mia", "Kyo"])
         self.assertEqual(scan._snapshot(rows[:1]), [])
+
+
+LATE_NAME_PAGE = """
+<div data-e2e="chat-list">
+ <div data-e2e="chat-list-item"><span id="n">placeholder</span>
+   <p data-e2e="chat-lastmsg">\U0001f525</p></div>
+</div>
+<script>
+  setTimeout(() => {
+    const row = document.querySelector('[data-e2e="chat-list-item"]');
+    row.querySelector("#n").outerHTML =
+      '<span data-e2e="chat-nickname">Dara</span>';
+  }, 2500);
+</script>
+"""
+
+
+class LateNameTests(unittest.TestCase):
+    def test_waits_for_the_name_instead_of_reading_the_last_message(self):
+        from playwright.sync_api import sync_playwright
+
+        sel = scan.load_selectors()
+        try:
+            with sync_playwright() as pw:
+                try:
+                    browser = pw.chromium.launch()
+                except Exception:  # noqa: BLE001
+                    browser = pw.chromium.launch(
+                        executable_path="/opt/pw-browsers/chromium"
+                    )
+                page = browser.new_page()
+                page.set_content(LATE_NAME_PAGE)
+                chats = scan.read_chats(page, sel)
+                browser.close()
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
+        self.assertEqual([c["name"] for c in chats], ["Dara"])
+
+
+UNKNOWN_LABEL_PAGE = """
+<div data-e2e="chat-list">
+ <div data-e2e="chat-list-item"><div><b>Cyzie</b></div>
+   <div>\U0001f525</div><div>· 01:13</div></div>
+ <div data-e2e="chat-list-item"><div><b>M'ny</b></div>
+   <div>Shared a video</div><div>· 11:02</div></div>
+</div>
+"""
+
+
+class UnknownLabelTests(unittest.TestCase):
+    def test_the_first_line_of_a_row_is_the_name_not_the_last_message(self):
+        from playwright.sync_api import sync_playwright
+
+        sel = scan.load_selectors()
+        try:
+            with sync_playwright() as pw:
+                try:
+                    browser = pw.chromium.launch()
+                except Exception:  # noqa: BLE001
+                    browser = pw.chromium.launch(
+                        executable_path="/opt/pw-browsers/chromium"
+                    )
+                page = browser.new_page()
+                page.set_content(UNKNOWN_LABEL_PAGE)
+                chats = scan.read_chats(page, sel)
+                browser.close()
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
+        self.assertEqual([c["name"] for c in chats], ["Cyzie", "M'ny"])
