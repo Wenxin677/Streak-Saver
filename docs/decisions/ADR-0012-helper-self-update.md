@@ -1,5 +1,5 @@
 # ADR-0012: How the laptop helper gets new versions
-- Status: proposed (nothing is built; the owner chooses an option below)
+- Status: accepted, option 3 built (owner chose one click per update, 2026-11-05)
 - Date: 2026-11-05
 - Relates to: [ADR-0006](ADR-0006-installer-autostart-pairing.md), [ADR-0007](ADR-0007-downloadable-installer.md), [ADR-0008](ADR-0008-approve-pairing-on-laptop.md), [ADR-0011](ADR-0011-offer-uv-install.md); threat T18
 
@@ -30,7 +30,7 @@ Build **3 now**; leave **2** out until **4** exists, then allow 2 on top of 4 if
 
 ## Consequences
 - Good (3): one click instead of a file run; fewer outdated helpers; the owner still approves each change.
-- Bad: new code in the most privileged place (the helper), so it needs its own threat-model entry (T19: a bad or hostile bundle replaces the helper) and tests; a failed swap could leave the owner without a working helper, hence the rollback.
+- Bad: new code in the most privileged place (the helper), so it needs its own threat-model entry (T22: a bad or hostile bundle replaces the helper) and tests; a failed swap could leave the owner without a working helper, hence the rollback.
 - Bad: still trusts the site's bundle. Only option 4 removes that, and only for a compromised web server, not for a compromised signing key.
 - Accepted: owners on a helper older than the update route get one last manual setup.
 
@@ -38,3 +38,11 @@ Build **3 now**; leave **2** out until **4** exists, then allow 2 on top of 4 if
 1. Is one click per update acceptable, or do you want fully silent updates (which then requires signing, option 4)?
 2. Is it only you using this, or others too? Others raise the bar for signing.
 3. If signing is wanted: where would the private key live (CI secret, your own machine)?
+
+## Outcome (2026-11-05)
+Option 3 is built: `laptop/updater.py`, `POST /update` and `can_update` in the helper (version 10), the **Update helper now** button on Settings. See [the change](../changes/2026/2026-11-05-one-click-helper-update.md) and T22.
+
+Differences from the sketch above:
+- **No automatic roll-back after the restart.** The helper cannot supervise its own replacement safely (launchd tracks the process, and a second process could be killed with it). Instead the new code is started once in a separate Python on a free port before any live file changes, and a swap failure puts the old files back. The previous files stay in `.update-old` next to the helper; if a restarted helper still fails, the manual setup replaces it.
+- A helper older than version 10 has no `/update`, so it needs the manual setup one last time.
+- The restart is `uv run ...` (Mac, in place) or a detached new process (Windows), the same command as the start-at-login entry. A new package in `pyproject.toml` that the old environment lacks fails the start-up check, so that update must use the manual setup.

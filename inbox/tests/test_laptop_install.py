@@ -25,6 +25,7 @@ class ScriptTests(SimpleTestCase):
                 "laptop/sender.py",
                 "laptop/streak_bot.py",
                 "laptop/tiktok_selectors.py",
+                "laptop/updater.py",
             },
         )
         project = archive.read("pyproject.toml").decode()
@@ -166,3 +167,11 @@ class ViewTests(TestCase):
         self.assertIn("goto nouv", windows)  # anything but y stops
         self.assertTrue(laptop_install.UV_SH.startswith("https://astral.sh/"))
         self.assertTrue(laptop_install.UV_PS1.startswith("https://astral.sh/"))
+
+    def test_the_settings_page_has_the_one_click_update(self):
+        self.client.force_login(make_account("kim", connected=False).owner)
+        body = self.client.get(reverse("inbox:connection")).content.decode()
+        self.assertIn('id="helper-update"', body)
+        self.assertIn("Update helper now", body)
+        # the manual setup is still on the page for helpers that cannot update
+        self.assertIn('id="helper-curl"', body)

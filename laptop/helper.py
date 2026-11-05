@@ -50,15 +50,16 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 try:
-    from laptop import scan, sender, streak_bot
+    from laptop import scan, sender, streak_bot, updater
 except ImportError:  # run as `python laptop/helper.py`
     import scan
     import sender
     import streak_bot
+    import updater
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 9
+HELPER_VERSION = 10
 HOST = "127.0.0.1"
 DEFAULT_PORT = 18765
 # The body is {"dry_run": true, "handles": [...]}; anything bigger is refused unread.
@@ -283,6 +284,8 @@ class HelperCore:
         on_quit=None,
         pair_claim=None,
         pair_approve=None,
+        apply_update=None,
+        on_restart=None,
     ):
         if len(token) < TOKEN_MIN_LENGTH:
             raise ValueError("token too short")
@@ -308,6 +311,11 @@ class HelperCore:
         self._scan_thread = None
         self._stop = threading.Event()
         self.on_quit = on_quit
+        # apply_update(site, version) -> dict, or None when this is not an installed
+        # copy; on_restart() is called once new files are in place (ADR-0012).
+        self.apply_update = apply_update
+        self.on_restart = on_restart
+        self._updating = False
 
     # -- checks
 
@@ -372,6 +380,7 @@ class HelperCore:
             ("POST", "/scan"): lambda: self._start_scan(headers, read_body),
             ("POST", "/stop"): lambda: self._stop_run(),
             ("POST", "/quit"): lambda: self._quit(),
+            ("POST", "/update"): lambda: self._update(),
         }.get((method, path))
         if route is None:
             known = path in (
@@ -381,6 +390,7 @@ class HelperCore:
                 "/scan",
                 "/stop",
                 "/quit",
+                "/update",
                 "/pair",
             )
             response = Response(405 if known else 404, {"error": "Not available."})
@@ -420,6 +430,7 @@ class HelperCore:
                 "scanning": self._scan["running"],
                 "can_scan": bool(self.scan_chats) and bool(self.scan_installed()),
                 "can_send": bool(self.send_chats) and bool(self.scan_installed()),
+                "can_update": bool(self.apply_update) and bool(self.on_restart),
                 "images": present,
                 "last": last,
             },
@@ -470,7 +481,7 @@ class HelperCore:
             if not self.gui_installed():
                 return Response(422, {"error": "The laptop packages are missing."})
         with self._lock:
-            if self._running or self._scan["running"]:
+            if self._running or self._scan["running"] or self._updating:
                 return Response(409, {"error": "A run is already in progress."})
             self._running = True
             self._stop.clear()
@@ -500,6 +511,35 @@ class HelperCore:
         self.on_quit()
         return Response(202, {"quitting": True})
 
+    def _update(self):
+        """Fetch the site's newer helper, swap it in, then restart (ADR-0012).
+
+        Takes nothing from the request: the source is the saved site address.
+        """
+        if not self.apply_update or not self.on_restart:
+            return Response(404, {"error": "Not available."})
+        with self._lock:
+            if self._running or self._scan["running"] or self._updating:
+                return Response(409, {"error": "Something is already running."})
+            self._updating = True
+        try:
+            out = self.apply_update(self.site, HELPER_VERSION)
+        except updater.UpdateError as exc:
+            with self._lock:
+                self._updating = False
+            return Response(502, {"error": str(exc)})
+        except Exception:
+            traceback.print_exc()
+            with self._lock:
+                self._updating = False
+            return Response(500, {"error": "The update failed."})
+        if not out.get("updated"):
+            with self._lock:
+                self._updating = False
+            return Response(200, out)
+        self.on_restart()  # stays "updating" until the process is replaced
+        return Response(200, out)
+
     def _start_scan(self, headers=None, read_body=None):
         """Open the TikTok window and read the chat list in the background.
         An optional JSON body {"profile": key} picks the account's browser folder."""
@@ -524,7 +564,7 @@ class HelperCore:
                 422, {"error": "The laptop packages are missing.", "setup": True}
             )
         with self._lock:
-            if self._running or self._scan["running"]:
+            if self._running or self._scan["running"] or self._updating:
                 return Response(409, {"error": "Something is already running."})
             self._scan = {
                 "running": True,
@@ -1071,6 +1111,29 @@ def pair(args):
 # ----- command line ------------------------------------------------------
 
 
+def restart_command(uv, port, python=None):
+    """The command the start-at-login entry runs, so a restart is a normal start."""
+    if uv:
+        return service_args(uv, port)
+    args = [python or sys.executable, "laptop/helper.py"]
+    return args + (["--port", str(port)] if port != DEFAULT_PORT else [])
+
+
+def restart_helper(
+    command, root, platform=None, execv=os.execv, popen=subprocess.Popen
+):
+    """Replace this process with the new helper. Only returns on Windows, where the
+    new one is started on its own and this process then ends."""
+    platform = platform or sys.platform
+    os.chdir(root)
+    if platform == "win32":
+        # DETACHED_PROCESS | CREATE_NO_WINDOW: no console window appears.
+        popen(command, cwd=str(root), creationflags=0x08000008, close_fds=True)
+        return 0
+    execv(command[0], command)
+    return 1
+
+
 def _shut_down(core, server):
     """After the Quit answer is sent and a stopped run has closed its tab."""
     time.sleep(0.5)
@@ -1110,6 +1173,16 @@ def serve(args):
     core.on_quit = lambda: threading.Thread(
         target=_shut_down, args=(core, server), daemon=True
     ).start()
+    root = project_root()
+    restarting = []
+    if updater.is_installed_copy(root):
+        core.apply_update = lambda site, current: updater.apply(root, site, current)
+
+        def on_restart():
+            restarting.append(True)
+            core.on_quit()
+
+        core.on_restart = on_restart
     print(f"Token: {'created in' if created else 'the one saved in'} {token_path}")
     missing = streak_bot.missing_images(args.images)
     if missing:
@@ -1123,6 +1196,9 @@ def serve(args):
         print("Stopped.")
     finally:
         server.server_close()
+    if restarting:  # the port is free now; start the freshly installed code
+        command = restart_command(shutil.which("uv"), args.port)
+        return restart_helper(command, root)
     return 0
 
 

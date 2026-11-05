@@ -26,6 +26,7 @@ BUNDLE_FILES = (
     ("laptop/scan.py", "laptop/scan.py"),
     ("laptop/sender.py", "laptop/sender.py"),
     ("laptop/streak_bot.py", "laptop/streak_bot.py"),
+    ("laptop/updater.py", "laptop/updater.py"),
     ("inbox/adapters/selectors.py", "laptop/tiktok_selectors.py"),
 )
 # The script goes into a shell, so the address must be a plain origin.

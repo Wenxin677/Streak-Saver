@@ -13,6 +13,7 @@
 - That the guessed selectors `MESSAGE_ITEM`, `CHAT_LIST` and `CHAT_PROFILE_LINK` match, and that the list loads more rows on scroll.
 - That TikTok keeps the helper's own browser window signed in, accepts the sends and counts them for the streak.
 - A real Telegram message, installing the app on a phone, and the helper installer on a real Mac and Windows PC.
+- The helper's one-click update restart under launchd (Mac) and the Startup script (Windows); the update was run end to end only with a helper started by hand.
 - The Docker image and the Render Blueprint.
 
 The first real run is therefore a manual test: install the helper, press Connect, sign in in the window, tick the streak chats, press Send now and check one chat in the TikTok app.
