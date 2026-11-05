@@ -65,7 +65,7 @@ class SendTimezoneTests(TestCase):
         Send.objects.create(
             conversation=mia, day=first, status=Send.Status.SENT, streak_days=9
         )
-        self.assertEqual(services.pending(self.account, first), [])
+        self.assertEqual(services.pending(self.account, first), [mia])
         next_day = services.local_now(schedule, utc(31, 23, 30)).date()
         self.assertNotEqual(first, next_day)
         self.assertEqual(services.pending(self.account, next_day), [mia])

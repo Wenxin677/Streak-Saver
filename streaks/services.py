@@ -5,8 +5,9 @@ The server never sends anything itself. The laptop helper does (see
 laptop/sender.py) and the page reports the result to `record_laptop_sends`.
 
 Rules (each is covered by a test):
-- A chat gets at most one successful send per local day.
-- A chat that failed is offered again, up to MAX_TRIES failures a day.
+- Send now can be pressed any number of times a day; every streak chat is
+  offered each time.
+- The streak grows by one only for a chat's first good send of a local day.
 - A paused chat is left out.
 """
 
@@ -18,7 +19,7 @@ from inbox.adapters.base import EMOJI
 from inbox.models import Conversation
 from streaks.models import Schedule, Send
 
-MAX_TRIES = 3  # failed attempts per chat per day
+MAX_TRIES = 3  # failed sends per chat per day that raise the alert
 MAX_STREAK_DAYS = 9999  # the most the picker accepts
 
 
@@ -27,33 +28,19 @@ def local_now(schedule, now=None):
 
 
 def pending(account, day):
-    """Streak chats that still need the message for `day` (the laptop sends to
-    the chats the owner picked, whenever they were read)."""
-    chats = list(
+    """Streak chats Send now sends to: every streak chat that is not paused or
+    removed. It can be pressed more than once a day; `day` is kept for callers
+    that pass today's date."""
+    return list(
         Conversation.objects.filter(
             account=account, streak_days__gt=0, send_paused=False, removed=False
         )
     )
-    # Today's sends for all of them in one query, not two queries per chat:
-    # every page runs this, so it sets how fast the tabs switch.
-    done, failures = set(), {}
-    for chat_id, status in Send.objects.filter(
-        conversation__in=chats, day=day
-    ).values_list("conversation_id", "status"):
-        if status == Send.Status.FAILED:
-            failures[chat_id] = failures.get(chat_id, 0) + 1
-        else:
-            done.add(chat_id)
-    return [
-        chat
-        for chat in chats
-        if chat.pk not in done and failures.get(chat.pk, 0) < MAX_TRIES
-    ]
 
 
 def send_all_context(account):
-    """What the one-button Send now needs: the @names of the streak chats not
-    sent to today, and whether the message is the emoji (the default)."""
+    """What the one-button Send now needs: the @names of the streak chats to
+    send to, and whether the message is the emoji (the default)."""
     schedule = schedule_for(account)
     day = local_now(schedule).date()
     todo = pending(account, day)

@@ -4,7 +4,7 @@ Built 2026-10-30; the server-side sending, schedule, worker and cron endpoint we
 
 ## What the server does
 
-Nothing is sent from the server. The one **Send now** button (dashboard hero and Streaks page; `assets/js/send-all.js`, [change note](../../changes/2026/2026-11-04-one-send-now-button.md)) asks the laptop helper to send the message to every streak chat not sent to today, in the signed-in TikTok window, and then posts the result to `POST /inbox/sends/`, which calls `streaks.services.record_laptop_sends`. The server decides **who is still to be sent to** (`services.pending`, via `send_all_context`) and **keeps the log**.
+Nothing is sent from the server. The one **Send now** button (dashboard hero and Streaks page; `assets/js/send-all.js`, [change note](../../changes/2026/2026-11-04-one-send-now-button.md)) asks the laptop helper to send the message to every streak chat, in the signed-in TikTok window, and then posts the result to `POST /inbox/sends/`, which calls `streaks.services.record_laptop_sends`. The server decides **who is still to be sent to** (`services.pending`, via `send_all_context`) and **keeps the log**.
 
 ## Data
 
@@ -15,8 +15,8 @@ Nothing is sent from the server. The one **Send now** button (dashboard hero and
 
 ## Rules (each has a test in `streaks/tests/test_services.py`)
 
-1. A chat gets at most one successful send per local day.
-2. A failed chat is offered again, at most 3 failures per day (`MAX_TRIES`).
+1. Send now can be pressed any number of times a day; every streak chat that is not paused is offered each time.
+2. `MAX_TRIES` (3) only sets when the failure alert fires; it no longer limits sending.
 3. A paused chat is left out.
 4. `record_laptop_sends` logs only the caller's own chats and ignores other handles.
 5. The first good send to a chat on a local day raises its `streak_days` by one (not on failures, not twice a day, not for chats with no streak, at most 9999).
