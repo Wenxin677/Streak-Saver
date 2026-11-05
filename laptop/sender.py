@@ -8,7 +8,6 @@ not lost. A dry run opens each chat and looks for the message box and the
 sticker button, and sends nothing.
 """
 
-import re
 import time
 import traceback
 from pathlib import Path
@@ -29,7 +28,7 @@ PAUSE_MS = 2_500
 MAX_FAILS_IN_A_ROW = 5
 # Looking for a chat: scroll from the top, give up after this many scrolls, or
 # after FIND_STALL scrolls that show the same last row.
-FIND_ROUNDS = 80
+FIND_ROUNDS = 200
 FIND_STALL = 4
 # No single browser step may wait longer than this, so a stuck page fails the
 # chat instead of hanging the run. Looking for one chat gets FIND_SECONDS.
@@ -55,22 +54,16 @@ class SendError(Exception):
 
 
 def find_row(page, sel, handle):
-    """The chat row whose @name, name or profile link equals `handle`."""
-    for row in page.query_selector_all(sel.CHAT_ROW):
-        name = row.query_selector(sel.CHAT_NAME)
-        at = row.query_selector(sel.CHAT_HANDLE)
-        link = row.query_selector(sel.CHAT_PROFILE_LINK)
-        shown = {
-            (at.inner_text() if at else "").strip(),
-            (name.inner_text() if name else "").strip(),
-        }
-        found = re.search(
-            r"@([A-Za-z0-9._-]+)", (link.get_attribute("href") if link else "") or ""
-        )
-        if found:
-            shown.add("@" + found.group(1))
-        if handle in shown:
-            return row
+    """The chat row for `handle`, or None.
+
+    `handle` is the key Connect stored, so it is worked out the same way Connect
+    worked it out (profile link, else @name, else the name as read, with a #2 for a
+    second chat of the same name). Matching on the visible name alone missed chats
+    whose name Connect read from somewhere else."""
+    rows = scan._read_rows(page, sel)
+    for key, _row, index in scan._snapshot_indexed(rows):
+        if key == handle:
+            return page.locator(sel.CHAT_ROW).nth(index)
     return None
 
 
@@ -82,6 +75,27 @@ def scroll_to_top(page, sel):
     if lists.count():
         lists.first.evaluate("(list) => { list.scrollTop = 0; }")
     page.wait_for_timeout(300)
+
+
+# One step down: about four fifths of the visible list, so no row is jumped over
+# (jumping to the end skips rows in a list that drops rows out of view).
+STEP_JS = """
+(row) => {
+  for (let el = row.parentElement; el; el = el.parentElement) {
+    if (el.scrollHeight > el.clientHeight + 4) {
+      el.scrollTop += Math.max(200, Math.floor(el.clientHeight * 0.8));
+      return;
+    }
+  }
+}
+"""
+
+
+def scroll_step(page, sel):
+    rows = page.locator(sel.CHAT_ROW)
+    if rows.count():
+        rows.first.evaluate(STEP_JS)
+    page.wait_for_timeout(scan.SCROLL_WAIT_MS)
 
 
 def last_row_text(page, sel):
@@ -101,7 +115,7 @@ def find_in_list(page, sel, handle):
     for _ in range(FIND_ROUNDS):
         if row is not None or time.monotonic() >= deadline:
             return row
-        scan._scroll_once(page, sel)
+        scroll_step(page, sel)
         row = find_row(page, sel, handle)
         shown = last_row_text(page, sel)
         same = same + 1 if shown == last else 0
