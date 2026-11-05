@@ -8,7 +8,7 @@ The chat list showed many rows named only "🔥", "😭😭" or "👍👍", each
 
 ## Approach (and alternatives rejected)
 - `not_a_chat` (`laptop/scan.py` and `inbox/services.py`): a row with no profile link and no @name whose name has no letter or digit is left out of the read and the import. Rows of this kind stored earlier (including keys like `🔥#2`) are set `removed` (hidden, not deleted) when the page opens or on the next read.
-- `HELPER_VERSION` 10, so Settings asks for the helper update (it ships `scan.py`).
+- `HELPER_VERSION` 12, so Settings asks for the helper update (it ships `scan.py`).
 - Accepted cost: a group chat with no link whose name is only emoji is also left out.
 - Rejected: deleting the rows. Hiding is undoable.
 
