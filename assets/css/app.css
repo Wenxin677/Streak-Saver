@@ -244,6 +244,7 @@ svg { flex: none; }
 .toast-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--inv-ok); }
 .toast-error .toast-dot { background: var(--inv-bad); }
 .toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast-link { flex: none; font-weight: 600; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .toast-close { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin: -6px -8px -6px 0; border-radius: 9px; color: inherit; opacity: .7; transition: opacity .2s var(--ease), background .2s var(--ease); }
 .toast-close:hover, .toast-close:focus-visible { opacity: 1; background: color-mix(in srgb, var(--on-ink) 14%, transparent); }
 .toast.is-leaving { opacity: 0; transform: translateY(-8px); }
