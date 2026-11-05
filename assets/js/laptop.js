@@ -18,6 +18,9 @@
   var quitBtn = document.getElementById("helper-quit");
   var forgetBtn = document.getElementById("helper-forget");
   var connectBtn = document.getElementById("helper-connect");
+  // Step 2's button says "Connect" the first time and "Read chats" after that;
+  // messages name it by whatever it says now.
+  function connectName() { return connectBtn.textContent.trim(); }
   var setupBox = document.getElementById("helper-setup");
   var timer = null;
   var ACCOUNT = parseInt(box.dataset.account, 10) || 0; // the TikTok account this page works on
@@ -150,7 +153,7 @@
         checkHelper(true).then(function () {
           var good = stateEl && stateEl.dataset.state === "ok";
           done(good ? "Helper found." : "Found the helper, but it is not ready. See the line above.");
-          if (good) show("Helper found. Next: press Connect in step 2.", "ok");
+          if (good) show("Helper found. Next: press " + connectName() + " in step 2.", "ok");
         });
       }, function () { watching = setTimeout(step, 3000); });
     }
@@ -179,12 +182,12 @@
     if (stateEl) fill(stateEl, "Not reachable. It is not running or not set up on this laptop.", "error");
     show(["Cannot reach the helper, so it is not set up on this laptop yet. Press ",
       "the setup steps below, run them once, ",
-      "then press Connect. (Running by hand instead: ",
+      "then press " + connectName() + ". (Running by hand instead: ",
       { code: box.dataset.start }, ".)"], "error");
   }
   function notPaired() {
     show(["The helper did not let this browser connect (you pressed Don't allow, or the prompt was missed). ",
-      "Press Connect again and choose Allow on the prompt that appears on your laptop."], "error");
+      "Press " + connectName() + " again and choose Allow on the prompt that appears on your laptop."], "error");
   }
   function wrongToken() {
     save("");
@@ -270,7 +273,7 @@
       }
     }, function () {
       busy(false);
-      show("The site could not be reached. Press Connect to try again.", "error");
+      show("The site could not be reached. Press " + connectName() + " to try again.", "error");
     });
   }
 
@@ -388,7 +391,7 @@
         call("GET", "/status", undefined, false, 4).then(function (r) {
           if (r.status === 200 && r.data && (r.data.version || 0) >= WANT) {
             btn.disabled = false;
-            checkHelper(true).then(function () { show("Updated to version " + r.data.version + ". Next: press Connect in step 2.", "ok"); });
+            checkHelper(true).then(function () { show("Updated to version " + r.data.version + ". Next: press " + connectName() + " in step 2.", "ok"); });
           } else { setTimeout(wait, 2000); }
         }, function () { setTimeout(wait, 2000); });
       })();
@@ -429,7 +432,7 @@
   }
 
   function quit() {
-    if (!input.value.trim()) { show("Not connected. Press Connect first.", "error"); return; }
+    if (!input.value.trim()) { show("Not connected. Press " + connectName() + " first.", "error"); return; }
     if (!window.confirm("Close the helper? A run in progress is stopped first. It stays off until you next log in or double-click the installer.")) return;
     clearTimeout(timer);
     call("POST", "/quit").then(function (res) {
