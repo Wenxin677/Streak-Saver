@@ -42,6 +42,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-05-send-misses-fewer-chats.md](changes/2026/2026-11-05-send-misses-fewer-chats.md): Send now waits for chat names, retries a failed chat once, and scrolls half a screen per step (helper version 10).
 - [changes/2026/2026-11-05-send-in-one-pass-down-the-inbox.md](changes/2026/2026-11-05-send-in-one-pass-down-the-inbox.md): Send now reads the inbox once from the top and sends to each streak chat as it meets it, instead of searching for every chat (helper version 9).
 - [changes/2026/2026-11-05-read-names-wait-for-rows.md](changes/2026/2026-11-05-read-names-wait-for-rows.md): the scan waits for each row to finish loading and reads the name (first line), not the last message (helper version 8).
 - [changes/2026/2026-11-05-send-now-many-times.md](changes/2026/2026-11-05-send-now-many-times.md): Send now can be pressed many times a day; the streak still goes up only on the first good send.

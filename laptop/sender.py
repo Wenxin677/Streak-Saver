@@ -33,8 +33,8 @@ FIND_ROUNDS = 200
 FIND_STALL = 4
 # Sending moves a chat to the top of TikTok's list, so rows can shift. When chats
 # are still missing after a pass that sent something, go down once more, at most
-# this many passes in all.
-MAX_PASSES = 2
+# this many passes in all. A chat that failed is tried once more on a later pass.
+MAX_PASSES = 3
 # No single browser step may wait longer than this, so a stuck page fails the
 # chat instead of hanging the run.
 STEP_TIMEOUT_MS = 15_000
@@ -81,13 +81,14 @@ def scroll_to_top(page, sel):
     page.wait_for_timeout(300)
 
 
-# One step down: about four fifths of the visible list, so no row is jumped over
-# (jumping to the end skips rows in a list that drops rows out of view).
+# One step down: about half of the visible list, so every row is on screen for two
+# reads and none is jumped over (jumping to the end skips rows in a list that drops
+# rows out of view).
 STEP_JS = """
 (row) => {
   for (let el = row.parentElement; el; el = el.parentElement) {
     if (el.scrollHeight > el.clientHeight + 4) {
-      el.scrollTop += Math.max(200, Math.floor(el.clientHeight * 0.8));
+      el.scrollTop += Math.max(100, Math.floor(el.clientHeight * 0.5));
       return;
     }
   }
@@ -197,9 +198,14 @@ def clean_handles(handles):
     return list(dict.fromkeys(handles))
 
 
-def wanted_on_screen(page, sel, wanted):
-    """[(key, row index)] for the rows on screen whose key is still to send."""
-    rows = scan._read_rows(page, sel)
+def wanted_on_screen(page, sel, wanted, state):
+    """[(key, row index)] for the rows on screen whose key is still to send.
+
+    Rows draw their last message before their name, so the read waits for names
+    (as Connect does) or a chat read too early would have the wrong key and be
+    scrolled past. A page whose names never load is waited for only once."""
+    rows, settled = scan._read_settled(page, sel, state["patient"])
+    state["patient"] = state["patient"] and settled
     return [(k, i) for k, _row, i in scan._snapshot_indexed(rows) if k in wanted]
 
 
@@ -209,7 +215,8 @@ def sweep(page, sel, wanted, dry_run, should_stop, emoji_only, out, state):
     Reads the rows on screen; a row whose key is in `wanted` is sent to and taken
     out of `wanted`, anything else is scrolled past. Ends when `wanted` is empty,
     at the end of the list, on Stop, or when `out["problem"]` is set. `state` is
-    {"in_a_row": failures in a row, "sent_any": whether the run has sent}."""
+    {"in_a_row": failures in a row, "tried": chats tried, "patient": wait for
+    names, "retried" / "later": chats that failed once / to try again}."""
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
 
     scroll_to_top(page, sel)
@@ -218,7 +225,7 @@ def sweep(page, sel, wanted, dry_run, should_stop, emoji_only, out, state):
         if should_stop():
             out["problem"] = "Stopped from the Settings page."
             return
-        hits = wanted_on_screen(page, sel, wanted)
+        hits = wanted_on_screen(page, sel, wanted, state)
         if hits:
             key, index = hits[0]
             wanted.discard(key)
@@ -229,7 +236,11 @@ def sweep(page, sel, wanted, dry_run, should_stop, emoji_only, out, state):
                 page.locator(sel.CHAT_ROW).nth(index).click()
                 kind = send_in_open_chat(page, sel, dry_run, emoji_only)
             except SendError, PlaywrightError:
-                out["failed"].append(key)
+                if key in state["retried"]:
+                    out["failed"].append(key)
+                else:  # a slow page can fail once: try again on the next pass
+                    state["retried"].add(key)
+                    state["later"].add(key)
                 state["in_a_row"] += 1
                 if state["in_a_row"] >= MAX_FAILS_IN_A_ROW:
                     out["problem"] = (
@@ -261,14 +272,25 @@ def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
     row, or when the list ends. Chats never met are reported as failed (they are
     not in the inbox); chats not tried because the run stopped are left out."""
     wanted = set(handles)
-    state = {"in_a_row": 0, "tried": 0}
+    state = {
+        "in_a_row": 0,
+        "tried": 0,
+        "patient": True,
+        "retried": set(),
+        "later": set(),
+    }
     for _ in range(MAX_PASSES):
-        before = len(wanted)
+        tried = state["tried"]
         sweep(page, sel, wanted, dry_run, should_stop, emoji_only, out, state)
-        if out["problem"] or not wanted or len(wanted) == before:
+        retry, state["later"] = state["later"], set()
+        if out["problem"]:
+            # failed once, and the run ended before they could be tried again
+            out["failed"].extend(h for h in handles if h in retry)
+            return
+        wanted |= retry
+        if not wanted or state["tried"] == tried:
             break
-    if not out["problem"]:
-        out["failed"].extend(h for h in handles if h in wanted)
+    out["failed"].extend(h for h in handles if h in wanted)
 
 
 def send_chats(

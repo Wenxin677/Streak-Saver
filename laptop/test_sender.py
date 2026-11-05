@@ -134,7 +134,9 @@ LONG_PAGE = """
 class PassDownTests(unittest.TestCase):
     """send_loop in a real Chromium: one pass down a long list."""
 
-    def run_loop(self, handles, *, fail_after=None, stop_after=None):
+    def run_loop(
+        self, handles, *, fail_after=None, stop_after=None, html=None, flaky=False
+    ):
         from playwright.sync_api import sync_playwright
 
         sel = scan.load_selectors()
@@ -149,7 +151,7 @@ class PassDownTests(unittest.TestCase):
                     )
                 try:
                     page = browser.new_page()
-                    page.set_content(LONG_PAGE)
+                    page.set_content(html or LONG_PAGE)
                     calls = {"top": 0, "step": 0}
                     real_top, real_step = sender.scroll_to_top, sender.scroll_step
 
@@ -169,6 +171,7 @@ class PassDownTests(unittest.TestCase):
 
                     patches = [
                         mock.patch.object(scan, "SCROLL_WAIT_MS", 50),
+                        mock.patch.object(scan, "SETTLE_WAIT_MS", 300),
                         mock.patch.object(sender, "PAUSE_MS", 0),
                         mock.patch.object(sender, "scroll_to_top", top),
                         mock.patch.object(sender, "scroll_step", step),
@@ -180,6 +183,18 @@ class PassDownTests(unittest.TestCase):
                                 "send_in_open_chat",
                                 side_effect=sender.SendError("x"),
                             )
+                        )
+                    if flaky:
+                        tries = []
+
+                        def once_then_ok(*a):
+                            tries.append(1)
+                            if len(tries) == 1:
+                                raise sender.SendError("slow")
+                            return "sent"
+
+                        patches.append(
+                            mock.patch.object(sender, "send_in_open_chat", once_then_ok)
                         )
                     for patch in patches:
                         patch.start()
@@ -230,6 +245,67 @@ class PassDownTests(unittest.TestCase):
         out, _, _ = self.run_loop(handles, fail_after=0)
         self.assertEqual(out["failed"], handles[:n])
         self.assertIn("still to send", out["problem"])
+
+    def test_a_chat_whose_name_is_still_loading_is_waited_for(self):
+        out, clicked, _ = self.run_loop(["Late"], html=SLOW_PAGE)
+        self.assertEqual((out["sent"], out["failed"]), (["Late"], []))
+        self.assertEqual(clicked, ["late"])
+
+    def test_a_chat_that_failed_once_is_tried_again_on_the_next_pass(self):
+        out, clicked, _ = self.run_loop(["@user3"], flaky=True)
+        self.assertEqual((out["sent"], out["failed"]), (["@user3"], []))
+        self.assertEqual(out["problem"], "")
+
+    def test_a_chat_that_fails_twice_is_reported_failed(self):
+        out, _, _ = self.run_loop(["@user3"], fail_after=0)
+        self.assertEqual((out["sent"], out["failed"]), ([], ["@user3"]))
+
+
+SLOW_PAGE = """
+<div data-e2e="chat-list" id="list" style="height:200px;overflow:auto">
+  <div data-e2e="chat-list-item" id="late">
+    <span data-e2e="chat-lastmsg">hello there</span></div>
+  <div data-e2e="chat-list-item"><a href="/@other">x</a>
+    <span data-e2e="chat-nickname">Other</span></div>
+</div>
+<div data-e2e="message-input-area"><div contenteditable="true"></div></div>
+<script>
+  window.log = [];
+  const late = document.getElementById('late');
+  late.onclick = () => window.log.push('late');
+  setTimeout(() => {
+    const n = document.createElement('span');
+    n.setAttribute('data-e2e', 'chat-nickname'); n.textContent = 'Late';
+    late.prepend(n);
+  }, 1500);
+</script>
+"""
+
+
+class StepTests(unittest.TestCase):
+    def test_each_scroll_step_moves_about_half_a_screen(self):
+        from playwright.sync_api import sync_playwright
+
+        sel = scan.load_selectors()
+        try:
+            with sync_playwright() as pw:
+                try:
+                    browser = pw.chromium.launch()
+                except Exception:  # noqa: BLE001
+                    browser = pw.chromium.launch(
+                        executable_path="/opt/pw-browsers/chromium"
+                    )
+                try:
+                    page = browser.new_page()
+                    page.set_content(LONG_PAGE)
+                    with mock.patch.object(scan, "SCROLL_WAIT_MS", 10):
+                        sender.scroll_step(page, sel)
+                    top = page.evaluate("document.getElementById('list').scrollTop")
+                finally:
+                    browser.close()
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
+        self.assertEqual(top, 100)  # half of the 200px list
 
 
 class HandlesTests(unittest.TestCase):
