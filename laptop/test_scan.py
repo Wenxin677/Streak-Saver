@@ -243,6 +243,17 @@ class NotAChatTests(unittest.TestCase):
         self.assertEqual(names, ["@mia", "Kyo"])
         self.assertEqual(scan._snapshot(rows[:1]), [])
 
+    def test_lone_emoji_rows_without_a_link_are_left_out(self):
+        rows = [
+            {"name": "\U0001f525", "key": "\U0001f525"},
+            {"name": "\U0001f44d\U0001f44d", "key": "\U0001f44d\U0001f44d"},
+            {"name": "\U0001f525", "link": "mia", "preview": ""},
+            {"name": "Kyo", "key": "Kyo"},
+        ]
+        names = [c["name"] for c in scan.chats_from_rows(rows)]
+        # a row with a profile link is a real chat and keeps its emoji name
+        self.assertEqual(names, ["\U0001f525", "Kyo"])
+
 
 LATE_NAME_PAGE = """
 <div data-e2e="chat-list">
