@@ -149,3 +149,20 @@ class ViewTests(TestCase):
         # the page watches for the helper after the setup is started
         self.assertIn('id="helper-setup-wait"', body)
         self.assertEqual(body.count("data-setup-link"), 2)
+
+    def test_missing_uv_is_installed_only_after_the_owner_says_yes(self):
+        mac = laptop_install.mac_script(SITE)
+        windows = laptop_install.windows_script(SITE)
+        for text, ask in (
+            (mac, "Install uv now? [y/N]"),
+            (windows, "Install uv now? [y/N]"),
+        ):
+            self.assertIn(ask, text)
+        # the installer runs inside the yes branch, after the question
+        self.assertLess(mac.index("Install uv now?"), mac.rindex(laptop_install.UV_SH))
+        self.assertLess(
+            windows.index("Install uv now?"), windows.rindex(laptop_install.UV_PS1)
+        )
+        self.assertIn("goto nouv", windows)  # anything but y stops
+        self.assertTrue(laptop_install.UV_SH.startswith("https://astral.sh/"))
+        self.assertTrue(laptop_install.UV_PS1.startswith("https://astral.sh/"))

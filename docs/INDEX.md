@@ -31,6 +31,7 @@ These rules were carried over from the Computer Science A project, with its agen
 - [decisions/ADR-0007-downloadable-installer.md](decisions/ADR-0007-downloadable-installer.md): the Settings page hands out the installer; the helper code comes from the site, not a project folder.
 - [decisions/ADR-0008-approve-pairing-on-laptop.md](decisions/ADR-0008-approve-pairing-on-laptop.md): Connect pairs through an Allow prompt on the laptop when no pairing window is open.
 - [decisions/ADR-0009-connect-reads-chats-in-laptop-browser.md](decisions/ADR-0009-connect-reads-chats-in-laptop-browser.md): Connect opens a browser window on the laptop, reads every chat, and the site asks which chats have a streak.
+- [decisions/ADR-0011-offer-uv-install.md](decisions/ADR-0011-offer-uv-install.md): the installer offers to install `uv` when it is missing, and only after a yes.
 - [decisions/ADR-0003-send-now-free-hosting.md](decisions/ADR-0003-send-now-free-hosting.md): Send now on the free web service; the schedule waits for a worker (superseded by ADR-0010).
 - [decisions/ADR-0010-remove-server-side-tiktok.md](decisions/ADR-0010-remove-server-side-tiktok.md): the server-side TikTok connection (cookie, headless browser, worker, cron) is removed; only the laptop browser login stays.
 
@@ -42,6 +43,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-05-offer-uv-install.md](changes/2026/2026-11-05-offer-uv-install.md): both installers offer to install `uv` (typed yes) instead of stopping.
 - [changes/2026/2026-11-05-guided-helper-setup.md](changes/2026/2026-11-05-guided-helper-setup.md): Settings setup box shows the Mac `curl` line first, explains the Mac and Windows warnings, and finds the helper by itself after setup starts.
 - [changes/2026/2026-11-05-helper-update-notice.md](changes/2026/2026-11-05-helper-update-notice.md): a toast on every page but Settings, once per tab, when the laptop helper is older than the site's version.
 - [changes/2026/2026-11-05-send-in-one-pass-down-the-inbox.md](changes/2026/2026-11-05-send-in-one-pass-down-the-inbox.md): Send now reads the inbox once from the top and sends to each streak chat as it meets it, instead of searching for every chat (helper version 9).
