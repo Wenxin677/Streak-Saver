@@ -311,11 +311,11 @@ class NotAChatTests(TestCase):
 
     def test_lone_emoji_rows_are_hidden_and_not_stored(self):
         old = self.account.conversations.create(
-            handle="\U0001F525#2", name="\U0001F525", seen_at=timezone.now()
+            handle="\U0001f525#2", name="\U0001f525", seen_at=timezone.now()
         )
         count = services.import_chats(
             self.account,
-            [self.row("@a"), self.row("\U0001F525"), self.row("\U0001F44D\U0001F44D")],
+            [self.row("@a"), self.row("\U0001f525"), self.row("\U0001f44d\U0001f44d")],
         )
         self.assertEqual(count, 1)
         old.refresh_from_db()
