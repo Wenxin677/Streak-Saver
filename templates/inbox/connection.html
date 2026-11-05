@@ -35,14 +35,31 @@
             </div>
             <div class="set-row set-row-block" id="helper-setup" hidden>
               <span class="set-strong" id="helper-setup-title">Set up or update Nyro</span>
-              <p class="set-meta" id="helper-setup-text">Download the setup file for your computer and open it. Then press Check Nyro again.</p>
-              <div class="set-actions">
-                <a class="set-btn set-btn-primary" id="helper-setup-mac" href="{% url 'inbox:laptop_setup' 'mac' %}">Update on my Mac</a>
-                <a class="set-btn set-btn-primary" id="helper-setup-windows" href="{% url 'inbox:laptop_setup' 'windows' %}">Update on my Windows PC</a>
+              <p class="set-meta" id="helper-setup-text">Follow the steps for your computer. This page notices when Nyro is ready, so you do not need to press anything else.</p>
+              <div id="helper-update-box" hidden>
+                <p class="set-meta">Nyro can update itself. One click downloads the new version from this site, checks it, replaces Nyro's code and restarts it. Your settings and TikTok login stay.</p>
+                <div class="set-actions">
+                  <button type="button" class="set-btn set-btn-primary" id="helper-update">Update Nyro now</button>
+                </div>
               </div>
+              <div id="helper-setup-mac-box">
+                <p class="set-meta"><strong>Mac, fastest:</strong> open the Terminal app, paste this line and press Enter. (No warning appears this way.)</p>
+                <div class="set-actions">
+                  <code id="helper-curl">curl -fsSL {{ helper_site }}{% url 'inbox:laptop_install_sh' %} | bash</code>
+                  <button type="button" class="set-btn set-btn-primary" id="helper-curl-copy">Copy line</button>
+                </div>
+                <p class="set-meta">Prefer a file? <a id="helper-setup-mac" href="{% url 'inbox:laptop_setup' 'mac' %}" data-setup-link>Download the Mac file instead</a>. Open the zip, then <strong>right-click Streak Saver Setup and choose Open</strong>, then Open again in the box that says it cannot check the developer. That box appears once.</p>
+              </div>
+              <div id="helper-setup-windows-box">
+                <div class="set-actions">
+                  <a class="set-btn set-btn-primary" id="helper-setup-windows" href="{% url 'inbox:laptop_setup' 'windows' %}" data-setup-link>Download for Windows</a>
+                </div>
+                <p class="set-meta">Open the downloaded file. If Windows says <strong>"Windows protected your PC"</strong>, click <strong>More info</strong>, then <strong>Run anyway</strong>. That warning appears once because the file is not signed.</p>
+              </div>
+              <p class="set-note" id="helper-setup-wait" hidden role="status" aria-live="polite"></p>
               <details class="set-more">
-                <summary>Having trouble opening it?</summary>
-                <p class="set-meta">Mac: open the downloaded zip, then right-click <em>Streak Saver Setup</em> and choose Open (once). Or paste this in Terminal: <code>curl -fsSL {{ helper_site }}{% url 'inbox:laptop_install_sh' %} | bash</code>. Windows: open the file and choose Run anyway if it warns you. It needs <a href="https://docs.astral.sh/uv/">uv</a> installed first.</p>
+                <summary>Having trouble?</summary>
+                <p class="set-meta">Both setups need <a href="https://docs.astral.sh/uv/">uv</a>. If it is missing, the setup shows the exact command and installs it only if you type <strong>y</strong>. When the setup finishes, this page finds Nyro by itself; if it does not, press Check Nyro.</p>
               </details>
             </div>
             <div class="set-row">

@@ -25,6 +25,7 @@ class ScriptTests(SimpleTestCase):
                 "laptop/sender.py",
                 "laptop/streak_bot.py",
                 "laptop/tiktok_selectors.py",
+                "laptop/updater.py",
             },
         )
         project = archive.read("pyproject.toml").decode()
@@ -133,3 +134,44 @@ class ViewTests(TestCase):
         self.assertIn(reverse("inbox:laptop_setup", args=["mac"]), body)
         self.assertIn(reverse("inbox:laptop_setup", args=["windows"]), body)
         self.assertIn("laptop/install.sh | bash", body)
+
+    def test_the_settings_page_guides_the_setup(self):
+        self.client.force_login(make_account("kim", connected=False).owner)
+        body = self.client.get(reverse("inbox:connection")).content.decode()
+        # the no-warning line comes first on a Mac, with a copy button
+        self.assertLess(
+            body.index('id="helper-curl"'), body.index('id="helper-setup-mac"')
+        )
+        self.assertIn('id="helper-curl-copy"', body)
+        # what the OS warning looks like and how to get past it
+        self.assertIn("right-click Streak Saver Setup and choose Open", body)
+        self.assertIn("Windows protected your PC", body)
+        self.assertIn("Run anyway", body)
+        # the page watches for the helper after the setup is started
+        self.assertIn('id="helper-setup-wait"', body)
+        self.assertEqual(body.count("data-setup-link"), 2)
+
+    def test_missing_uv_is_installed_only_after_the_owner_says_yes(self):
+        mac = laptop_install.mac_script(SITE)
+        windows = laptop_install.windows_script(SITE)
+        for text, ask in (
+            (mac, "Install uv now? [y/N]"),
+            (windows, "Install uv now? [y/N]"),
+        ):
+            self.assertIn(ask, text)
+        # the installer runs inside the yes branch, after the question
+        self.assertLess(mac.index("Install uv now?"), mac.rindex(laptop_install.UV_SH))
+        self.assertLess(
+            windows.index("Install uv now?"), windows.rindex(laptop_install.UV_PS1)
+        )
+        self.assertIn("goto nouv", windows)  # anything but y stops
+        self.assertTrue(laptop_install.UV_SH.startswith("https://astral.sh/"))
+        self.assertTrue(laptop_install.UV_PS1.startswith("https://astral.sh/"))
+
+    def test_the_settings_page_has_the_one_click_update(self):
+        self.client.force_login(make_account("kim", connected=False).owner)
+        body = self.client.get(reverse("inbox:connection")).content.decode()
+        self.assertIn('id="helper-update"', body)
+        self.assertIn("Update Nyro now", body)
+        # the manual setup is still on the page for helpers that cannot update
+        self.assertIn('id="helper-curl"', body)
