@@ -168,7 +168,7 @@ class PickerTests(TestCase):
         self.client.force_login(self.account.owner)
 
     def test_page_offers_a_tick_per_chat(self):
-        page = self.client.get(reverse("inbox:edit"))
+        page = self.client.get(reverse("inbox:inbox") + "?tab=all")
         self.assertContains(page, f'name="streak-{self.mia.pk}"')
         self.assertContains(page, 'name="picker"')
 

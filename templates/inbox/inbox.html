@@ -8,14 +8,22 @@
     <p class="lead">{% if tiktok_account_count > 1 %}<b>{{ account.label }}</b>. {% endif %}{% if account.checked_at %}Last checked {{ account.checked_at|timesince }} ago.{% else %}Not checked yet.{% endif %}</p>
   </section>
   <div class="narrow stack">
-    {% if account.linked %}<p class="help">TikTok's web page does not show streaks. <a href="{% url 'inbox:edit' %}">Pick which chats have a streak</a>, or press Connect on <a href="{% url 'inbox:connection' %}">Settings</a> to read your chats again.</p>{% endif %}
-    {% if new_total %}<div class="alert-new" role="status"><b>{{ new_total }} new chat{{ new_total|pluralize }}</b> since the last read. <a href="{% url 'inbox:edit' %}">Pick which {{ new_total|pluralize:"has,have" }} a streak</a>.</div>{% endif %}
+    {% if account.linked %}<p class="help">TikTok's web page does not show streaks. <a href="?tab=all">Pick which chats have a streak</a>, or press Connect on <a href="{% url 'inbox:connection' %}">Settings</a> to read your chats again.</p>{% endif %}
+    {% if new_total %}<div class="alert-new" role="status"><b>{{ new_total }} new chat{{ new_total|pluralize }}</b> since the last read. <a href="?tab=all">Pick which {{ new_total|pluralize:"has,have" }} a streak</a>.</div>{% endif %}
     <nav class="seg compact" aria-label="Filter">
       <a href="{% url 'inbox:inbox' %}"{% if tab == 'streaks' %} aria-current="page"{% endif %}>Streaks <span class="n">{{ streak_total }}</span></a>
       <a href="?tab=other"{% if tab == 'other' %} aria-current="page"{% endif %}>No streak <span class="n">{{ other_total }}</span></a>
       <a href="?tab=all"{% if tab == 'all' %} aria-current="page"{% endif %}>All chats <span class="n">{{ all_total }}</span></a>
     </nav>
     {% if account.linked %}<div class="send-all-bar">{% include "streaks/_send_all.html" %}<span class="muted">Sends {% if emoji_only %}&#128293;{% else %}today's message{% endif %} to the {{ send_handles|length }} streak chat{{ send_handles|length|pluralize }}. The streak only goes up on the first send of the day.</span></div>{% endif %}
+    {% if tab == 'all' and scan %}<p class="help scan-details">Last read: {{ scan.rows }} row{{ scan.rows|pluralize }} seen, {{ scan.chats }} chat{{ scan.chats|pluralize }} kept{% if scan.same_name %} ({{ scan.same_name }} with a name already used by another chat, kept apart){% endif %}{% if scan.skipped %}, {{ scan.skipped }} nameless row{{ scan.skipped|pluralize }} left out{% endif %}. {% if scan.stop == "end" %}The list stopped growing after {{ scan.rounds }} scroll{{ scan.rounds|pluralize }}: TikTok showed no more chats.{% elif scan.stop == "limit" %}Stopped at the limit of 1000 chats.{% else %}Stopped after the maximum number of scrolls.{% endif %}</p>{% endif %}
+  </div>
+  {% if tab == 'all' and chats %}
+  <div class="pick-wrap stack">
+    {% include "inbox/_picker.html" %}
+  </div>
+  {% else %}
+  <div class="narrow stack">
     <section class="card pad list-card" id="chat-list" aria-label="{% if tab == 'other' %}Chats without a streak{% elif tab == 'all' %}All chats{% else %}Chats with a streak{% endif %}">
       {% for chat in chats %}
         <div class="convo rise{% if chat.unread %} unread{% endif %}">
@@ -45,9 +53,10 @@
       {% empty %}
         <div class="empty">
           <b>{% if tab == 'other' %}Every chat has a streak{% elif tab == 'all' %}No chats yet{% else %}No streaks yet{% endif %}</b>
-          <p>{% if not account.linked %}<a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% else %}<a href="{% url 'inbox:edit' %}">Pick which chats have a streak</a>.{% endif %}</p>
+          <p>{% if not account.linked %}<a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% else %}<a href="?tab=all">Pick which chats have a streak</a>.{% endif %}</p>
         </div>
       {% endfor %}
     </section>
   </div>
+  {% endif %}
 {% endblock %}
