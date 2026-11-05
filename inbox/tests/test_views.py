@@ -42,7 +42,7 @@ class InboxViewTests(TestCase):
         self.assertIn("Mia", body)
         self.assertNotIn("Sam", body)
 
-    def test_send_now_lists_only_the_chats_not_sent_to_today(self):
+    def test_send_now_still_lists_a_chat_sent_to_today(self):
         from streaks import services as streak_services
         from streaks.models import Send
 
@@ -56,7 +56,7 @@ class InboxViewTests(TestCase):
         Send.objects.create(
             conversation=mia, day=today, status=Send.Status.SENT, streak_days=5
         )
-        self.assertEqual(self.client.get(url).context["send_handles"], [])
+        self.assertEqual(self.client.get(url).context["send_handles"], ["@mia"])
 
     def test_another_users_chats_are_never_shown(self):
         make_account("bob")

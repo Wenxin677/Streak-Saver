@@ -42,6 +42,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-05-send-now-many-times.md](changes/2026/2026-11-05-send-now-many-times.md): Send now can be pressed many times a day; the streak still goes up only on the first good send.
 - [changes/2026/2026-11-05-send-now-finds-chats.md](changes/2026/2026-11-05-send-now-finds-chats.md): Send now finds chats by the same key Connect stored (name read from row text, same-name chats) and scrolls down a step at a time from the top (helper version 7).
 - [changes/2026/2026-11-04-faster-tab-switching.md](changes/2026/2026-11-04-faster-tab-switching.md): `pending()` reads today's sends in one query, not two per chat, so every tab runs about 10-17 queries instead of ~90.
 - [changes/2026/2026-11-04-edit-streak-days.md](changes/2026/2026-11-04-edit-streak-days.md): an Edit button on each streak chat in the list changes its number of days.

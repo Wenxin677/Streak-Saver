@@ -28,20 +28,14 @@ class PendingTests(TestCase):
     def test_only_streak_chats_are_pending(self):
         self.assertEqual(self.handles(), ["@leo", "@mia"])
 
-    def test_a_chat_sent_to_today_is_not_pending_again(self):
+    def test_a_chat_sent_to_today_is_still_offered(self):
         services.record_laptop_sends(self.account, DAY, ["@mia"], [], [])
-        self.assertEqual(self.handles(), ["@leo"])
+        self.assertEqual(self.handles(), ["@leo", "@mia"])
 
-    def test_a_new_day_makes_it_pending_again(self):
-        services.record_laptop_sends(self.account, DAY, ["@mia"], [], [])
-        self.assertEqual(self.handles(date(2026, 11, 5)), ["@leo", "@mia"])
-
-    def test_a_failed_chat_is_offered_again_only_up_to_the_limit(self):
-        for _ in range(services.MAX_TRIES - 1):
+    def test_a_failed_chat_is_always_offered_again(self):
+        for _ in range(services.MAX_TRIES + 1):
             self.fail("@leo")
         self.assertIn("@leo", self.handles())
-        self.fail("@leo")
-        self.assertNotIn("@leo", self.handles())
 
     def test_a_paused_chat_is_left_out(self):
         Conversation.objects.filter(handle="@mia").update(send_paused=True)
@@ -55,7 +49,7 @@ class PendingTests(TestCase):
         # Every tab runs pending(); two queries per chat made switching slow.
         seed(self.account, [chat(f"@c{i}", 3) for i in range(20)])
         self.fail("@leo")
-        with self.assertNumQueries(2):
+        with self.assertNumQueries(1):
             services.pending(self.account, DAY)
 
 
@@ -80,6 +74,19 @@ class RecordLaptopSendsTests(TestCase):
         )
         self.assertEqual(made, 0)
         self.assertEqual(Send.objects.count(), 0)
+
+    def test_the_streak_grows_only_on_the_first_good_send_of_a_day(self):
+        mia = lambda: Conversation.objects.get(handle="@mia")  # noqa: E731
+        services.record_laptop_sends(self.account, DAY, [], [], ["@mia"])
+        self.assertEqual(mia().streak_days, 5)
+        services.record_laptop_sends(self.account, DAY, ["@mia"], [], [])
+        self.assertEqual(mia().streak_days, 6)
+        services.record_laptop_sends(self.account, DAY, ["@mia"], [], [])
+        services.record_laptop_sends(self.account, DAY, [], ["@mia"], [])
+        self.assertEqual(mia().streak_days, 6)
+        self.assertEqual(Send.objects.filter(conversation=mia()).count(), 4)
+        services.record_laptop_sends(self.account, date(2026, 11, 5), ["@mia"], [], [])
+        self.assertEqual(mia().streak_days, 7)
 
     def test_repeated_handles_are_logged_once(self):
         services.record_laptop_sends(self.account, DAY, ["@mia", "@mia"], [], [])

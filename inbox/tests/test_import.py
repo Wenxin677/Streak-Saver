@@ -236,12 +236,12 @@ class RecordLaptopSendsTests(TestCase):
         page = self.client.get(reverse("inbox:inbox")).content.decode()
         self.assertEqual(page.count("Sent today"), 2)
 
-    def test_the_settings_page_lists_only_chats_still_to_send(self):
+    def test_the_settings_page_still_lists_a_chat_already_sent_to_today(self):
         self.post({"sent": ["@mia"], "emoji": [], "failed": []})
         body = self.client.get(reverse("inbox:connection")).content.decode()
         self.assertIn('id="send-handles"', body)
         self.assertIn("@sam", body)
-        self.assertNotIn("@mia", body)
+        self.assertIn("@mia", body)
 
     def test_other_handles_and_bad_input_are_ignored_or_refused(self):
         other = make_account("bo", connected=False)

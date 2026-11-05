@@ -1,5 +1,5 @@
 // The Send now button (dashboard and Streaks): asks the laptop helper on
-// 127.0.0.1 to send today's message to every streak chat not sent to yet, in the
+// 127.0.0.1 to send today's message to every streak chat, in the
 // signed-in TikTok window, then tells the site what went out. One press, no
 // questions. The sending happens on the laptop, never on the server: the site
 // holds no TikTok login.
@@ -127,7 +127,7 @@
 
   function start(button) {
     var list = handles();
-    if (!list.length) { say("Nothing left to send today."); return; }
+    if (!list.length) { say("No streak chats to send to."); return; }
     var box = { base: button.dataset.helper, sends: button.dataset.sends, csrf: button.dataset.csrf, account: parseInt(button.dataset.account, 10) || 0, count: list.length };
     var profile = button.dataset.profile || "";
     var body = { dry_run: false, handles: list };
