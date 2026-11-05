@@ -78,7 +78,7 @@ def bundle_zip():
 def mac_script(site, port=18765):
     check_site(site)
     return f"""#!/bin/bash
-# Streak Saver laptop setup. Safe to run again: it updates the helper.
+# Streak Saver laptop setup. Safe to run again: it updates Nyro.
 [ -t 0 ] || exec </dev/tty  # piped from curl: read answers from the keyboard
 SITE="{site}"
 DEST="$HOME/StreakSaverLaptop"
@@ -88,9 +88,9 @@ command -v uv >/dev/null 2>&1 || \\
   fail "uv is not installed. See https://docs.astral.sh/uv/ and run this again."
 TMP="$(mktemp -d)" || fail "Could not make a temporary folder."
 curl -fsSL "$SITE/inbox/laptop/bundle.zip" -o "$TMP/bundle.zip" || \\
-  fail "Could not download the helper from $SITE."
+  fail "Could not download Nyro from $SITE."
 mkdir -p "$DEST" && unzip -oq "$TMP/bundle.zip" -d "$DEST" || \\
-  fail "Could not unpack the helper into $DEST."
+  fail "Could not unpack Nyro into $DEST."
 rm -rf "$TMP"
 cd "$DEST" || fail "Could not open $DEST."
 uv run --group laptop python laptop/helper.py install --site "$SITE"{_port_args(port)}
@@ -102,7 +102,7 @@ def windows_script(site, port=18765):
     check_site(site)
     return (
         "@echo off\r\n"
-        "rem Streak Saver laptop setup. Safe to run again: it updates the helper.\r\n"
+        "rem Streak Saver laptop setup. Safe to run again: it updates Nyro.\r\n"
         f'set "SITE={site}"\r\n'
         'set "DEST=%LOCALAPPDATA%\\StreakSaverLaptop"\r\n'
         'set "ZIP=%TEMP%\\streak-saver-laptop.zip"\r\n'
@@ -125,7 +125,7 @@ def windows_script(site, port=18765):
         "pause\r\n"
         "exit /b 0\r\n"
         ":fail\r\n"
-        "echo Could not download or unpack the helper from %SITE%.\r\n"
+        "echo Could not download or unpack Nyro from %SITE%.\r\n"
         "pause\r\n"
         "exit /b 1\r\n"
     )

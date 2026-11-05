@@ -61,7 +61,7 @@ def load_selectors():
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
             return module
-    raise ScanError("The helper is missing a file. Run the setup again.")
+    raise ScanError("Nyro is missing a file. Run the setup again.")
 
 
 def chat_key(link, at, name):
