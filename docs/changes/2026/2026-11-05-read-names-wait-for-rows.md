@@ -11,7 +11,7 @@ Some chats came back named with their last message (a lone flame emoji), with a 
 - `read_chats` reads through `_read_settled`: while any row on screen is not ready it waits 1 s and reads again, up to 8 times. If rows never become ready (a name label this file does not know) it stops waiting for the rest of the scan, so an unknown page costs one delay, not one per scroll.
 - The name fallback now takes the first visible line of the row (`innerText`), which on TikTok's page is the name above the last message, before trying leaf elements.
 - Scroll wait raised from 1.5 s to 2.5 s per round. Rejected: reading faster or in one pass.
-- `HELPER_VERSION` 7, so Settings asks for the helper update (it ships `scan.py`).
+- `HELPER_VERSION` 8, so Settings asks for the helper update (it ships `scan.py`).
 
 ## Files touched
 `inbox/adapters/selectors.py`, `laptop/scan.py`, `laptop/helper.py`, `laptop/test_scan.py`, docs.

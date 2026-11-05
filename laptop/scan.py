@@ -227,12 +227,12 @@ def load_all_rows(page, sel):
 LAST_STATS = {}
 
 
-def _snapshot(rows):
-    """Rows on screen -> [(key, row)]. Rows with no profile link are keyed by name,
-    so two chats with the same name get "name", "name#2" in page order instead of
-    being merged into one."""
+def _snapshot_indexed(rows):
+    """Rows on screen -> [(key, row, index)]. Rows with no profile link are keyed by
+    name, so two chats with the same name get "name", "name#2" in page order
+    instead of being merged into one. `index` is the row's place among all rows."""
     out, count = [], {}
-    for row in rows:
+    for index, row in enumerate(rows):
         key = _row_key(row)
         if not key or not_a_chat(row):
             continue
@@ -240,8 +240,12 @@ def _snapshot(rows):
         by_name = not (row.get("link") or row.get("handle"))
         if count[key] > 1 and by_name:
             key = f"{key[:190]}#{count[key]}"
-        out.append((key, row))
+        out.append((key, row, index))
     return out
+
+
+def _snapshot(rows):
+    return [(key, row) for key, row, _ in _snapshot_indexed(rows)]
 
 
 def read_chats(page, sel):

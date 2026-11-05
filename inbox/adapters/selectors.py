@@ -89,7 +89,10 @@ READ_ROWS = """
       // On screen the name is the first line of the row, above the last message.
       for (const line of (row.innerText || "").split("\\n")) {
         const own = line.trim();
-        if (own && !notName(own)) { name = own; break; }
+        if (own && !notName(own) && !(previewText && own.includes(previewText))) {
+          name = own;
+        }
+        if (own) break;
       }
       const prev = new Set(row.querySelectorAll(previewSel));
       for (const el of (name ? [] : row.querySelectorAll("*"))) {

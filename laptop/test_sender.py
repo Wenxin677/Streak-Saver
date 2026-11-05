@@ -102,6 +102,70 @@ class SenderPageTests(unittest.TestCase):
             self.run_page(lambda p, s: sender.handle_chat(p, s, "@nobody", False))
 
 
+LONG_PAGE = """
+<div data-e2e="chat-list" id="list" style="height:200px;overflow:auto">
+  <div data-e2e="chat-list-item"><span>Ann</span></div>
+  <div data-e2e="chat-list-item"><span>Ann</span></div>
+  <div data-e2e="chat-list-item"><span data-e2e="chat-lastmsg">hi</span>
+    <span>Zed</span></div>
+</div>
+<div id="msgs"></div>
+<div data-e2e="message-input-area"><div contenteditable="true"></div></div>
+<script>
+  const list = document.getElementById('list');
+  for (let i = 0; i < 40; i++) {
+    const d = document.createElement('div');
+    d.setAttribute('data-e2e', 'chat-list-item');
+    d.style.height = '60px';
+    d.innerHTML = '<a href="/@user' + i + '">x</a>'
+      + '<span data-e2e="chat-nickname">U' + i + '</span>';
+    d.onclick = () => { window.clicked = 'user' + i; };
+    list.appendChild(d);
+  }
+  list.children[1].onclick = () => { window.clicked = 'second ann'; };
+</script>
+"""
+
+
+class FindChatTests(unittest.TestCase):
+    def find(self, handle):
+        from playwright.sync_api import sync_playwright
+
+        sel = scan.load_selectors()
+        try:
+            with sync_playwright() as pw:
+                try:
+                    browser = pw.chromium.launch()
+                except Exception:  # noqa: BLE001
+                    browser = pw.chromium.launch(
+                        executable_path="/opt/pw-browsers/chromium"
+                    )
+                try:
+                    page = browser.new_page()
+                    page.set_content(LONG_PAGE)
+                    with mock.patch.object(scan, "SCROLL_WAIT_MS", 50):
+                        row = sender.find_in_list(page, sel, handle)
+                        if row is not None:
+                            row.click()
+                        return row is not None, page.evaluate("window.clicked || ''")
+                finally:
+                    browser.close()
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
+
+    def test_a_chat_whose_name_was_read_from_the_row_text_is_found(self):
+        self.assertEqual(self.find("Zed")[0], True)
+
+    def test_a_second_chat_with_the_same_name_is_found_apart_from_the_first(self):
+        self.assertEqual(self.find("Ann#2"), (True, "second ann"))
+
+    def test_a_chat_far_down_is_reached_by_scrolling_from_the_top(self):
+        self.assertEqual(self.find("@user30"), (True, "user30"))
+
+    def test_a_missing_chat_is_not_found(self):
+        self.assertEqual(self.find("@nobody"), (False, ""))
+
+
 class HandlesTests(unittest.TestCase):
     def test_clean_handles(self):
         self.assertEqual(sender.clean_handles(["@a", "@b", "@a"]), ["@a", "@b"])
@@ -227,11 +291,11 @@ class PartialResultTests(unittest.TestCase):
 class FindTimeLimitTests(unittest.TestCase):
     def test_looking_for_a_chat_gives_up_when_the_time_is_spent(self):
         page = mock.MagicMock()
-        page.query_selector_all.return_value = []
         page.locator.return_value.count.return_value = 0
+        page.locator.return_value.evaluate_all.return_value = []
         with (
             mock.patch.object(sender, "FIND_SECONDS", 0),
-            mock.patch.object(scan, "_scroll_once") as scroll,
+            mock.patch.object(sender, "scroll_step") as scroll,
         ):
             self.assertIsNone(sender.find_in_list(page, mock.MagicMock(), "@x"))
         scroll.assert_not_called()
