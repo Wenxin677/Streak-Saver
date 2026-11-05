@@ -74,11 +74,11 @@ class RemoveChatTests(TestCase):
     def test_removes_a_chat_without_a_streak_and_hides_it_everywhere(self):
         response = self.client.post(self.url(self.a))
         self.assertEqual(response.status_code, 200)
-        for name in ("inbox:inbox", "inbox:edit"):
-            page = self.client.get(reverse(name) + "?tab=all")
-            self.assertNotContains(page, 'aria-label="A has a streak"')
+        page = self.client.get(reverse("inbox:inbox") + "?tab=all")
+        self.assertNotContains(page, 'aria-label="A has a streak"')
         self.assertEqual(
-            len(self.client.get(reverse("inbox:edit")).context["chats"]), 1
+            len(self.client.get(reverse("inbox:inbox") + "?tab=all").context["chats"]),
+            1,
         )
         self.assertEqual(
             self.client.get(reverse("inbox:inbox") + "?tab=all").context["all_total"], 1
@@ -88,7 +88,10 @@ class RemoveChatTests(TestCase):
         self.client.post(self.url(self.a))
         services.import_chats(self.account, raw("@a", "@b", "@c"))
         shown = [
-            c.handle for c in self.client.get(reverse("inbox:edit")).context["chats"]
+            c.handle
+            for c in self.client.get(reverse("inbox:inbox") + "?tab=all").context[
+                "chats"
+            ]
         ]
         self.assertEqual(shown, ["@b", "@c"])
         self.assertEqual(self.account.conversations.filter(handle="@a").count(), 1)
@@ -149,7 +152,10 @@ class OrderTests(TestCase):
     def test_the_picker_lists_chats_in_tiktoks_order_not_by_name(self):
         services.import_chats(self.account, raw("@zed", "@amy", "@mia"))
         shown = [
-            c.handle for c in self.client.get(reverse("inbox:edit")).context["chats"]
+            c.handle
+            for c in self.client.get(reverse("inbox:inbox") + "?tab=all").context[
+                "chats"
+            ]
         ]
         self.assertEqual(shown, ["@zed", "@amy", "@mia"])
 
@@ -157,7 +163,10 @@ class OrderTests(TestCase):
         services.import_chats(self.account, raw("@zed", "@amy"))
         services.import_chats(self.account, raw("@amy", "@mia", "@zed"))
         shown = [
-            c.handle for c in self.client.get(reverse("inbox:edit")).context["chats"]
+            c.handle
+            for c in self.client.get(reverse("inbox:inbox") + "?tab=all").context[
+                "chats"
+            ]
         ]
         self.assertEqual(shown, ["@amy", "@mia", "@zed"])
 
@@ -176,14 +185,17 @@ class ScanDetailsTests(TestCase):
         self.client.force_login(self.account.owner)
 
     def test_the_picker_shows_how_the_read_went(self):
-        url = reverse("inbox:edit") + "?rows=90&chats=78&same_name=2&rounds=14&stop=end"
+        url = (
+            reverse("inbox:inbox")
+            + "?tab=all&rows=90&chats=78&same_name=2&rounds=14&stop=end"
+        )
         page = self.client.get(url)
         self.assertContains(page, "90 rows seen, 78 chats kept")
         self.assertContains(page, "2 with a name already used")
         self.assertContains(page, "TikTok showed no more chats")
 
     def test_odd_values_are_ignored_not_shown(self):
-        url = reverse("inbox:edit") + "?chats=<b>x</b>&rows=1e9&stop=<script>"
+        url = reverse("inbox:inbox") + "?tab=all&chats=<b>x</b>&rows=1e9&stop=<script>"
         page = self.client.get(url)
         self.assertNotContains(page, "<script>")
         self.assertNotContains(page, "Last read:")
@@ -199,7 +211,11 @@ class MarkStreakTests(TestCase):
         return self.client.post(reverse("inbox:mark_streak", args=[chat.pk]), data)
 
     def test_the_list_offers_a_streak_button_on_every_chat(self):
+        # Every chat has a tile with a tick on the All chats tab, and a
+        # "Has a streak" button on the No streak tab.
         page = self.client.get(reverse("inbox:inbox"), {"tab": "all"})
+        self.assertContains(page, 'class="pick-streak"', count=2)
+        page = self.client.get(reverse("inbox:inbox"), {"tab": "other"})
         self.assertContains(page, "Has a streak", count=2)
 
     def test_marking_a_chat_gives_it_a_streak_and_returns_to_the_tab(self):

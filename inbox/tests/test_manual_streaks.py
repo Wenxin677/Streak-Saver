@@ -104,6 +104,7 @@ class SetStreaksTests(TestCase):
         self.sam = stored(self.account, "@sam")
         self.client.force_login(self.account.owner)
         self.url = reverse("inbox:edit")
+        self.tab = reverse("inbox:inbox") + "?tab=all"
 
     def test_requires_login(self):
         self.client.logout()
@@ -111,7 +112,7 @@ class SetStreaksTests(TestCase):
         self.assertEqual(stored(self.account, "@mia").streak_days, 0)
 
     def test_page_lists_every_chat(self):
-        page = self.client.get(self.url)
+        page = self.client.get(self.tab)
         self.assertContains(page, "Mia")
         self.assertContains(page, "Sam")
         self.assertContains(page, f'name="days-{self.mia.pk}"')
@@ -126,7 +127,7 @@ class SetStreaksTests(TestCase):
         data[f"streak-{self.mia.pk}"] = "on"
         data[f"days-{self.mia.pk}"] = "9"
         response = self.client.post(self.url, data)
-        self.assertRedirects(response, reverse("inbox:inbox"))
+        self.assertRedirects(response, self.tab)
         self.assertEqual(stored(self.account, "@mia").streak_days, 9)
         self.assertEqual(len(chats), 2)
 
@@ -140,7 +141,7 @@ class SetStreaksTests(TestCase):
                 f"days-{self.sam.pk}": "",
             },
         )
-        self.assertRedirects(response, reverse("inbox:inbox"))
+        self.assertRedirects(response, self.tab)
         mia = stored(self.account, "@mia")
         self.assertEqual(
             (mia.streak_days, mia.streak_manual, mia.is_group, mia.awaiting_reply),
@@ -167,7 +168,7 @@ class SetStreaksTests(TestCase):
                     self.url,
                     {f"days-{self.mia.pk}": "7", f"days-{self.sam.pk}": bad},
                 )
-                self.assertRedirects(response, self.url)
+                self.assertRedirects(response, self.tab)
                 self.assertEqual(stored(self.account, "@mia").streak_days, 0)
 
     def test_another_users_chats_are_untouched(self):
@@ -267,3 +268,23 @@ class LaptopHelperCardTests(TestCase):
             body = self.page().content.decode()
         self.assertIn("--port 9000", body)
         self.assertIn('data-url="http://127.0.0.1:9000"', body)
+
+
+class OldPickerAddressTests(TestCase):
+    def setUp(self):
+        self.account = make_account()
+        self.client.force_login(self.account.owner)
+
+    def test_the_old_page_goes_to_the_all_chats_tab_keeping_the_read_numbers(self):
+        response = self.client.get(reverse("inbox:edit") + "?chats=3&rows=9")
+        self.assertRedirects(
+            response,
+            reverse("inbox:inbox") + "?tab=all&chats=3&rows=9",
+            fetch_redirect_response=False,
+        )
+
+    def test_the_picker_posts_from_the_all_chats_tab(self):
+        seed(self.account, [chat("@mia")])
+        page = self.client.get(reverse("inbox:inbox") + "?tab=all")
+        self.assertContains(page, f'action="{reverse("inbox:edit")}"')
+        self.assertContains(page, 'name="picker"')

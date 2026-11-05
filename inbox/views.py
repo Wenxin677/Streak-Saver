@@ -47,6 +47,7 @@ def inbox(request):
             "all_total": all_chats.count(),
             "new_total": services.new_chat_count(account),
             "done": done,
+            "scan": _scan_details(request) if tab == "all" else None,
             "helper_port": settings.LAPTOP_HELPER_PORT,
             **streak_services.send_all_context(account),
         },
@@ -55,27 +56,22 @@ def inbox(request):
 
 @login_required
 def edit_streaks(request):
-    """Every chat from the last check, so the owner can say which have a streak
-    (TikTok's web page does not show it), how many days, which are groups and
-    which are waiting for a reply."""
-    account = services.current_account(request)
+    """Saves the picker on the All chats tab (TikTok's web page does not show
+    streaks, so the owner says which chats have one, how many days, which are
+    groups and which are waiting for a reply). The old page address still works
+    and goes to the tab, keeping the numbers the Connect page adds to the link."""
+    tab = reverse("inbox:inbox") + "?tab=all"
     if request.method == "POST":
+        account = services.current_account(request)
         try:
             services.set_streaks(account, request.POST)
         except ValueError as exc:
             messages.error(request, str(exc))
         else:
             messages.success(request, "Streaks saved.")
-            return redirect("inbox:inbox")
-        return redirect("inbox:edit")
-    services.hide_non_chats(account)
-    # TikTok's own order, so chats near the top (where streaks usually are) come first.
-    chats = list(account.conversations.filter(removed=False).order_by("position", "pk"))
-    return render(
-        request,
-        "inbox/edit.html",
-        {"account": account, "chats": chats, "scan": _scan_details(request)},
-    )
+        return redirect(tab)
+    query = request.GET.urlencode()
+    return redirect(tab + ("&" + query if query else ""))
 
 
 def _scan_details(request):
