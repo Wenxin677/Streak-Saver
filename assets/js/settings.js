@@ -14,7 +14,7 @@
   }
 
   function init() {
-    var root = document.querySelector("[data-settings]");
+    var root = document.querySelector(".set[data-settings]");
     if (!root) return;
     pick(root, window.location.hash.slice(1));
     root.addEventListener("click", function (event) {
