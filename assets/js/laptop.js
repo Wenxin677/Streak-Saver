@@ -94,30 +94,91 @@
 
   // The setup box is the install and the update in one: the installer replaces
   // the helper's code and keeps its settings. Show the button for this computer.
-  function revealSetup(update) {
+  function revealSetup(update, canUpdate) {
     if (!setupBox) return;
     setupBox.hidden = false;
+    var updateBox = document.getElementById("helper-update-box");
+    if (updateBox) updateBox.hidden = !(update && canUpdate);
     var windows = /Windows/i.test(navigator.userAgent), mac = /Mac/i.test(navigator.userAgent);
-    var macBtn = document.getElementById("helper-setup-mac");
-    var winBtn = document.getElementById("helper-setup-windows");
-    if (mac && !windows) winBtn.hidden = true;
-    if (windows) macBtn.hidden = true;
+    var macBox = document.getElementById("helper-setup-mac-box");
+    var winBox = document.getElementById("helper-setup-windows-box");
+    if (mac && !windows) winBox.hidden = true;
+    if (windows) macBox.hidden = true;
+    // A helper that can update itself needs no file: the manual setup stays one click away.
+    macBox.hidden = macBox.hidden || !!(update && canUpdate);
+    winBox.hidden = winBox.hidden || !!(update && canUpdate);
     document.getElementById("helper-setup-title").textContent =
       update ? "Update the helper" : "Set up the helper";
-    document.getElementById("helper-setup-text").textContent = update
-      ? "Your helper is older than this site. Download the setup file and open it once; it replaces the helper with the newest one and keeps your settings. Then press Check helper again."
-      : "The helper is not set up on this laptop yet. Download the setup file for your computer and open it once; it starts the helper whenever you log in. Then press Check helper.";
+    document.getElementById("helper-setup-text").textContent = update && canUpdate
+      ? "Your helper is older than this site. Press Update helper now; this page tells you when it is done."
+      : update
+      ? "Your helper is older than this site. Run the setup once; it replaces the helper with the newest one and keeps your settings. This page notices when it is done."
+      : "The helper is not set up on this laptop yet. Run the setup once; it starts the helper whenever you log in. This page notices when it is done.";
   }
-  function outdated() {
-    revealSetup(true);
-    if (stateEl) fill(stateEl, "Out of date. Press Update below, open the file, then Check helper again.", "error");
-    show("The helper on this laptop is out of date. Use the update buttons in step 1, then try again.", "error");
+
+  // After the owner starts the setup, look for the helper every 3 seconds (10 minutes
+  // at most, the length of the pairing window the installer opens) and finish the
+  // check by itself. With no token it asks /pair, which answers silently only inside
+  // that window; any other answer stops the watch so no Allow prompt is ever stacked.
+  var watching = null;
+  function watchSetup() {
+    var note = document.getElementById("helper-setup-wait");
+    if (watching) return;
+    var until = Date.now() + 600000;
+    if (note) { note.hidden = false; note.textContent = "Waiting for the setup to finish on your laptop..."; }
+    function done(text) {
+      watching = null;
+      if (note) note.textContent = text;
+    }
+    function step() {
+      if (Date.now() > until) { done("Did not see the helper yet. Press Check helper after the setup finishes."); return; }
+      var ask = input.value.trim()
+        ? call("GET", "/status", undefined, false, 4)
+        : call("GET", "/pair", undefined, true, 4);
+      ask.then(function (res) {
+        if (res.status === 200 && res.data && res.data.token) {
+          input.value = res.data.token;
+          save(res.data.token);
+        } else if (res.status !== 200) {
+          done("The helper answered but did not pair. Press Check helper.");
+          return;
+        }
+        if (res.data && !res.data.token && (res.data.version || 0) < WANT) {
+          watching = setTimeout(step, 3000); // still the old helper; the update is not done
+          return;
+        }
+        checkHelper(true).then(function () {
+          var good = stateEl && stateEl.dataset.state === "ok";
+          done(good ? "Helper found." : "Found the helper, but it is not ready. See the line above.");
+          if (good) show("Helper found. Next: press Connect in step 2.", "ok");
+        });
+      }, function () { watching = setTimeout(step, 3000); });
+    }
+    watching = setTimeout(step, 3000);
+  }
+  if (setupBox) {
+    setupBox.addEventListener("click", function (event) {
+      if (event.target.closest("[data-setup-link]")) watchSetup();
+    });
+    var copyBtn = document.getElementById("helper-curl-copy");
+    if (copyBtn) copyBtn.addEventListener("click", function () {
+      var text = document.getElementById("helper-curl").textContent;
+      var ok = function () { copyBtn.textContent = "Copied"; };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, ok);
+      else ok();
+      watchSetup();
+    });
+  }
+  function outdated(canUpdate) {
+    revealSetup(true, canUpdate);
+    if (stateEl) fill(stateEl, canUpdate ? "Out of date. Press Update helper now below." : "Out of date. Run the setup below, then Check helper again.", "error");
+    show("The helper on this laptop is out of date. Use the update in step 1, then try again.", "error");
   }
   function notRunning() {
     revealSetup(false);
     if (stateEl) fill(stateEl, "Not reachable. It is not running or not set up on this laptop.", "error");
     show(["Cannot reach the helper, so it is not set up on this laptop yet. Press ",
-      "Set up my Mac or Set up my Windows PC below, open the file you get once, ",
+      "the setup steps below, run them once, ",
       "then press Connect. (Running by hand instead: ",
       { code: box.dataset.start }, ".)"], "error");
   }
@@ -306,6 +367,36 @@
     });
   }
 
+  // Update helper now: the helper fetches the site's new version itself (ADR-0012),
+  // restarts, and this page waits until /status shows the new version.
+  function updateHelper() {
+    var note = document.getElementById("helper-setup-wait");
+    var btn = document.getElementById("helper-update");
+    function say(text) { if (note) { note.hidden = false; note.textContent = text; } }
+    function failed(text) { btn.disabled = false; say(text); }
+    if (!input.value.trim()) { say("Not connected. Press Check helper first."); return; }
+    btn.disabled = true;
+    say("Updating the helper...");
+    call("POST", "/update", undefined, false, 60).then(function (res) {
+      if (res.status === 403) { btn.disabled = false; wrongToken(); return; }
+      if (res.status !== 200) { failed((res.data && res.data.error) || "The helper refused the update. Use the setup file instead."); return; }
+      if (!res.data || !res.data.updated) { btn.disabled = false; say("Already up to date."); checkHelper(true); return; }
+      say("Installed. Restarting the helper...");
+      var until = Date.now() + 60000;
+      (function wait() {
+        if (Date.now() > until) { failed("The helper did not come back. Press Check helper, or run the setup file."); return; }
+        call("GET", "/status", undefined, false, 4).then(function (r) {
+          if (r.status === 200 && r.data && (r.data.version || 0) >= WANT) {
+            btn.disabled = false;
+            checkHelper(true).then(function () { show("Updated to version " + r.data.version + ". Next: press Connect in step 2.", "ok"); });
+          } else { setTimeout(wait, 2000); }
+        }, function () { setTimeout(wait, 2000); });
+      })();
+    }, function () { failed("Could not reach the helper. Press Check helper."); });
+  }
+  var updateBtn = document.getElementById("helper-update");
+  if (updateBtn) updateBtn.addEventListener("click", updateHelper);
+
   // Check helper: is it running, is it the version this site expects, what can it do.
   // quiet: no Allow prompt (page load with a saved token); a failure just says so.
   function checkHelper(quiet) {
@@ -317,7 +408,7 @@
         if (res.status === 403) { wrongToken(); if (stateEl) fill(stateEl, "Not paired with this browser. Press Check helper to pair.", "error"); return; }
         var d = res.data;
         if (res.status !== 200 || !d) { if (stateEl) fill(stateEl, "The helper gave an unexpected answer.", "error"); return; }
-        if ((d.version || 0) < WANT) { outdated(); return; }
+        if ((d.version || 0) < WANT) { outdated(!!d.can_update); return; }
         var can = d.can_scan && d.can_send ? "ready to read chats and send" : "its laptop packages are missing, run the setup again";
         if (!(d.can_scan && d.can_send)) revealSetup(true);
         else if (setupBox) setupBox.hidden = true;

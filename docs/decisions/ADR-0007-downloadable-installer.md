@@ -20,5 +20,5 @@ ADR-0006 needed the owner to have the project folder on the laptop (`git pull`, 
 ## Consequences
 - Good: the laptop needs no project folder; clicking the button, opening the file once, and pressing Connect is the whole setup. Re-running updates the helper.
 - Bad: Mac Gatekeeper and Windows SmartScreen still warn about a downloaded script once.
-- Bad: `uv` must already be installed.
+- Bad: `uv` must already be installed (amended by [ADR-0011](ADR-0011-offer-uv-install.md): the installer now offers to install it after a yes).
 - Bad: anyone can download the helper's source (T18); it holds no secret.

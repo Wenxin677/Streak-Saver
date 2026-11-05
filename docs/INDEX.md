@@ -31,6 +31,8 @@ These rules were carried over from the Computer Science A project, with its agen
 - [decisions/ADR-0007-downloadable-installer.md](decisions/ADR-0007-downloadable-installer.md): the Settings page hands out the installer; the helper code comes from the site, not a project folder.
 - [decisions/ADR-0008-approve-pairing-on-laptop.md](decisions/ADR-0008-approve-pairing-on-laptop.md): Connect pairs through an Allow prompt on the laptop when no pairing window is open.
 - [decisions/ADR-0009-connect-reads-chats-in-laptop-browser.md](decisions/ADR-0009-connect-reads-chats-in-laptop-browser.md): Connect opens a browser window on the laptop, reads every chat, and the site asks which chats have a streak.
+- [decisions/ADR-0011-offer-uv-install.md](decisions/ADR-0011-offer-uv-install.md): the installer offers to install `uv` when it is missing, and only after a yes.
+- [decisions/ADR-0012-helper-self-update.md](decisions/ADR-0012-helper-self-update.md): accepted: the helper updates itself on one click from Settings; no silent updates until updates are signed.
 - [decisions/ADR-0003-send-now-free-hosting.md](decisions/ADR-0003-send-now-free-hosting.md): Send now on the free web service; the schedule waits for a worker (superseded by ADR-0010).
 - [decisions/ADR-0010-remove-server-side-tiktok.md](decisions/ADR-0010-remove-server-side-tiktok.md): the server-side TikTok connection (cookie, headless browser, worker, cron) is removed; only the laptop browser login stays.
 
@@ -42,6 +44,9 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-05-one-click-helper-update.md](changes/2026/2026-11-05-one-click-helper-update.md): an Update helper now button; the helper downloads, checks, swaps in and restarts itself (helper version 13).
+- [changes/2026/2026-11-05-offer-uv-install.md](changes/2026/2026-11-05-offer-uv-install.md): both installers offer to install `uv` (typed yes) instead of stopping.
+- [changes/2026/2026-11-05-guided-helper-setup.md](changes/2026/2026-11-05-guided-helper-setup.md): Settings setup box shows the Mac `curl` line first, explains the Mac and Windows warnings, and finds the helper by itself after setup starts.
 - [changes/2026/2026-11-05-settings-one-section.md](changes/2026/2026-11-05-settings-one-section.md): Settings shows only the picked section again; the script was finding the wrong `data-settings` element.
 - [changes/2026/2026-11-05-leave-out-lone-emoji-rows.md](changes/2026/2026-11-05-leave-out-lone-emoji-rows.md): rows named only by an emoji (a last message read as a name), with no profile link, are not chats and are hidden (helper version 12).
 - [changes/2026/2026-11-05-same-name-chats-keep-their-identity.md](changes/2026/2026-11-05-same-name-chats-keep-their-identity.md): during a send, same-name chats without a link are found by their picture so a retry or second pass cannot hit the wrong one (helper version 11).

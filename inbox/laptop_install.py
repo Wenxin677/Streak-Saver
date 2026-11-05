@@ -26,10 +26,15 @@ BUNDLE_FILES = (
     ("laptop/scan.py", "laptop/scan.py"),
     ("laptop/sender.py", "laptop/sender.py"),
     ("laptop/streak_bot.py", "laptop/streak_bot.py"),
+    ("laptop/updater.py", "laptop/updater.py"),
     ("inbox/adapters/selectors.py", "laptop/tiktok_selectors.py"),
 )
 # The script goes into a shell, so the address must be a plain origin.
 _SITE = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
+
+# uv's own installers. Run only after the owner answers yes (ADR-0011).
+UV_SH = "https://astral.sh/uv/install.sh"
+UV_PS1 = "https://astral.sh/uv/install.ps1"
 
 MAC_NAME = "Streak Saver Setup.command"
 WINDOWS_NAME = "StreakSaverSetup.bat"
@@ -84,8 +89,18 @@ SITE="{site}"
 DEST="$HOME/StreakSaverLaptop"
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 fail() {{ echo; echo "$1"; read -r -p "Press Enter to close. " _; exit 1; }}
-command -v uv >/dev/null 2>&1 || \\
-  fail "uv is not installed. See https://docs.astral.sh/uv/ and run this again."
+if ! command -v uv >/dev/null 2>&1; then
+  echo "The helper needs uv, a free tool from Astral, and it is not installed."
+  echo "I can install it with uv's own installer:"
+  echo "  curl -LsSf {UV_SH} | sh"
+  read -r -p "Install uv now? [y/N] " ANSWER
+  case "$ANSWER" in
+    [yY]*) curl -LsSf {UV_SH} | sh || fail "The uv installer did not finish." ;;
+    *) fail "Setup needs uv. See https://docs.astral.sh/uv/ and run this again." ;;
+  esac
+  command -v uv >/dev/null 2>&1 || \\
+    fail "uv was installed but not found. Close this window and run setup again."
+fi
 TMP="$(mktemp -d)" || fail "Could not make a temporary folder."
 curl -fsSL "$SITE/inbox/laptop/bundle.zip" -o "$TMP/bundle.zip" || \\
   fail "Could not download the helper from $SITE."
@@ -106,13 +121,19 @@ def windows_script(site, port=18765):
         f'set "SITE={site}"\r\n'
         'set "DEST=%LOCALAPPDATA%\\StreakSaverLaptop"\r\n'
         'set "ZIP=%TEMP%\\streak-saver-laptop.zip"\r\n'
+        'set "PATH=%USERPROFILE%\\.local\\bin;%PATH%"\r\n'
         "where uv >nul 2>nul\r\n"
-        "if errorlevel 1 (\r\n"
-        "  echo uv is not installed. See https://docs.astral.sh/uv/\r\n"
-        "  echo Install it, then run this file again.\r\n"
-        "  pause\r\n"
-        "  exit /b 1\r\n"
-        ")\r\n"
+        "if not errorlevel 1 goto haveuv\r\n"
+        "echo The helper needs uv, a free tool from Astral. It is not installed.\r\n"
+        "echo I can install it with uv's own installer:\r\n"
+        f'echo   powershell -ExecutionPolicy ByPass -c "irm {UV_PS1} ^| iex"\r\n'
+        'set /p "ANSWER=Install uv now? [y/N] "\r\n'
+        'if /i not "%ANSWER%"=="y" goto nouv\r\n'
+        "powershell -NoProfile -ExecutionPolicy ByPass -Command "
+        f'"irm {UV_PS1} | iex"\r\n'
+        "where uv >nul 2>nul\r\n"
+        "if errorlevel 1 goto nouv\r\n"
+        ":haveuv\r\n"
         'if not exist "%DEST%" mkdir "%DEST%"\r\n'
         'curl.exe -fsSL "%SITE%/inbox/laptop/bundle.zip" -o "%ZIP%"\r\n'
         "if errorlevel 1 goto fail\r\n"
@@ -124,6 +145,10 @@ def windows_script(site, port=18765):
         f'--site "%SITE%"{_port_args(port)}\r\n'
         "pause\r\n"
         "exit /b 0\r\n"
+        ":nouv\r\n"
+        "echo Setup needs uv. See https://docs.astral.sh/uv/ and run this again.\r\n"
+        "pause\r\n"
+        "exit /b 1\r\n"
         ":fail\r\n"
         "echo Could not download or unpack the helper from %SITE%.\r\n"
         "pause\r\n"
