@@ -35,6 +35,22 @@ def clean_avatar(value):
     return value if ok else ""
 
 
+UID = re.compile(r"[0-9]{5,25}")
+
+
+def clean_uid(value):
+    """TikTok's number for a contact if it is 5 to 25 digits, else ""."""
+    return value if isinstance(value, str) and UID.fullmatch(value) else ""
+
+
+def picture_file(url):
+    """Which picture a link is, ignoring the size, format and expiry TikTok adds,
+    so the same picture matches across reads. "" for no link."""
+    if not url:
+        return ""
+    return urlsplit(url).path.split("~")[0].rsplit(".", 1)[0]
+
+
 # A "chat" keyed by an activity line ("You shared a video") with no @name or
 # profile link is a notification row, not a chat.
 ACTIVITY = re.compile(
@@ -45,7 +61,7 @@ ACTIVITY = re.compile(
 def not_a_chat(handle):
     """True for a key that is an activity line or has no letter or digit (a lone
     emoji, with or without the "#2" that keeps same-named chats apart)."""
-    if handle.startswith("@"):
+    if handle.startswith(("@", "~")):  # "~" marks a chat named only by symbols
         return False
     text = re.sub(r"#\d+$", "", handle).strip()
     return bool(ACTIVITY.match(handle.strip())) or not any(c.isalnum() for c in text)
@@ -148,19 +164,79 @@ def remove_account(request, pk):
     return target
 
 
+def merge_chats(keep, drop):
+    """Fold the chat `drop` into `keep`: `keep` takes over `drop`'s handle, name,
+    picture, place and send history, and the larger streak. `drop` is deleted.
+    Returns `keep`."""
+    drop.sends.update(conversation=keep)
+    if drop.streak_days > keep.streak_days:
+        keep.streak_days = drop.streak_days
+        keep.streak_manual = drop.streak_manual
+    keep.awaiting_reply = keep.awaiting_reply or drop.awaiting_reply
+    keep.send_paused = keep.send_paused or drop.send_paused
+    keep.is_group = keep.is_group or drop.is_group
+    keep.removed = keep.removed and drop.removed
+    for field in (
+        "handle",
+        "name",
+        "preview",
+        "last_message_at",
+        "unread",
+        "avatar_url",
+        "position",
+        "seen_at",
+    ):
+        setattr(keep, field, getattr(drop, field))
+    keep.tiktok_id = drop.tiktok_id or keep.tiktok_id
+    keep.is_new = False
+    keep.rename_of = None
+    drop.delete()  # frees the handle before keep takes it
+    keep.save()
+    return keep
+
+
+def _match(known, by_uid, chat, uid):
+    """The stored chat this read's chat is, or None if it is new.
+
+    The number comes first: it survives a new @name, name or picture. Without one
+    the handle decides. A handle whose stored chat has a different number now
+    belongs to someone else; that old chat gives the handle up."""
+    by_handle = known.get(chat.handle)
+    old = by_uid.get(uid) if uid else None
+    if old is None:
+        if by_handle and uid and by_handle.tiktok_id not in ("", uid):
+            known.pop(chat.handle)
+            by_handle.handle = f"{by_handle.handle[:180]}~{by_handle.pk}"
+            by_handle.save(update_fields=["handle"])
+            return None
+        return by_handle
+    if by_handle and by_handle.pk != old.pk:
+        known.pop(chat.handle)  # an earlier read stored this person twice
+        known.pop(old.handle, None)
+        return merge_chats(old, by_handle)
+    known.pop(old.handle, None)
+    return old
+
+
 @transaction.atomic
 def _store(account, chats):
     now = timezone.now()
-    known = {c.handle: c for c in Conversation.objects.filter(account=account)}
+    rows = list(Conversation.objects.filter(account=account))
+    known = {c.handle: c for c in rows}
+    by_uid = {c.tiktok_id: c for c in rows if c.tiktok_id}
+    created = []
+    first_read = not rows
     for place, chat in enumerate(chats):
+        uid = clean_uid(chat.uid)
         days = streak.parse_badge(chat.streak_badge)
-        old = known.get(chat.handle)
+        old = _match(known, by_uid, chat, uid)
         manual = bool(old and old.streak_manual)
         if days:
             manual = False  # TikTok's own badge wins over the owner's number
         elif manual:
             days = old.streak_days
         defaults = {
+            "handle": chat.handle,
             "name": chat.name,
             "preview": chat.preview,
             "last_message_at": chat.last_at,
@@ -175,11 +251,21 @@ def _store(account, chats):
         avatar = clean_avatar(chat.avatar)
         if avatar:  # a scan that found no picture keeps the one we have
             defaults["avatar_url"] = avatar
-        if old is None and known:
-            defaults["is_new"] = True  # not the first read: tell the owner
-        Conversation.objects.update_or_create(
-            account=account, handle=chat.handle, defaults=defaults
-        )
+        if uid:
+            defaults["tiktok_id"] = uid
+        if old is None:
+            if not first_read:
+                defaults["is_new"] = True  # not the first read: tell the owner
+            obj = Conversation.objects.create(account=account, **defaults)
+            created.append(obj.pk)
+        else:
+            for field, value in defaults.items():
+                setattr(old, field, value)
+            old.save()
+            obj = old
+        known[obj.handle] = obj
+        if obj.tiktok_id:
+            by_uid[obj.tiktok_id] = obj
     hide_non_chats(account)
     if chats:
         # A streak chat missing from a non-empty check has ended or left the list.
@@ -187,10 +273,77 @@ def _store(account, chats):
         Conversation.objects.filter(
             account=account, streak_days__gt=0, streak_manual=False
         ).exclude(handle__in=[chat.handle for chat in chats]).update(streak_days=0)
+    suggest_renames(account, now, created)
     account.last_error = ""
     account.checked_at = now
     account.save(update_fields=["last_error", "checked_at"])
     return len(chats)
+
+
+def suggest_renames(account, now, created):
+    """Point each chat first seen in this read (`created`) at the one older chat it
+    may be a rename of, when exactly one gone-missing chat has the same picture
+    file or the same last message, and that chat is claimed by only this one.
+    Chats whose TikTok numbers differ are different people. Nothing is merged:
+    the owner confirms on the Streaks page."""
+    account.conversations.filter(rename_of__seen_at=now).update(rename_of=None)
+    if not created:
+        return
+    gone = list(account.conversations.filter(removed=False, seen_at__lt=now))
+    gone = [c for c in gone if not not_a_chat(c.handle)]
+    fresh = list(account.conversations.filter(pk__in=created))
+
+    def same(old, new):
+        if old.tiktok_id and new.tiktok_id and old.tiktok_id != new.tiktok_id:
+            return False
+        picture = picture_file(new.avatar_url)
+        return bool(
+            (picture and picture == picture_file(old.avatar_url))
+            or (new.preview and new.preview == old.preview)
+        )
+
+    matches = {new.pk: [old for old in gone if same(old, new)] for new in fresh}
+    claims = {}
+    for found in matches.values():
+        for old in found:
+            claims[old.pk] = claims.get(old.pk, 0) + 1
+    for new in fresh:
+        found = matches[new.pk]
+        if len(found) == 1 and claims[found[0].pk] == 1:
+            new.rename_of = found[0]
+            new.save(update_fields=["rename_of"])
+
+
+def rename_suggestions(account):
+    """New chats that may be an older chat under a new name, for the owner to
+    confirm: [(older chat, new chat)]."""
+    new = account.conversations.filter(
+        removed=False, rename_of__isnull=False, rename_of__removed=False
+    ).select_related("rename_of")
+    return [(chat.rename_of, chat) for chat in new]
+
+
+@transaction.atomic
+def confirm_rename(account, pk):
+    """The owner says new chat `pk` is its suggested older chat renamed: the older
+    chat (with its streak and send history) takes the new name. Returns the chat,
+    or None if there is no such suggestion on this account."""
+    new = account.conversations.filter(pk=pk, rename_of__isnull=False).first()
+    if new is None:
+        return None
+    return merge_chats(new.rename_of, new)
+
+
+def dismiss_rename(account, pk):
+    """The owner says it is not the same chat. Returns True if a suggestion was
+    cleared. The pair is not suggested again: only chats first seen in a read
+    are matched."""
+    return (
+        account.conversations.filter(pk=pk, rename_of__isnull=False).update(
+            rename_of=None
+        )
+        > 0
+    )
 
 
 def set_streaks(account, data):
@@ -305,6 +458,7 @@ def import_chats(account, raw):
                 name.strip()[:200] or handle,
                 preview.strip()[:300],
                 avatar=clean_avatar(item.get("avatar", "")),
+                uid=clean_uid(item.get("uid", "")),
             )
         )
     if not chats:

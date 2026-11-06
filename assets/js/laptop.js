@@ -244,7 +244,7 @@
   function scanQuery(stats) {
     if (!stats || typeof stats !== "object") return "";
     var parts = [];
-    ["rows", "chats", "same_name", "skipped", "rounds"].forEach(function (k) {
+    ["rows", "chats", "same_name", "skipped", "rounds", "ids"].forEach(function (k) {
       var n = Number(stats[k]);
       if (isFinite(n) && n >= 0 && n < 100000) parts.push(k + "=" + Math.floor(n));
     });

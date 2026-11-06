@@ -80,11 +80,16 @@ READ_ROWS = """
     const activity = /^(you\\s+)?(sent|shared|replied|reacted|liked|forwarded)\\b/i;
     const system = /this message type isn.t supported|download tiktok app/i;
     const wrong = (s) => !s || activity.test(s) || system.test(s) || s === previewText;
-    const notName = (s) => wrong(s) || flame.test(s) || /^\\d/.test(s);
+    // A time or date ("· 10:57", "· 11/5/2026") is never a name either.
+    const notName = (s) => wrong(s) || flame.test(s)
+      || /^[\\s\\u00b7\\u2022.\\-\\u2013\\u2014]*(\\d|$)/.test(s);
     let name = text(row.querySelector(nameSel));
     // "ready" means the row's own name label has loaded; until then the row only
     // shows its last message, which must not be read as a name.
     const ready = !wrong(name);
+    // "labeled": the name came from the row's own name label, so it is the
+    // contact's name even if it is only symbols ("^.^", a lone emoji).
+    const labeled = ready && !!name;
     if (wrong(name)) {
       name = "";
       // On screen the name is the first line of the row, above the last message.
@@ -118,6 +123,7 @@ READ_ROWS = """
       unread: !!row.querySelector('[class*="nread"], [data-e2e*="unread"]'),
       badge,
       ready,
+      labeled,
     };
   });
 }

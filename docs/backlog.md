@@ -16,3 +16,4 @@
 | Remove `cryptography` from `pyproject.toml` / `uv.lock` and move the Dockerfile off the Playwright image (the server runs no browser now) | A lock update can be run with network access, with the owner's OK |
 | A schedule that sends without a button press | The owner wants it; it would have to run on the laptop (the helper at a set time), since the server holds no TikTok login |
 | Remove `TIKTOK_ADAPTER: fake` from `.github/workflows/ci.yml` (no longer read) | The next CI change, with the owner's OK |
+| Fix the number keys (`NAME_KEYS`, `UID_KEYS` in `laptop/scan.py`) from a real shape file | The first real Connect with `NYRO_SHAPE_FILE` set |

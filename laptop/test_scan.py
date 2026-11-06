@@ -65,7 +65,9 @@ class ReopenToSignInTests(unittest.TestCase):
                 {"playwright": pw_mod, "playwright.sync_api": pw_mod},
             ),
             mock.patch.object(scan, "wait_for_chats", fake_wait),
-            mock.patch.object(scan, "read_chats", lambda page, s: [{"name": "A"}]),
+            mock.patch.object(
+                scan, "read_chats", lambda page, s, ids=None: [{"name": "A"}]
+            ),
         ):
             pw_mod.Error = type("Error", (Exception,), {})
             chats = scan.scan(
@@ -312,6 +314,36 @@ class UnnamedChatTests(unittest.TestCase):
         self.assertFalse(scan.not_a_chat(row))
 
 
+class SymbolNameTests(unittest.TestCase):
+    def row(self, name):
+        return {
+            "name": name,
+            "labeled": True,
+            "preview": "\U0001f525",
+            "avatar": "https://p16.tiktokcdn.com/a.jpg",
+        }
+
+    def test_chats_named_by_symbols_are_kept(self):
+        chats = scan.chats_from_rows([self.row("^.^"), self.row("\U0001f436")])
+        self.assertEqual([c["name"] for c in chats], ["^.^", "\U0001f436"])
+        self.assertEqual([c["handle"] for c in chats], ["~^.^", "~\U0001f436"])
+
+    def test_the_server_keeps_those_keys(self):
+        from inbox.services import not_a_chat
+
+        self.assertFalse(not_a_chat("~^.^"))
+        self.assertFalse(not_a_chat("~\U0001f436#2"))
+        self.assertTrue(not_a_chat("\U0001f525"))
+
+    def test_same_symbol_name_twice_is_kept_apart(self):
+        keys = [k for k, _ in scan._snapshot([self.row("^.^"), self.row("^.^")])]
+        self.assertEqual(keys, ["~^.^", "~^.^#2"])
+
+    def test_a_symbol_name_not_from_the_label_is_still_not_a_chat(self):
+        row = {**self.row("\U0001f525"), "labeled": False}
+        self.assertTrue(scan.not_a_chat(row))
+
+
 class ActivityNamePageTests(unittest.TestCase):
     def test_a_last_message_in_the_name_place_is_not_read_as_the_name(self):
         from playwright.sync_api import sync_playwright
@@ -339,6 +371,43 @@ class ActivityNamePageTests(unittest.TestCase):
         except Exception as exc:  # noqa: BLE001
             self.skipTest(f"no browser: {exc}")
         self.assertEqual(rows[0]["name"], "Mia")
+
+
+class SymbolNamePageTests(unittest.TestCase):
+    def test_rows_named_by_symbols_and_a_nameless_row_are_all_read(self):
+        from playwright.sync_api import sync_playwright
+
+        sel = scan.load_selectors()
+        img = '<img src="https://p16.tiktokcdn.com/a.jpg">'
+        nick = '<span data-e2e="dm-new-conversation-nickname">'
+        last = '<p data-e2e="chat-lastmsg">'
+        row = '<div data-e2e="dm-new-conversation-item">'
+        when = "<i>\u00b7 11/5/2026</i></div>"
+        html = (
+            '<div data-e2e="dm-new-conversation-list">'
+            f"{row}{img}{nick}^.^</span>{last}\U0001f525</p>{when}"
+            f"{row}{img}{nick}\U0001f436</span>{last}\U0001f525</p>{when}"
+            f"{row}{img}{nick}</span>{last}Shared a video</p>{when}"
+            "</div>"
+        )
+        try:
+            with sync_playwright() as pw:
+                try:
+                    browser = pw.chromium.launch()
+                except Exception:  # noqa: BLE001
+                    browser = pw.chromium.launch(
+                        executable_path="/opt/pw-browsers/chromium"
+                    )
+                page = browser.new_page()
+                page.set_content(html)
+                rows = scan._read_rows(page, sel)
+                browser.close()
+        except Exception as exc:  # noqa: BLE001
+            self.skipTest(f"no browser: {exc}")
+        chats = scan.chats_from_rows(rows)
+        self.assertEqual(
+            [c["name"] for c in chats], ["^.^", "\U0001f436", "Unnamed chat"]
+        )
 
 
 class NotAChatTests(unittest.TestCase):
@@ -431,3 +500,108 @@ class UnknownLabelTests(unittest.TestCase):
         except Exception as exc:  # noqa: BLE001
             raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
         self.assertEqual([c["name"] for c in chats], ["Cyzie", "M'ny"])
+
+
+class StableIdTests(unittest.TestCase):
+    def test_pairs_an_at_name_with_its_number_anywhere_in_the_json(self):
+        body = {
+            "data": {
+                "convs": [
+                    {"user": {"unique_id": "Mia.R", "uid": "6812345678901"}},
+                    {"user": {"uniqueId": "@sam", "userId": 4455667788}},
+                    {"user": {"unique_id": "no_number"}},
+                    {"user": {"unique_id": "bad", "uid": "abc"}},
+                    {"user": {"unique_id": "flag", "uid": True}},
+                ]
+            }
+        }
+        self.assertEqual(
+            scan.ids_from_payload(body),
+            {"mia.r": "6812345678901", "sam": "4455667788"},
+        )
+
+    def test_the_first_number_for_a_name_wins_and_odd_json_is_fine(self):
+        found = scan.ids_from_payload(
+            [{"unique_id": "a", "uid": "11111"}, {"unique_id": "a", "uid": "22222"}]
+        )
+        self.assertEqual(found, {"a": "11111"})
+        self.assertEqual(scan.ids_from_payload("text"), {})
+        deep = cur = {}
+        for _ in range(50):
+            cur["x"] = {}
+            cur = cur["x"]
+        self.assertEqual(scan.ids_from_payload(deep), {})
+
+    def test_a_shape_has_key_names_and_kinds_but_no_values(self):
+        body = {"users": [{"uid": "123456", "nick": "Secret Name", "n": 3, "z": None}]}
+        lines = scan.shape_lines(body)
+        self.assertEqual(
+            lines,
+            {
+                "users[].uid:digits",
+                "users[].nick:text",
+                "users[].n:number",
+                "users[].z:null",
+            },
+        )
+        self.assertNotIn("Secret", " ".join(lines))
+        self.assertNotIn("123456", " ".join(lines))
+
+    def test_chats_carry_the_number_found_by_link_or_at_name(self):
+        rows = [
+            {"name": "Mia", "link": "Mia.R", "handle": "", "preview": "a"},
+            {"name": "Sam", "link": "", "handle": "@sam", "preview": "b"},
+            {"name": "Zed", "link": "zed", "handle": "", "preview": "c"},
+        ]
+        ids = {"mia.r": "11111", "sam": "22222"}
+        got = [c["uid"] for c in scan.chats_from_rows(rows, ids)]
+        self.assertEqual(got, ["11111", "22222", ""])
+        self.assertEqual([c["uid"] for c in scan.chats_from_rows(rows)], ["", "", ""])
+
+
+class FakeResponse:
+    def __init__(self, url, body, ctype="application/json"):
+        self.url = url
+        self.headers = {"content-type": ctype}
+        self._body = body
+
+    def json(self):
+        if isinstance(self._body, Exception):
+            raise self._body
+        return self._body
+
+
+class IdCollectorTests(unittest.TestCase):
+    def test_collects_from_tiktok_json_only_and_survives_bad_answers(self):
+        got = scan.IdCollector()
+        pair = {"unique_id": "mia", "uid": "11111"}
+        got.on_response(FakeResponse("https://www.tiktok.com/api/im/list", pair))
+        got.on_response(
+            FakeResponse("https://example.com/x", {"unique_id": "evil", "uid": "99999"})
+        )
+        got.on_response(FakeResponse("https://www.tiktok.com/p", pair, "text/html"))
+        got.on_response(FakeResponse("https://www.tiktok.com/b", ValueError("no body")))
+        self.assertEqual(got.ids, {"mia": "11111"})
+
+    def test_writes_shapes_to_an_owner_only_file_without_values(self):
+        import os
+        import tempfile
+
+        got = scan.IdCollector(shapes=True)
+        got.on_response(
+            FakeResponse(
+                "https://www.tiktok.com/api/v2/77/list",
+                {"u": {"uid": "123456", "n": "Private"}},
+            )
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "shape.txt")
+            got.write_shapes(path)
+            text = open(path, encoding="utf-8").read()  # noqa: SIM115, PTH123
+            mode = os.stat(path).st_mode & 0o777
+        self.assertIn("# /api/vN/N/list", text)
+        self.assertIn("u.uid:digits", text)
+        self.assertNotIn("Private", text)
+        self.assertNotIn("123456", text)
+        if os.name == "posix":
+            self.assertEqual(mode, 0o600)

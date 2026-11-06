@@ -25,6 +25,8 @@ class Chat:
     streak_badge: str = ""
     # Link to the contact's profile picture, or "".
     avatar: str = ""
+    # TikTok's permanent number for the contact, or "" when the read found none.
+    uid: str = ""
 
 
 # What a send puts in the chat.

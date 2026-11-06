@@ -19,6 +19,7 @@ import os
 import re
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 MAX_CHATS = 1000
@@ -76,6 +77,108 @@ def _avatar(value):
     return value if ok else ""
 
 
+# TikTok's permanent number for a contact. The Messages page loads its data as
+# JSON; wherever an object there holds both an @name and a number, the pair is
+# kept. These key names are a best guess, not checked against the live page: run
+# a scan with NYRO_SHAPE_FILE set to see the shape of what the page really loads.
+NAME_KEYS = ("unique_id", "uniqueId")
+UID_KEYS = ("uid", "user_id", "userId")
+UID = re.compile(r"[0-9]{5,25}")
+MAX_DEPTH = 12
+MAX_JSON = 3_000_000
+
+
+def ids_from_payload(obj, found=None, depth=0):
+    """{@name in lower case, without the @: number} for every object in a JSON
+    value that holds both. The first number seen for a name wins."""
+    found = {} if found is None else found
+    if depth > MAX_DEPTH:
+        return found
+    if isinstance(obj, dict):
+        name = next(
+            (obj[k] for k in NAME_KEYS if isinstance(obj.get(k), str) and obj[k]), ""
+        )
+        uid = next(
+            (
+                str(obj[k])
+                for k in UID_KEYS
+                if isinstance(obj.get(k), str | int)
+                and not isinstance(obj.get(k), bool)
+                and UID.fullmatch(str(obj[k]))
+            ),
+            "",
+        )
+        if name and uid:
+            found.setdefault(name.lstrip("@").lower(), uid)
+        children = obj.values()
+    elif isinstance(obj, list):
+        children = obj
+    else:
+        return found
+    for child in children:
+        ids_from_payload(child, found, depth + 1)
+    return found
+
+
+def shape_lines(obj, path="", out=None, depth=0):
+    """The key names and value kinds of a JSON value, never the values, so the
+    result is safe to share: "data.users[].uid:digits"."""
+    out = set() if out is None else out
+    if depth > MAX_DEPTH:
+        return out
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            shape_lines(value, f"{path}.{key}" if path else str(key), out, depth + 1)
+    elif isinstance(obj, list):
+        for item in obj[:50]:
+            shape_lines(item, f"{path}[]", out, depth + 1)
+    else:
+        if isinstance(obj, bool):
+            kind = "bool"
+        elif isinstance(obj, int | float):
+            kind = "number"
+        elif isinstance(obj, str):
+            kind = "digits" if obj.isdigit() else "text" if obj else "empty"
+        else:
+            kind = "null"
+        out.add(f"{path}:{kind}")
+    return out
+
+
+class IdCollector:
+    """Listens to the page's JSON answers while a scan runs."""
+
+    def __init__(self, shapes=False):
+        self.ids = {}
+        self.shapes = {} if shapes else None
+
+    def on_response(self, response):
+        try:
+            headers = response.headers
+            host = urlsplit(response.url).hostname or ""
+            if "tiktok" not in host or "json" not in headers.get("content-type", ""):
+                return
+            if int(headers.get("content-length", "0") or 0) > MAX_JSON:
+                return
+            body = response.json()
+        except Exception:  # noqa: BLE001 - a page answer we cannot read is skipped
+            return
+        ids_from_payload(body, self.ids)
+        if self.shapes is not None:
+            endpoint = re.sub(r"\d+", "N", urlsplit(response.url).path)
+            self.shapes.setdefault(endpoint, set()).update(shape_lines(body))
+
+    def write_shapes(self, path):
+        """Save the shapes to `path` (owner-only), one endpoint at a time."""
+        lines = []
+        for endpoint in sorted(self.shapes or {}):
+            lines.append(f"# {endpoint}")
+            lines.extend(sorted(self.shapes[endpoint]))
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+
+
 INVISIBLE = re.compile(r"[​-‏⁠﻿]")
 ACTIVITY = re.compile(
     r"^(you\s+)?(sent|shared|replied|reacted|liked|forwarded)\b", re.I
@@ -86,6 +189,8 @@ ACTIVITY = re.compile(
 # chat whose only readable text is this has no name or @name to read.
 SYSTEM_TEXT = re.compile(r"this message type isn.t supported|download tiktok app", re.I)
 UNNAMED = "Unnamed chat"
+# Key prefix of a chat named only by symbols; inbox/services.py keeps these.
+SYMBOL_KEY = "~"
 
 
 def unnamed(row):
@@ -97,11 +202,20 @@ def unnamed(row):
     return bool(SYSTEM_TEXT.search(name)) or (not name and bool(row.get("avatar")))
 
 
+def symbol_name(row):
+    """A chat named only by symbols ("^.^", a lone emoji) with no link or @name:
+    its name was read from the row's own name label, so it is a real name."""
+    if row.get("link") or row.get("handle") or not row.get("labeled"):
+        return False
+    name = " ".join(INVISIBLE.sub("", row.get("name") or "").split())
+    return bool(name) and not any(c.isalnum() for c in name)
+
+
 def not_a_chat(row):
     """A row with no profile link or @name whose text is an activity line ("You
     shared a video") or has no letter or digit at all (a lone emoji: a message,
     not a name) is not a chat: it is a notification or a stray message."""
-    if row.get("link") or row.get("handle") or unnamed(row):
+    if row.get("link") or row.get("handle") or unnamed(row) or symbol_name(row):
         return False
     name = " ".join(INVISIBLE.sub("", row.get("name") or "").split())
     return bool(ACTIVITY.match(name)) or not any(c.isalnum() for c in name)
@@ -130,17 +244,25 @@ def display_name(row):
     return f"@{link}"[:200] if link else "Unknown chat"
 
 
-def chats_from_rows(rows):
-    """Rows as read from the page -> [{handle, name, preview}], repeats dropped."""
+def row_uid(row, ids):
+    """TikTok's number for the row's contact, from its profile link or @name."""
+    if not ids:
+        return ""
+    for name in (row.get("link"), (row.get("handle") or "").lstrip("@")):
+        if name and name.lower() in ids:
+            return ids[name.lower()]
+    return ""
+
+
+def chats_from_rows(rows, ids=None):
+    """Rows as read from the page -> [{handle, name, preview, avatar, uid}],
+    repeats dropped. `ids` maps @names to TikTok numbers (see IdCollector)."""
     chats = []
     seen = set()
     for row in rows:
         if not_a_chat(row):
             continue
-        name = UNNAMED if unnamed(row) else (row.get("name") or "")[:200]
-        handle = row.get("key") or chat_key(
-            row.get("link", ""), row.get("handle", ""), name
-        )
+        handle = row.get("key") or _row_key(row)
         if not handle or handle in seen:
             continue
         seen.add(handle)
@@ -150,6 +272,7 @@ def chats_from_rows(rows):
                 "name": display_name(row),
                 "preview": (row.get("preview") or "")[:300],
                 "avatar": _avatar(row.get("avatar")),
+                "uid": row_uid(row, ids),
             }
         )
     return chats
@@ -228,6 +351,8 @@ def _read_settled(page, sel, patient=True):
 
 def _row_key(row):
     name = UNNAMED if unnamed(row) else (row.get("name") or "")[:200]
+    if symbol_name(row):
+        name = SYMBOL_KEY + name[:199]  # keeps the server from dropping it
     return chat_key(row.get("link", ""), row.get("handle", ""), name)
 
 
@@ -271,7 +396,7 @@ def _snapshot(rows):
     return [(key, row) for key, row, _ in _snapshot_indexed(rows)]
 
 
-def read_chats(page, sel):
+def read_chats(page, sel, ids=None):
     """Every chat on an open Messages page.
 
     The rows on screen are read after every scroll step and kept by chat key, so
@@ -298,13 +423,14 @@ def read_chats(page, sel):
             stop = "end"
             break
         _scroll_once(page, sel)
-    chats = chats_from_rows(list(found.values())[:MAX_CHATS])
+    chats = chats_from_rows(list(found.values())[:MAX_CHATS], ids)
     LAST_STATS.clear()
     LAST_STATS.update(
         rows=len(found),
         chats=len(chats),
         same_name=sum(1 for k in found if "#" in k),
         skipped=skipped,
+        ids=sum(1 for c in chats if c["uid"]),
         rounds=rounds,
         stop=stop,
     )
@@ -452,6 +578,9 @@ def _scan_once(
 
         try:
             page = context.pages[0] if context.pages else context.new_page()
+            shape_file = os.environ.get("NYRO_SHAPE_FILE", "")
+            collector = IdCollector(shapes=bool(shape_file))
+            page.on("response", collector.on_response)
             page.goto(
                 sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=PAGE_WAIT_MS
             )
@@ -463,7 +592,9 @@ def _scan_once(
                 ).first.wait_for(timeout=PAGE_WAIT_MS)
             except PlaywrightError:  # the read below reports an empty list
                 pass
-            chats = read_chats(page, sel)
+            chats = read_chats(page, sel, collector.ids)
+            if shape_file:
+                collector.write_shapes(shape_file)
         except PlaywrightError as exc:
             raise ScanError(
                 "The browser window was closed or TikTok did not load. "

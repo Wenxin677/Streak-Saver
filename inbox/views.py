@@ -47,6 +47,7 @@ def inbox(request):
             "other_total": other_chats.count(),
             "all_total": all_chats.count(),
             "new_total": services.new_chat_count(account),
+            "renames": services.rename_suggestions(account),
             "done": done,
             "scan": _scan_details(request) if tab == "all" else None,
             "helper_port": settings.LAPTOP_HELPER_PORT,
@@ -79,7 +80,7 @@ def _scan_details(request):
     """How the last read went, from the numbers the Connect page adds to the
     link. Whole numbers and one of three words only; anything else is ignored."""
     out = {}
-    for key in ("rows", "chats", "same_name", "skipped", "rounds"):
+    for key in ("rows", "chats", "same_name", "skipped", "rounds", "ids"):
         raw = request.GET.get(key, "")
         if raw.isascii() and raw.isdigit() and len(raw) <= 5:
             out[key] = int(raw)
@@ -148,6 +149,26 @@ def mark_streak(request, pk):
     account = services.current_account(request)
     chat = services.mark_streak(account, pk, request.POST.get("streak") == "1")
     if chat is None:
+        raise Http404
+    return _back_to_list(request)
+
+
+@require_POST
+@login_required
+def confirm_rename(request, pk):
+    """The Merge button on "is this chat the same one renamed?"."""
+    chat = services.confirm_rename(services.current_account(request), pk)
+    if chat is None:
+        raise Http404
+    messages.success(request, f"{chat.name}: kept the streak and history.")
+    return _back_to_list(request)
+
+
+@require_POST
+@login_required
+def dismiss_rename(request, pk):
+    """The Not the same button: it is a different chat."""
+    if not services.dismiss_rename(services.current_account(request), pk):
         raise Http404
     return _back_to_list(request)
 

@@ -21,7 +21,7 @@ The page's Run on my laptop and Test run send `POST /run {"dry_run": bool, "hand
 ## Background window (helper version 14)
 Send now opens its browser window off the screen (`scan.launch(background=True)`: a real, non-headless window at `--window-position=-32000,-32000` with the anti-throttling flags) and closes it when the last chat is done. The automatic read on site open does the same (`POST /scan {"background": true}`); Connect stays visible for sign-in. A signed-out background window ends the run with a "press Connect" message.
 
-**Read chats (helper version 17):** the Settings button sends `{"background": true, "reopen_to_sign_in": true}`. The read starts off the screen; if TikTok is signed out, `scan.scan` closes that window and opens a visible one for the sign-in ([change note](../../changes/2026/2026-11-06-read-chats-in-background.md)). Unverified against the real site ([change note](../../changes/2026/2026-11-06-background-send-and-pick-chats.md)).
+**Read chats (helper version 19):** the Settings button sends `{"background": true, "reopen_to_sign_in": true}`. The read starts off the screen; if TikTok is signed out, `scan.scan` closes that window and opens a visible one for the sign-in ([change note](../../changes/2026/2026-11-06-read-chats-in-background.md)). Unverified against the real site ([change note](../../changes/2026/2026-11-06-background-send-and-pick-chats.md)).
 
 ## Sending to chosen chats
 Tick boxes on the Streaks list narrow Send now to the ticked chats (`assets/js/send-all.js`); none ticked sends to all.

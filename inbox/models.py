@@ -74,6 +74,19 @@ class Conversation(models.Model):
     # A chat a later read found that the owner has not looked at yet; cleared when
     # the owner saves the streak picker.
     is_new = models.BooleanField(default=False)
+    # TikTok's permanent number for the contact. Unlike the @name, the name and the
+    # picture it never changes, so a renamed contact is still the same chat. Empty
+    # until a read finds it (inbox.services.clean_uid).
+    tiktok_id = models.CharField(max_length=25, blank=True)
+    # Set on a new chat that looks like an older chat under a new name (same
+    # picture file or same last message). Only a suggestion: the owner confirms.
+    rename_of = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="possible_renames",
+    )
 
     class Meta:
         ordering = ["-streak_days", "position", "-last_message_at", "-pk"]
