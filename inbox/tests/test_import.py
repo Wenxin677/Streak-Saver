@@ -230,7 +230,7 @@ class RecordLaptopSendsTests(TestCase):
 
     def test_logs_each_result_and_it_shows_as_sent_today(self):
         response = self.post({"sent": ["@mia"], "emoji": ["@sam"], "failed": []})
-        self.assertEqual(response.json(), {"count": 2})
+        self.assertEqual(response.json(), {"count": 2, "failed_names": []})
         statuses = dict(self.Send.objects.values_list("conversation__handle", "status"))
         self.assertEqual(statuses, {"@mia": "sent", "@sam": "sent_emoji"})
         page = self.client.get(reverse("inbox:inbox")).content.decode()
@@ -246,11 +246,18 @@ class RecordLaptopSendsTests(TestCase):
     def test_other_handles_and_bad_input_are_ignored_or_refused(self):
         other = make_account("bo", connected=False)
         services.import_chats(other, [{"handle": "@zed", "name": "Zed"}])
-        self.assertEqual(self.post({"sent": ["@zed", "@nobody"]}).json(), {"count": 0})
+        self.assertEqual(
+            self.post({"sent": ["@zed", "@nobody"], "failed": ["@zed"]}).json(),
+            {"count": 0, "failed_names": []},
+        )
         for bad in ({"sent": "x"}, {"sent": [1]}, [1], {"emoji": [None]}):
             with self.subTest(bad=bad):
                 self.assertEqual(self.post(bad).status_code, 400)
         self.assertEqual(self.Send.objects.count(), 0)
+
+    def test_the_chats_not_sent_come_back_by_name(self):
+        response = self.post({"sent": ["@sam"], "failed": ["@mia", "@nobody"]})
+        self.assertEqual(response.json(), {"count": 2, "failed_names": ["Mia"]})
 
     def test_needs_login_and_post(self):
         self.client.logout()

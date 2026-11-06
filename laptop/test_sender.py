@@ -273,6 +273,14 @@ class PassDownTests(unittest.TestCase):
         out, clicked, _ = self.run_loop(["Ann#2"], html=ANN_PAGE_NO_PICTURES)
         self.assertEqual((out["sent"], clicked), (["Ann#2"], ["b"]))
 
+    def test_a_chat_whose_picture_link_changes_is_still_sent(self):
+        # TikTok signs picture links and draws the list again after a send, so a
+        # chat's picture link can change mid-run. A chat with a name of its own
+        # must still be sent to, not passed over as "another chat".
+        out, clicked, _ = self.run_loop(["Kai", "Lou"], html=RESIGN_PAGE)
+        self.assertEqual(clicked, ["kai", "lou"])
+        self.assertEqual((sorted(out["sent"]), out["failed"]), (["Kai", "Lou"], []))
+
 
 def ann_page(pictures):
     def img(name):
@@ -296,6 +304,28 @@ def ann_page(pictures):
   for (const row of document.getElementById('list').children) {{
     row.onclick = () => {{ window.last = row.id; window.log.push(row.id); }};
   }}
+</script>
+"""
+
+
+RESIGN_PAGE = """
+<div data-e2e="chat-list" id="list">
+  <div data-e2e="chat-list-item" id="kai"><span data-e2e="chat-nickname">Kai</span>
+    <img src="https://example.com/kai.png?sig=1"></div>
+  <div data-e2e="chat-list-item" id="lou"><span data-e2e="chat-nickname">Lou</span>
+    <img src="https://example.com/lou.png?sig=1"></div>
+</div>
+<div data-e2e="message-input-area"><div contenteditable="true"></div></div>
+<script>
+  window.log = [];
+  for (const row of document.getElementById('list').children) {
+    row.onclick = () => {
+      window.log.push(row.id);
+      for (const img of document.querySelectorAll('#list img')) {
+        img.src = img.src.replace(/sig=\\d+/, 'sig=' + (window.log.length + 1));
+      }
+    };
+  }
 </script>
 """
 
@@ -352,6 +382,15 @@ class StepTests(unittest.TestCase):
 
 
 class HandlesTests(unittest.TestCase):
+    def test_a_picture_is_the_same_whatever_its_signature_size_or_host(self):
+        a = "https://p16.example.com/avt/abc~tplv-crop:100:100.jpeg?x-signature=1"
+        b = "https://p77.example.com/avt/abc~tplv-crop:720:720.jpeg?x-signature=2"
+        self.assertEqual(sender.picture(a), sender.picture(b))
+        self.assertNotEqual(
+            sender.picture("https://e.com/a.png"), sender.picture("https://e.com/b.png")
+        )
+        self.assertEqual(sender.picture(""), "")
+
     def test_clean_handles(self):
         self.assertEqual(sender.clean_handles(["@a", "@b", "@a"]), ["@a", "@b"])
         self.assertEqual(sender.clean_handles([]), [])

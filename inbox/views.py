@@ -11,6 +11,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from inbox import laptop_install, services
 from inbox.adapters.base import EMOJI
+from inbox.models import Conversation
 from streaks import services as streak_services
 from streaks.forms import SendSettingsForm
 from streaks.models import Send
@@ -194,7 +195,15 @@ def record_laptop_sends(request):
     schedule = streak_services.schedule_for(account)
     day = streak_services.local_now(schedule).date()
     made = streak_services.record_laptop_sends(account, day, *lists)
-    return JsonResponse({"count": made})
+    # The names of the chats that were not sent, for the page to show. Only this
+    # account's own chats; the page has no names for chats it does not list.
+    named = dict(
+        Conversation.objects.filter(account=account, handle__in=lists[2]).values_list(
+            "handle", "name"
+        )
+    )
+    failed_names = [named[h] for h in dict.fromkeys(lists[2]) if h in named]
+    return JsonResponse({"count": made, "failed_names": failed_names})
 
 
 def _helper_command(request):
