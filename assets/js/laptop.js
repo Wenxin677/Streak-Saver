@@ -278,9 +278,9 @@
   }
 
   var PHASES = {
-    opening: "Opening TikTok in a new window...",
+    opening: "Opening TikTok in the background...",
     login: "Sign in to TikTok in the window that opened. This is only needed the first time.",
-    reading: "Reading your chats. Leave the window open."
+    reading: "Reading your chats in the background. This can take a minute."
   };
 
   function pollScan() {
@@ -300,6 +300,13 @@
     }, 2000);
   }
 
+  // Read quietly off-screen; Nyro opens a visible window only if TikTok needs a sign-in.
+  function scanBody() {
+    var body = { background: true, reopen_to_sign_in: true };
+    if (PROFILE) body.profile = PROFILE;
+    return body;
+  }
+
   function scanChats() {
     busy(true);
     show("Connecting...", "busy");
@@ -308,7 +315,7 @@
       return profileOk().then(function (fine) {
         if (!fine) return;
         show(PHASES.opening, "busy");
-        return call("POST", "/scan", PROFILE ? { profile: PROFILE } : undefined).then(function (res) {
+        return call("POST", "/scan", scanBody()).then(function (res) {
           if (res.status === 202 || res.status === 409) { pollScan(); return; }
           busy(false);
           if (res.status === 403) wrongToken();
