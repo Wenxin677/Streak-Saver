@@ -354,3 +354,108 @@ class UnknownLabelTests(unittest.TestCase):
         except Exception as exc:  # noqa: BLE001
             raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
         self.assertEqual([c["name"] for c in chats], ["Cyzie", "M'ny"])
+
+
+class StableIdTests(unittest.TestCase):
+    def test_pairs_an_at_name_with_its_number_anywhere_in_the_json(self):
+        body = {
+            "data": {
+                "convs": [
+                    {"user": {"unique_id": "Mia.R", "uid": "6812345678901"}},
+                    {"user": {"uniqueId": "@sam", "userId": 4455667788}},
+                    {"user": {"unique_id": "no_number"}},
+                    {"user": {"unique_id": "bad", "uid": "abc"}},
+                    {"user": {"unique_id": "flag", "uid": True}},
+                ]
+            }
+        }
+        self.assertEqual(
+            scan.ids_from_payload(body),
+            {"mia.r": "6812345678901", "sam": "4455667788"},
+        )
+
+    def test_the_first_number_for_a_name_wins_and_odd_json_is_fine(self):
+        found = scan.ids_from_payload(
+            [{"unique_id": "a", "uid": "11111"}, {"unique_id": "a", "uid": "22222"}]
+        )
+        self.assertEqual(found, {"a": "11111"})
+        self.assertEqual(scan.ids_from_payload("text"), {})
+        deep = cur = {}
+        for _ in range(50):
+            cur["x"] = {}
+            cur = cur["x"]
+        self.assertEqual(scan.ids_from_payload(deep), {})
+
+    def test_a_shape_has_key_names_and_kinds_but_no_values(self):
+        body = {"users": [{"uid": "123456", "nick": "Secret Name", "n": 3, "z": None}]}
+        lines = scan.shape_lines(body)
+        self.assertEqual(
+            lines,
+            {
+                "users[].uid:digits",
+                "users[].nick:text",
+                "users[].n:number",
+                "users[].z:null",
+            },
+        )
+        self.assertNotIn("Secret", " ".join(lines))
+        self.assertNotIn("123456", " ".join(lines))
+
+    def test_chats_carry_the_number_found_by_link_or_at_name(self):
+        rows = [
+            {"name": "Mia", "link": "Mia.R", "handle": "", "preview": "a"},
+            {"name": "Sam", "link": "", "handle": "@sam", "preview": "b"},
+            {"name": "Zed", "link": "zed", "handle": "", "preview": "c"},
+        ]
+        ids = {"mia.r": "11111", "sam": "22222"}
+        got = [c["uid"] for c in scan.chats_from_rows(rows, ids)]
+        self.assertEqual(got, ["11111", "22222", ""])
+        self.assertEqual([c["uid"] for c in scan.chats_from_rows(rows)], ["", "", ""])
+
+
+class FakeResponse:
+    def __init__(self, url, body, ctype="application/json"):
+        self.url = url
+        self.headers = {"content-type": ctype}
+        self._body = body
+
+    def json(self):
+        if isinstance(self._body, Exception):
+            raise self._body
+        return self._body
+
+
+class IdCollectorTests(unittest.TestCase):
+    def test_collects_from_tiktok_json_only_and_survives_bad_answers(self):
+        got = scan.IdCollector()
+        pair = {"unique_id": "mia", "uid": "11111"}
+        got.on_response(FakeResponse("https://www.tiktok.com/api/im/list", pair))
+        got.on_response(
+            FakeResponse("https://example.com/x", {"unique_id": "evil", "uid": "99999"})
+        )
+        got.on_response(FakeResponse("https://www.tiktok.com/p", pair, "text/html"))
+        got.on_response(FakeResponse("https://www.tiktok.com/b", ValueError("no body")))
+        self.assertEqual(got.ids, {"mia": "11111"})
+
+    def test_writes_shapes_to_an_owner_only_file_without_values(self):
+        import os
+        import tempfile
+
+        got = scan.IdCollector(shapes=True)
+        got.on_response(
+            FakeResponse(
+                "https://www.tiktok.com/api/v2/77/list",
+                {"u": {"uid": "123456", "n": "Private"}},
+            )
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "shape.txt")
+            got.write_shapes(path)
+            text = open(path, encoding="utf-8").read()  # noqa: SIM115, PTH123
+            mode = os.stat(path).st_mode & 0o777
+        self.assertIn("# /api/vN/N/list", text)
+        self.assertIn("u.uid:digits", text)
+        self.assertNotIn("Private", text)
+        self.assertNotIn("123456", text)
+        if os.name == "posix":
+            self.assertEqual(mode, 0o600)

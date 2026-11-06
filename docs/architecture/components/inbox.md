@@ -24,6 +24,8 @@ A chat without a streak can be removed (`Conversation.removed`, `services.remove
 
 `services._store(account, chats)` (called by `import_chats`): one `Conversation` per chat (`handle` is the profile @name, else the display name), `streak_days` from a badge if the page had one (it does not today), `checked_at` set. Chats with a streak that a non-empty read did not list are set to 0 days, except streaks the owner picked (`streak_manual`). `send_paused` is owner state and survives a read.
 
+A chat is matched to its stored row by `tiktok_id` (TikTok's permanent number, read by the scan from the page's JSON; empty when not found), then by `handle`. A contact who renames keeps the row, streak and history. When no number is known, a new chat that shares a picture file or last message with exactly one missing older chat gets `rename_of`, and the Streaks page asks the owner (`confirm_rename`, `dismiss_rename`); see the [change note](../../changes/2026/2026-11-06-chats-survive-renames.md). The number keys are unverified against the real page.
+
 Profile pictures are kept only when `clean_avatar` accepts the link (https, TikTok image hosts).
 
 ## Streak detection

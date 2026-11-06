@@ -59,7 +59,7 @@ except ImportError:  # run as `python laptop/helper.py`
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 16
+HELPER_VERSION = 17
 HOST = "127.0.0.1"
 DEFAULT_PORT = 18765
 # The body is {"dry_run": true, "handles": [...]}; anything bigger is refused unread.
@@ -616,7 +616,15 @@ class HelperCore:
             if chats and stats:  # how the read went, for the page to show
                 self._scan["stats"] = {
                     k: stats[k]
-                    for k in ("rows", "chats", "same_name", "skipped", "rounds", "stop")
+                    for k in (
+                        "rows",
+                        "chats",
+                        "same_name",
+                        "skipped",
+                        "rounds",
+                        "ids",
+                        "stop",
+                    )
                     if k in stats
                 }
 
