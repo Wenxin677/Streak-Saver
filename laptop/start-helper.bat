@@ -9,5 +9,5 @@ if errorlevel 1 (
   exit /b 1
 )
 uv run --group laptop python laptop/helper.py
-echo The helper has stopped.
+echo Nyro has stopped.
 pause

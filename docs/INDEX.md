@@ -44,6 +44,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-05-name-the-helper-nyro.md](changes/2026/2026-11-05-name-the-helper-nyro.md): the laptop helper is called Nyro on every screen; the first Settings section is Download Nyro.
 - [changes/2026/2026-11-05-one-click-helper-update.md](changes/2026/2026-11-05-one-click-helper-update.md): an Update helper now button; the helper downloads, checks, swaps in and restarts itself (helper version 13).
 - [changes/2026/2026-11-05-offer-uv-install.md](changes/2026/2026-11-05-offer-uv-install.md): both installers offer to install `uv` (typed yes) instead of stopping.
 - [changes/2026/2026-11-05-guided-helper-setup.md](changes/2026/2026-11-05-guided-helper-setup.md): Settings setup box shows the Mac `curl` line first, explains the Mac and Windows warnings, and finds the helper by itself after setup starts.

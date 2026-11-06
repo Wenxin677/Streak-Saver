@@ -200,11 +200,11 @@ def ask_owner(site, platform=None, run=None):
 
             # Yes/No, question icon, No is the default, always on top.
             flags = 0x4 | 0x20 | 0x100 | 0x40000 | 0x10000
-            answer = ctypes.windll.user32.MessageBoxW(0, text, "Streak Saver", flags)
+            answer = ctypes.windll.user32.MessageBoxW(0, text, "Nyro", flags)
             return answer == 6
         if platform == "darwin":
             script = (
-                f'display dialog "{text}" with title "Streak Saver" '
+                f'display dialog "{text}" with title "Nyro" '
                 'buttons {"Don\'t allow", "Allow"} default button "Don\'t allow" '
                 f"with icon note giving up after {APPROVE_WAIT}"
             )
@@ -263,7 +263,7 @@ def safe_problem(exc):
         return "Stopped: the mouse was moved into a screen corner."
     if isinstance(exc, ImportError):
         return "The laptop packages are missing. Run: uv sync --group laptop"
-    return "The run stopped on an error. Look at the helper's terminal window."
+    return "The run stopped on an error. Look at Nyro's terminal window."
 
 
 class HelperCore:
@@ -1011,7 +1011,7 @@ def wait_for_helper(port, site, seconds=15):
 
 def port_message(port):
     return (
-        f"Another program is using port {port}, so the helper cannot start. "
+        f"Another program is using port {port}, so Nyro cannot start. "
         "Find it (Windows: netstat -ano | findstr :" + str(port) + "; "
         "Mac: lsof -i :" + str(port) + ") and close it, or tell the site's "
         "owner to set LAPTOP_HELPER_PORT to a free port and run this again "
@@ -1059,11 +1059,11 @@ def install(args):
         return 2
     if not wait_for_helper(args.port, site):
         print(
-            "The helper did not start. To see why, run this in the same folder: "
+            "Nyro did not start. To see why, run this in the same folder: "
             f"uv run --group laptop python laptop/helper.py --site {site}"
         )
         return 2
-    print(f"The helper will start whenever you log in ({path}). It is running now.")
+    print(f"Nyro will start whenever you log in ({path}). It is running now.")
     missing = streak_bot.missing_images(args.images)
     if missing and sys.stdin.isatty():
         print("\nNow the pictures the bot looks for.")

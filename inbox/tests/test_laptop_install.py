@@ -172,6 +172,6 @@ class ViewTests(TestCase):
         self.client.force_login(make_account("kim", connected=False).owner)
         body = self.client.get(reverse("inbox:connection")).content.decode()
         self.assertIn('id="helper-update"', body)
-        self.assertIn("Update helper now", body)
+        self.assertIn("Update Nyro now", body)
         # the manual setup is still on the page for helpers that cannot update
         self.assertIn('id="helper-curl"', body)

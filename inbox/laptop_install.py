@@ -83,14 +83,14 @@ def bundle_zip():
 def mac_script(site, port=18765):
     check_site(site)
     return f"""#!/bin/bash
-# Streak Saver laptop setup. Safe to run again: it updates the helper.
+# Streak Saver laptop setup. Safe to run again: it updates Nyro.
 [ -t 0 ] || exec </dev/tty  # piped from curl: read answers from the keyboard
 SITE="{site}"
 DEST="$HOME/StreakSaverLaptop"
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 fail() {{ echo; echo "$1"; read -r -p "Press Enter to close. " _; exit 1; }}
 if ! command -v uv >/dev/null 2>&1; then
-  echo "The helper needs uv, a free tool from Astral, and it is not installed."
+  echo "Nyro needs uv, a free tool from Astral, and it is not installed."
   echo "I can install it with uv's own installer:"
   echo "  curl -LsSf {UV_SH} | sh"
   read -r -p "Install uv now? [y/N] " ANSWER
@@ -103,9 +103,9 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 TMP="$(mktemp -d)" || fail "Could not make a temporary folder."
 curl -fsSL "$SITE/inbox/laptop/bundle.zip" -o "$TMP/bundle.zip" || \\
-  fail "Could not download the helper from $SITE."
+  fail "Could not download Nyro from $SITE."
 mkdir -p "$DEST" && unzip -oq "$TMP/bundle.zip" -d "$DEST" || \\
-  fail "Could not unpack the helper into $DEST."
+  fail "Could not unpack Nyro into $DEST."
 rm -rf "$TMP"
 cd "$DEST" || fail "Could not open $DEST."
 uv run --group laptop python laptop/helper.py install --site "$SITE"{_port_args(port)}
@@ -117,14 +117,14 @@ def windows_script(site, port=18765):
     check_site(site)
     return (
         "@echo off\r\n"
-        "rem Streak Saver laptop setup. Safe to run again: it updates the helper.\r\n"
+        "rem Streak Saver laptop setup. Safe to run again: it updates Nyro.\r\n"
         f'set "SITE={site}"\r\n'
         'set "DEST=%LOCALAPPDATA%\\StreakSaverLaptop"\r\n'
         'set "ZIP=%TEMP%\\streak-saver-laptop.zip"\r\n'
         'set "PATH=%USERPROFILE%\\.local\\bin;%PATH%"\r\n'
         "where uv >nul 2>nul\r\n"
         "if not errorlevel 1 goto haveuv\r\n"
-        "echo The helper needs uv, a free tool from Astral. It is not installed.\r\n"
+        "echo Nyro needs uv, a free tool from Astral. It is not installed.\r\n"
         "echo I can install it with uv's own installer:\r\n"
         f'echo   powershell -ExecutionPolicy ByPass -c "irm {UV_PS1} ^| iex"\r\n'
         'set /p "ANSWER=Install uv now? [y/N] "\r\n'
@@ -150,7 +150,7 @@ def windows_script(site, port=18765):
         "pause\r\n"
         "exit /b 1\r\n"
         ":fail\r\n"
-        "echo Could not download or unpack the helper from %SITE%.\r\n"
+        "echo Could not download or unpack Nyro from %SITE%.\r\n"
         "pause\r\n"
         "exit /b 1\r\n"
     )

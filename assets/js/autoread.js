@@ -90,7 +90,7 @@
       window.sessionStorage.setItem(NOTICE, "1");
     } catch (e) { /* no storage: warn on every page load */ }
     toast(
-      "The helper on your laptop needs an update. Open Settings, press Check helper, then Update.",
+      "Nyro on your laptop needs an update. Open Settings, press Check Nyro, then Update.",
       true,
       { href: root.dataset.settings, text: "Open Settings" },
       15
