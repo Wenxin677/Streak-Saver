@@ -22,9 +22,10 @@ class FakeScan:
         if not hold:
             self.release.set()
 
-    def __call__(self, should_stop, say, profile=""):
+    def __call__(self, should_stop, say, profile="", background=False):
         self.should_stop = should_stop
         self.profile = profile
+        self.background = background
         say("login")
         self.started.set()
         self.release.wait(5)
@@ -137,6 +138,26 @@ class ScanTests(CoreCase):
         self.assertEqual(self.scan_with({"profile": "a1b2c3d4"}).status, 202)
         self.core.wait(5)
         self.assertEqual(self.fake.profile, "a1b2c3d4")
+
+    def test_a_scan_shows_the_window_unless_asked_for_the_background(self):
+        self.make_scan()
+        self.call("POST", "/scan")
+        self.core.wait(5)
+        self.assertFalse(self.fake.background)
+
+    def test_a_scan_can_run_off_the_screen(self):
+        self.make_scan()
+        self.assertEqual(self.scan_with({"background": True}).status, 202)
+        self.core.wait(5)
+        self.assertTrue(self.fake.background)
+        self.assertEqual(self.fake.profile, "")
+
+    def test_a_bad_background_flag_never_starts_a_scan(self):
+        self.make_scan()
+        for bad in ("yes", 1, None, ["x"]):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.scan_with({"background": bad}).status, 400)
+        self.assertFalse(hasattr(self.fake, "background"))
 
     def test_a_bad_profile_never_starts_a_scan(self):
         self.make_scan()

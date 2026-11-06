@@ -147,7 +147,11 @@
     if (!due || s.running || s.scanning || !s.can_scan) return;
     // A helper older than version 4 would read the first account's chats.
     if (PROFILE && (s.version || 0) < 4) return;
-    return call("POST", "/scan", PROFILE ? { profile: PROFILE } : undefined).then(function (started) {
+    // Off the screen: nothing pops up while the chats are read (older helpers
+    // ignore the flag and show the window as before).
+    var body = { background: true };
+    if (PROFILE) body.profile = PROFILE;
+    return call("POST", "/scan", body).then(function (started) {
       if (started.status === 202) poll();
     });
   }, function () { /* the helper is not running; stay quiet */ });

@@ -36,6 +36,14 @@ class InboxViewTests(TestCase):
         self.assertEqual(body.count("data-send-all"), 1)
         self.assertNotIn("data-send-chat", body)
 
+    def test_streak_chats_to_send_to_have_a_tick_box_others_do_not(self):
+        self.client.login(username="ana", password=PASSWORD)
+        body = self.client.get(reverse("inbox:inbox")).content.decode()
+        self.assertEqual(body.count("data-pick-send"), 1)
+        self.assertIn('value="@mia"', body)
+        other = self.client.get(reverse("inbox:inbox") + "?tab=other").content.decode()
+        self.assertNotIn("data-pick-send", other)
+
     def test_an_unknown_tab_shows_the_streaks(self):
         self.client.login(username="ana", password=PASSWORD)
         body = self.client.get(reverse("inbox:inbox") + "?tab=zzz").content.decode()

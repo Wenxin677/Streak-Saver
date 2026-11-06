@@ -325,6 +325,12 @@ def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
     out["failed"].extend(h for h in handles if h in wanted)
 
 
+SIGN_IN_AGAIN = (
+    "TikTok wants you to sign in again. Press Connect on the Settings page, "
+    "sign in in the window that opens, then send again."
+)
+
+
 def send_chats(
     profile,
     handles,
@@ -332,11 +338,15 @@ def send_chats(
     should_stop,
     *,
     emoji_only=False,
+    background=False,
     selectors=None,
     launcher=scan.launch,
 ):
     """Go through `handles`. Returns {sent, emoji, failed: [handle], problem}.
 
+    The window closes as soon as every chat in `handles` is done (or the run
+    ends early). With `background` it opens off the screen; nobody can sign in
+    there, so a signed-out window ends the run at once with SIGN_IN_AGAIN.
     Raises scan.ScanError (text safe to show) when the window cannot be used.
     """
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
@@ -345,12 +355,18 @@ def send_chats(
     sel = selectors or scan.load_selectors()
     out = {"sent": [], "emoji": [], "failed": [], "problem": ""}
     with sync_playwright() as pw:
-        context = launcher(pw, Path(profile))
+        context = launcher(pw, Path(profile), background=background)
+
+        def say(phase):
+            # Chats slow to show is not a sign-out; only a missing login is.
+            if background and phase == "login" and not scan._signed_in(context, sel):
+                raise scan.ScanError(SIGN_IN_AGAIN)
+
         try:
             page = context.pages[0] if context.pages else context.new_page()
             page.set_default_timeout(STEP_TIMEOUT_MS)
             page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000)
-            scan.wait_for_chats(page, context, sel, should_stop, lambda phase: None)
+            scan.wait_for_chats(page, context, sel, should_stop, say)
             send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out)
         except PlaywrightError as exc:
             if not (out["sent"] or out["emoji"] or out["failed"]):

@@ -32,8 +32,31 @@
 
   function handles() {
     var node = document.getElementById("send-all-handles");
-    try { return JSON.parse(node.textContent); } catch (e) { return []; }
+    var all = [];
+    try { all = JSON.parse(node.textContent); } catch (e) { return []; }
+    // Ticked chats (Streaks list) narrow the send to those; none ticked sends to all.
+    var ticked = picked();
+    return ticked.length ? all.filter(function (h) { return ticked.indexOf(h) !== -1; }) : all;
   }
+
+  function picked() {
+    var out = [];
+    document.querySelectorAll("[data-pick-send]:checked").forEach(function (box) { out.push(box.value); });
+    return out;
+  }
+
+  function relabel() {
+    if (working) return;
+    var n = picked().length;
+    buttons().forEach(function (b) {
+      b.dataset.base = b.dataset.base || b.textContent;
+      b.textContent = n ? "Send to " + n + " selected" : b.dataset.base;
+    });
+  }
+  document.addEventListener("change", function (event) {
+    if (event.target.closest && event.target.closest("[data-pick-send]")) relabel();
+  });
+  document.body.addEventListener("htmx:afterSettle", relabel);
 
   function call(base, method, path, token, body, seconds) {
     var controller = new AbortController();
@@ -93,6 +116,7 @@
     working = false;
     recorded.then(refresh).then(function () {
       busy(false);
+      relabel();
       if (last.problem && !sent) say(last.problem, true);
       else if (last.problem) say("Sent to " + sent + (failed ? ", " + failed + " could not be sent" : "") + ". " + last.problem, true);
       else if (failed) say("Sent to " + sent + ", " + failed + " could not be sent. Is the TikTok window signed in?", true);
