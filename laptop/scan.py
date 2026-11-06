@@ -82,11 +82,26 @@ ACTIVITY = re.compile(
 )
 
 
+# TikTok's own placeholder for a message it cannot show. It is never a name; a
+# chat whose only readable text is this has no name or @name to read.
+SYSTEM_TEXT = re.compile(r"this message type isn.t supported|download tiktok app", re.I)
+UNNAMED = "Unnamed chat"
+
+
+def unnamed(row):
+    """A chat with no profile link or @name whose name could not be read: the name
+    is TikTok's placeholder text, or blank on a row that has a picture."""
+    if row.get("link") or row.get("handle"):
+        return False
+    name = " ".join(INVISIBLE.sub("", row.get("name") or "").split())
+    return bool(SYSTEM_TEXT.search(name)) or (not name and bool(row.get("avatar")))
+
+
 def not_a_chat(row):
     """A row with no profile link or @name whose text is an activity line ("You
     shared a video") or has no letter or digit at all (a lone emoji: a message,
     not a name) is not a chat: it is a notification or a stray message."""
-    if row.get("link") or row.get("handle"):
+    if row.get("link") or row.get("handle") or unnamed(row):
         return False
     name = " ".join(INVISIBLE.sub("", row.get("name") or "").split())
     return bool(ACTIVITY.match(name)) or not any(c.isalnum() for c in name)
@@ -97,9 +112,16 @@ def display_name(row):
     characters, an activity line ("You sent a sticker") or a copy of the last
     message was read from the wrong place, so the @name or profile link is used
     instead."""
+    if unnamed(row):
+        return UNNAMED
     name = " ".join(INVISIBLE.sub("", row.get("name") or "").split())[:200]
     preview = " ".join((row.get("preview") or "").split())
-    if name and name != preview and not ACTIVITY.match(name):
+    if (
+        name
+        and not SYSTEM_TEXT.search(name)
+        and name != preview
+        and not ACTIVITY.match(name)
+    ):
         return name
     at = (row.get("handle") or "").strip()
     link = row.get("link") or ""
@@ -115,7 +137,7 @@ def chats_from_rows(rows):
     for row in rows:
         if not_a_chat(row):
             continue
-        name = (row.get("name") or "")[:200]
+        name = UNNAMED if unnamed(row) else (row.get("name") or "")[:200]
         handle = row.get("key") or chat_key(
             row.get("link", ""), row.get("handle", ""), name
         )
@@ -205,7 +227,7 @@ def _read_settled(page, sel, patient=True):
 
 
 def _row_key(row):
-    name = (row.get("name") or "")[:200]
+    name = UNNAMED if unnamed(row) else (row.get("name") or "")[:200]
     return chat_key(row.get("link", ""), row.get("handle", ""), name)
 
 

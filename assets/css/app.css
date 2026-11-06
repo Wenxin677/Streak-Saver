@@ -1262,7 +1262,8 @@ a.row.hoverable:hover { background: var(--soft); transform: translateX(4px); }
 .pick-chip span { display: inline-block; padding: 5px 11px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--ink-2); background: var(--soft); box-shadow: inset 0 0 0 1.5px var(--line); }
 .pick-chip input:checked + span { background: var(--views-soft); color: var(--views); box-shadow: inset 0 0 0 1.5px var(--views); }
 .pick-chip input:focus-visible + span { outline: 2px solid var(--views); outline-offset: 2px; }
-.pick-grid .undo-bar { grid-column: 1 / -1; display: grid; padding: 14px; }
+.pick-grid .undo-bar { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; padding: 16px 12px; border-radius: 18px; min-height: 100%; }
+.pick-grid .undo-bar .convo-text { max-width: 100%; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .pick-none { margin: 20px 0; text-align: center; color: var(--ink-3); }
 .pick-bar { position: sticky; bottom: 16px; z-index: 30; display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 20px; padding: 12px 14px 12px 20px; border-radius: 16px; background: var(--card); box-shadow: var(--shadow-up); }
 .pick-count { flex: 1; color: var(--ink-2); }

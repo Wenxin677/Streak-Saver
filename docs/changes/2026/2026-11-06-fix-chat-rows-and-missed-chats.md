@@ -15,7 +15,7 @@ Chats with no profile link are found by name, and their picture is remembered th
 - Matching by picture is used only for names that more than one chat has (a `name#2` key was seen in this run). A chat with a name of its own is found by its name.
 - The "could not be sent" toast names the chats (up to five) and says to press Send now again, then Read chats if they still fail. `POST /inbox/sends/` now also returns `failed_names` (only the account's own chats), so no names are added to the page; the toast is plain text.
 - Layout: rows with a tick box get a four-column grid (`.convo.pickable`); the flame tag and the status never wrap. On phones the flame, status and buttons sit under the name instead of a tall column. A ticked row is highlighted. The line under Send now is centred.
-- Helper version 15.
+- Helper version 16 (version 15 is the unnamed-chats change merged just before).
 
 ## Files touched
 `laptop/sender.py`, `laptop/helper.py` (version), `laptop/test_sender.py`, `inbox/views.py`, `inbox/tests/test_import.py`, `inbox/tests/test_accounts.py`, `templates/inbox/inbox.html`, `assets/js/send-all.js`, `assets/css/app.css`.

@@ -78,7 +78,8 @@ READ_ROWS = """
     // never a name.
     const previewText = text(row.querySelector(previewSel));
     const activity = /^(you\\s+)?(sent|shared|replied|reacted|liked|forwarded)\\b/i;
-    const wrong = (s) => !s || activity.test(s) || s === previewText;
+    const system = /this message type isn.t supported|download tiktok app/i;
+    const wrong = (s) => !s || activity.test(s) || system.test(s) || s === previewText;
     const notName = (s) => wrong(s) || flame.test(s) || /^\\d/.test(s);
     let name = text(row.querySelector(nameSel));
     // "ready" means the row's own name label has loaded; until then the row only
