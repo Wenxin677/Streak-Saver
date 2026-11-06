@@ -174,4 +174,4 @@ class ImportTargetTests(TestCase):
             "inbox:record_sends",
             {"account": self.first.pk, "sent": ["@mia"], "emoji": [], "failed": []},
         )
-        self.assertEqual(response.json(), {"count": 1})
+        self.assertEqual(response.json(), {"count": 1, "failed_names": []})

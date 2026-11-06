@@ -1310,6 +1310,21 @@ a.row.hoverable:hover { background: var(--soft); transform: translateX(4px); }
 .send-all-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; }
 .send-all-bar .muted { font-size: 14px; color: var(--ink-3); }
 .pick-send { width: 20px; height: 20px; flex: none; accent-color: var(--accent, currentColor); cursor: pointer; }
+/* A row with a tick box has one more column; without it the row wrapped and
+   the name, the flame and "Sent today" fell onto separate lines. */
+.convo.pickable { grid-template-columns: 20px 40px minmax(0, 1fr) auto; }
+.convo .tag, .convo .state { white-space: nowrap; }
+.send-all-bar .muted { flex-basis: 100%; text-align: center; }
+.convo:has(.pick-send:checked) { background: var(--soft); box-shadow: inset 3px 0 0 var(--accent, var(--ink)); }
+/* Phones: the flame, the status and the buttons go on one line under the name
+   instead of a tall column at the side. */
+@media (max-width: 720px) {
+  .convo { grid-template-columns: 40px minmax(0, 1fr); row-gap: 8px; }
+  .convo.pickable { grid-template-columns: 20px 40px minmax(0, 1fr); }
+  .convo .convo-meta { grid-column: 2 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 6px 10px; }
+  .convo.pickable .convo-meta { grid-column: 3 / -1; }
+  .convo .convo-meta .mark-streak { margin-left: auto; }
+}
 [data-send-all]:disabled { opacity: .7; cursor: progress; }
 .mark-streak { margin: 0; }
 

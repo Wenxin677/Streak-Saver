@@ -12,6 +12,7 @@ sticker button, and sends nothing.
 
 import traceback
 from pathlib import Path
+from urllib.parse import urlsplit
 
 try:
     from laptop import scan
@@ -203,6 +204,24 @@ def name_only(row):
     return not (row.get("link") or row.get("handle"))
 
 
+def picture(url):
+    """A chat's picture, the same however TikTok links to it.
+
+    TikTok signs picture links (the query changes), serves them from several
+    hosts and in several sizes (the part after "~"), and draws the list again
+    after a send, so one chat's link can change mid-run. The file path up to
+    "~" stays the same."""
+    if not url:
+        return ""
+    return urlsplit(url).path.split("~", 1)[0] or url
+
+
+def same_name(key):
+    """The name a key was made from: "Ann#2" -> "Ann"; other keys as they are."""
+    base, sep, n = key.rpartition("#")
+    return base if sep and base and n.isdigit() else key
+
+
 def wanted_on_screen(page, sel, wanted, state):
     """[(key, row index)] for the rows on screen whose key is still to send.
 
@@ -214,24 +233,32 @@ def wanted_on_screen(page, sel, wanted, state):
     on the page, but a chat that was sent to moves to the top and the numbers
     change under the rest. So the first time such a key is seen, the chat's
     picture is remembered, and from then on the chat is found by its picture. Two
-    chats with the same picture (or none) are still told apart by order."""
+    chats with the same picture (or none) are still told apart by order. Only
+    names that more than one chat has are matched by picture: a chat with a name
+    of its own is found by its name, even if its picture changed."""
     rows, settled = scan._read_settled(page, sel, state["patient"])
     state["patient"] = state["patient"] and settled
     snapshot = scan._snapshot_indexed(rows)
     who = state["who"]
+    shared = state["shared"]
     for key, row, _ in snapshot:
-        if name_only(row) and row.get("avatar") and key not in who:
-            who[key] = row["avatar"]
+        if not name_only(row):
+            continue
+        if same_name(key) != key:
+            shared.add(same_name(key))
+        avatar = picture(row.get("avatar"))
+        if avatar and key not in who:
+            who[key] = avatar
     counts = {}
     for avatar in who.values():
         counts[avatar] = counts.get(avatar, 0) + 1
     owner = {a: k for k, a in who.items() if counts[a] == 1}
     hits = []
     for key, row, index in snapshot:
-        if name_only(row):
-            avatar = row.get("avatar") or ""
-            if avatar in owner:
-                key = owner[avatar]
+        if name_only(row) and same_name(key) in shared:
+            mine = owner.get(picture(row.get("avatar")))
+            if mine and same_name(mine) == same_name(key):
+                key = mine
             elif key in who and counts[who[key]] == 1:
                 continue  # that key belongs to a chat with another picture
         if key in wanted:
@@ -310,6 +337,7 @@ def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
         "who": {},
         "retried": set(),
         "later": set(),
+        "shared": set(),
     }
     for _ in range(MAX_PASSES):
         tried = state["tried"]

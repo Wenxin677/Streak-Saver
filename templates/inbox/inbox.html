@@ -26,7 +26,7 @@
   <div class="narrow stack">
     <section class="card pad list-card" id="chat-list" aria-label="{% if tab == 'other' %}Chats without a streak{% elif tab == 'all' %}All chats{% else %}Chats with a streak{% endif %}">
       {% for chat in chats %}
-        <div class="convo rise{% if chat.unread %} unread{% endif %}">
+        <div class="convo rise{% if chat.unread %} unread{% endif %}{% if chat.handle in send_handles %} pickable{% endif %}">
           {% if chat.handle in send_handles %}<input type="checkbox" class="pick-send" data-pick-send value="{{ chat.handle }}" aria-label="Send only to {{ chat.name }}">{% endif %}
           <span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}{% if chat.avatar_url %}<img src="{{ chat.avatar_url }}" alt="" width="40" height="40" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
           <span class="convo-text"><b>{{ chat.name }}{% if chat.is_group %} <span class="tag group">Group</span>{% endif %}</b><small>{{ chat.preview }}</small></span>

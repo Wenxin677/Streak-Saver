@@ -101,9 +101,18 @@
     return Promise.resolve();
   }
 
+  // The chats that were not sent, by name (the site looks the names up), so the
+  // owner knows which to check.
+  function names(list) {
+    var shown = list.slice(0, 5);
+    if (list.length > 5) shown.push("and " + (list.length - 5) + " more");
+    return shown.join(", ");
+  }
+
   function finish(box, last) {
     var sent = (last.sent_handles || []).length + (last.emoji_handles || []).length;
     var failed = (last.failed_handles || []).length;
+    var which = "";
     var recorded = Promise.resolve();
     if (sent || failed) {
       recorded = fetch(box.sends, {
@@ -111,6 +120,9 @@
         credentials: "same-origin",
         headers: { "Content-Type": "application/json", "X-CSRFToken": box.csrf },
         body: JSON.stringify({ account: box.account, sent: last.sent_handles || [], emoji: last.emoji_handles || [], failed: last.failed_handles || [] })
+      }).then(function (r) { return r.json(); }).then(function (data) {
+        var list = data && Array.isArray(data.failed_names) ? data.failed_names : [];
+        if (list.length) which = " (" + names(list) + ")";
       }).catch(function () { /* sent; only the page note is missing */ });
     }
     working = false;
@@ -118,8 +130,8 @@
       busy(false);
       relabel();
       if (last.problem && !sent) say(last.problem, true);
-      else if (last.problem) say("Sent to " + sent + (failed ? ", " + failed + " could not be sent" : "") + ". " + last.problem, true);
-      else if (failed) say("Sent to " + sent + ", " + failed + " could not be sent. Is the TikTok window signed in?", true);
+      else if (last.problem) say("Sent to " + sent + (failed ? ", " + failed + " could not be sent" + which : "") + ". " + last.problem, true);
+      else if (failed) say("Sent to " + sent + ", " + failed + " could not be sent" + which + ". Press Send now again to retry them; if they still fail, press Read chats on Settings.", true);
       else say("Sent \u{1F525} to " + sent + " chat" + (sent === 1 ? "" : "s") + ".");
     });
   }
