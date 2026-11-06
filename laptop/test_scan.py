@@ -203,6 +203,38 @@ class NameTests(unittest.TestCase):
         self.assertEqual(self.name(name="Youssef", link="x"), "Youssef")
 
 
+class UnnamedChatTests(unittest.TestCase):
+    PLACEHOLDER = (
+        "This message type isn\u2019t supported. "
+        "Download TikTok app to view this message."
+    )
+
+    def row(self, **kw):
+        return {
+            "name": self.PLACEHOLDER,
+            "preview": self.PLACEHOLDER,
+            "avatar": "",
+            **kw,
+        }
+
+    def test_placeholder_text_is_not_a_name_and_the_chat_is_kept(self):
+        chats = scan.chats_from_rows([self.row()])
+        self.assertEqual([c["name"] for c in chats], ["Unnamed chat"])
+        self.assertEqual([c["handle"] for c in chats], ["Unnamed chat"])
+
+    def test_several_unnamed_chats_are_kept_apart(self):
+        rows = [(k, r) for k, r, _ in scan._snapshot_indexed([self.row(), self.row()])]
+        self.assertEqual([k for k, _ in rows], ["Unnamed chat", "Unnamed chat#2"])
+
+    def test_a_link_still_names_the_chat(self):
+        self.assertEqual(scan.display_name(self.row(link="mia")), "@mia")
+
+    def test_a_blank_name_with_a_picture_is_kept(self):
+        row = {"name": "", "avatar": "https://p16.tiktokcdn.com/a.jpg"}
+        self.assertEqual(scan.display_name(row), "Unnamed chat")
+        self.assertFalse(scan.not_a_chat(row))
+
+
 class ActivityNamePageTests(unittest.TestCase):
     def test_a_last_message_in_the_name_place_is_not_read_as_the_name(self):
         from playwright.sync_api import sync_playwright
