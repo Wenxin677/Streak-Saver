@@ -353,7 +353,7 @@ class UpdateRouteTests(CoreCase):
 
     def test_a_refusal_shows_its_fixed_text_and_frees_the_helper(self):
         self.outcome = updater.UpdateError(
-            "The helper bundle holds an unexpected file. Refused."
+            "The Nyro bundle holds an unexpected file. Refused."
         )
         self.make_core()
         response = self.update()

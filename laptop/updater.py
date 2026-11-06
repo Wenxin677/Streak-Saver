@@ -1,6 +1,6 @@
 """Replace the helper's own code with the newest copy from the site (ADR-0012).
 
-The Settings page's "Update helper now" button asks the running helper to call
+The Settings page's "Update Nyro now" button asks the running helper to call
 `apply`. Nothing is taken from the request: the source is only the site address
 the helper was installed with. The order is the safety:
 
@@ -92,14 +92,14 @@ def fetch(site, opener=None):
     try:
         with opener.open(site + BUNDLE_PATH, timeout=FETCH_SECONDS) as response:
             if response.status != 200:
-                raise UpdateError("The site did not give the new helper.")
+                raise UpdateError("The site did not give the new Nyro.")
             data = response.read(MAX_ZIP + 1)
     except UpdateError:
         raise
     except (OSError, ValueError, http.client.HTTPException) as exc:
-        raise UpdateError("Could not download the new helper from the site.") from exc
+        raise UpdateError("Could not download the new Nyro from the site.") from exc
     if len(data) > MAX_ZIP:
-        raise UpdateError("The new helper download was too large. Refused.")
+        raise UpdateError("The new Nyro download was too large. Refused.")
     return data
 
 
@@ -109,9 +109,9 @@ def read_bundle(data):
         archive = zipfile.ZipFile(io.BytesIO(data))
         infos = archive.infolist()
     except (zipfile.BadZipFile, OSError) as exc:
-        raise UpdateError("The download is not a valid helper bundle.") from exc
+        raise UpdateError("The download is not a valid Nyro bundle.") from exc
     if len(infos) > MAX_FILES:
-        raise UpdateError("The helper bundle has too many files. Refused.")
+        raise UpdateError("The Nyro bundle has too many files. Refused.")
     files, total = {}, 0
     for info in infos:
         name = info.filename
@@ -122,23 +122,23 @@ def read_bundle(data):
             or info.is_dir()
             or stat.S_IFMT(mode) not in (0, stat.S_IFREG)
         ):
-            raise UpdateError("The helper bundle holds an unexpected file. Refused.")
+            raise UpdateError("The Nyro bundle holds an unexpected file. Refused.")
         total += info.file_size
         if total > MAX_UNPACKED:
-            raise UpdateError("The helper bundle is too large unpacked. Refused.")
+            raise UpdateError("The Nyro bundle is too large unpacked. Refused.")
         try:
             files[name] = archive.read(info)
         except (zipfile.BadZipFile, OSError, RuntimeError) as exc:
-            raise UpdateError("The download is not a valid helper bundle.") from exc
+            raise UpdateError("The download is not a valid Nyro bundle.") from exc
     if any(name not in files for name in REQUIRED):
-        raise UpdateError("The helper bundle is missing a file. Refused.")
+        raise UpdateError("The Nyro bundle is missing a file. Refused.")
     return files
 
 
 def bundle_version(files):
     match = _VERSION.search(files["laptop/helper.py"].decode("utf-8", "replace"))
     if not match:
-        raise UpdateError("The helper bundle has no version number. Refused.")
+        raise UpdateError("The Nyro bundle has no version number. Refused.")
     return int(match.group(1))
 
 
@@ -163,10 +163,10 @@ def selftest(folder, expected, run=subprocess.run, python=sys.executable):
             cwd=str(folder),
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        raise UpdateError("The new helper did not start. Nothing was changed.") from exc
+        raise UpdateError("The new Nyro did not start. Nothing was changed.") from exc
     if done.returncode != 0 or done.stdout.strip() != str(expected):
         raise UpdateError(
-            "The new helper did not pass its start-up check. Nothing was changed."
+            "The new Nyro did not pass its start-up check. Nothing was changed."
         )
 
 
@@ -200,7 +200,7 @@ def swap(root, files):
         for name in files:
             (root / (name + ".new")).unlink(missing_ok=True)
         raise UpdateError(
-            "Could not replace the helper's files. Nothing was changed."
+            "Could not replace Nyro's files. Nothing was changed."
         ) from exc
 
 
@@ -212,7 +212,7 @@ def apply(root, site, current, *, fetch_fn=fetch, selftest_fn=selftest):
     """
     if not is_installed_copy(root):
         raise UpdateError(
-            "This helper runs from a project folder, not the installed copy. "
+            "This copy of Nyro runs from a project folder, not the installed copy. "
             "Update it with git instead."
         )
     files = read_bundle(fetch_fn(site))

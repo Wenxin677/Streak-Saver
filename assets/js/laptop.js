@@ -108,12 +108,12 @@
     macBox.hidden = macBox.hidden || !!(update && canUpdate);
     winBox.hidden = winBox.hidden || !!(update && canUpdate);
     document.getElementById("helper-setup-title").textContent =
-      update ? "Update the helper" : "Set up the helper";
+      update ? "Update Nyro" : "Set up Nyro";
     document.getElementById("helper-setup-text").textContent = update && canUpdate
-      ? "Your helper is older than this site. Press Update helper now; this page tells you when it is done."
+      ? "Nyro is older than this site. Press Update Nyro now; this page tells you when it is done."
       : update
-      ? "Your helper is older than this site. Run the setup once; it replaces the helper with the newest one and keeps your settings. This page notices when it is done."
-      : "The helper is not set up on this laptop yet. Run the setup once; it starts the helper whenever you log in. This page notices when it is done.";
+      ? "Nyro is older than this site. Run the setup once; it replaces Nyro with the newest one and keeps your settings. This page notices when it is done."
+      : "Nyro is not set up on this laptop yet. Run the setup once; it starts Nyro whenever you log in. This page notices when it is done.";
   }
 
   // After the owner starts the setup, look for the helper every 3 seconds (10 minutes
@@ -131,7 +131,7 @@
       if (note) note.textContent = text;
     }
     function step() {
-      if (Date.now() > until) { done("Did not see the helper yet. Press Check helper after the setup finishes."); return; }
+      if (Date.now() > until) { done("Did not see Nyro yet. Press Check Nyro after the setup finishes."); return; }
       var ask = input.value.trim()
         ? call("GET", "/status", undefined, false, 4)
         : call("GET", "/pair", undefined, true, 4);
@@ -140,7 +140,7 @@
           input.value = res.data.token;
           save(res.data.token);
         } else if (res.status !== 200) {
-          done("The helper answered but did not pair. Press Check helper.");
+          done("Nyro answered but did not pair. Press Check Nyro.");
           return;
         }
         if (res.data && !res.data.token && (res.data.version || 0) < WANT) {
@@ -149,8 +149,8 @@
         }
         checkHelper(true).then(function () {
           var good = stateEl && stateEl.dataset.state === "ok";
-          done(good ? "Helper found." : "Found the helper, but it is not ready. See the line above.");
-          if (good) show("Helper found. Next: press Connect in step 2.", "ok");
+          done(good ? "Nyro found." : "Found Nyro, but it is not ready. See the line above.");
+          if (good) show("Nyro found. Next: press Connect in step 2.", "ok");
         });
       }, function () { watching = setTimeout(step, 3000); });
     }
@@ -171,19 +171,19 @@
   }
   function outdated(canUpdate) {
     revealSetup(true, canUpdate);
-    if (stateEl) fill(stateEl, canUpdate ? "Out of date. Press Update helper now below." : "Out of date. Run the setup below, then Check helper again.", "error");
-    show("The helper on this laptop is out of date. Use the update in step 1, then try again.", "error");
+    if (stateEl) fill(stateEl, canUpdate ? "Out of date. Press Update Nyro now below." : "Out of date. Run the setup below, then Check Nyro again.", "error");
+    show("Nyro on this laptop is out of date. Use the update in step 1, then try again.", "error");
   }
   function notRunning() {
     revealSetup(false);
     if (stateEl) fill(stateEl, "Not reachable. It is not running or not set up on this laptop.", "error");
-    show(["Cannot reach the helper, so it is not set up on this laptop yet. Press ",
+    show(["Cannot reach Nyro, so it is not set up on this laptop yet. Press ",
       "the setup steps below, run them once, ",
       "then press Connect. (Running by hand instead: ",
       { code: box.dataset.start }, ".)"], "error");
   }
   function notPaired() {
-    show(["The helper did not let this browser connect (you pressed Don't allow, or the prompt was missed). ",
+    show(["Nyro did not let this browser connect (you pressed Don't allow, or the prompt was missed). ",
       "Press Connect again and choose Allow on the prompt that appears on your laptop."], "error");
   }
   function wrongToken() {
@@ -286,13 +286,13 @@
       call("GET", "/scan").then(function (res) {
         if (res.status === 403) { busy(false); wrongToken(); return; }
         var d = res.data;
-        if (res.status !== 200 || !d) { busy(false); show("The helper gave an unexpected answer.", "error"); return; }
+        if (res.status !== 200 || !d) { busy(false); show("Nyro gave an unexpected answer.", "error"); return; }
         if (d.running) { show(PHASES[d.phase] || PHASES.opening, "busy"); pollScan(); return; }
         if (d.chats && d.chats.length) sendChats(d.chats, d.stats);
         else { busy(false); show(d.problem || "No chats were read.", "error"); }
       }, function () {
         busy(false);
-        show("Lost contact with the helper. Is the laptop awake and the helper still running?", "error");
+        show("Lost contact with Nyro. Is the laptop awake and Nyro still running?", "error");
       });
     }, 2000);
   }
@@ -315,7 +315,7 @@
             revealSetup(true);
             show(["The laptop packages are missing. Run the setup in step 1 again, or run ",
               { code: "uv sync --group laptop" }, "."], "error");
-          } else show((res.data && res.data.error) || "The helper refused the request.", "error");
+          } else show((res.data && res.data.error) || "Nyro refused the request.", "error");
         }, function () { busy(false); notRunning(); });
       });
     });
@@ -331,10 +331,10 @@
         busy(false);
         if (res.status === 200 && res.data && res.data.last) finished(res.data.last);
         else if (res.status === 403) wrongToken();
-        else show("The run ended without a result. Look at the helper's window.", "error");
+        else show("The run ended without a result. Look at Nyro's window.", "error");
       }, function () {
         busy(false);
-        show("Lost contact with the helper. Is the laptop awake and the helper still running?", "error");
+        show("Lost contact with Nyro. Is the laptop awake and Nyro still running?", "error");
       });
     }, 2000);
   }
@@ -349,7 +349,7 @@
     var what = emoji ? "the flame emoji" : "the sticker";
     if (!dryRun && !window.confirm("This opens TikTok in a window and sends " + what + " to " + handles.length + " streak chat(s). Continue?")) return;
     busy(true);
-    show("Checking the helper...", "busy");
+    show("Checking Nyro...", "busy");
     ensureToken().then(function (ok) {
       if (!ok) { busy(false); return; }
       return profileOk().then(function (fine) {
@@ -361,7 +361,7 @@
           if (res.status === 202 || res.status === 409) poll();
           else if (res.status === 403) { busy(false); wrongToken(); }
           else if (res.status === 422 && res.data && res.data.missing) { busy(false); outdated(); }
-          else { busy(false); show((res.data && res.data.error) || "The helper refused the request.", "error"); }
+          else { busy(false); show((res.data && res.data.error) || "Nyro refused the request.", "error"); }
         }, function () { busy(false); notRunning(); });
       });
     });
@@ -374,17 +374,17 @@
     var btn = document.getElementById("helper-update");
     function say(text) { if (note) { note.hidden = false; note.textContent = text; } }
     function failed(text) { btn.disabled = false; say(text); }
-    if (!input.value.trim()) { say("Not connected. Press Check helper first."); return; }
+    if (!input.value.trim()) { say("Not connected. Press Check Nyro first."); return; }
     btn.disabled = true;
-    say("Updating the helper...");
+    say("Updating Nyro...");
     call("POST", "/update", undefined, false, 60).then(function (res) {
       if (res.status === 403) { btn.disabled = false; wrongToken(); return; }
-      if (res.status !== 200) { failed((res.data && res.data.error) || "The helper refused the update. Use the setup file instead."); return; }
+      if (res.status !== 200) { failed((res.data && res.data.error) || "Nyro refused the update. Use the setup file instead."); return; }
       if (!res.data || !res.data.updated) { btn.disabled = false; say("Already up to date."); checkHelper(true); return; }
-      say("Installed. Restarting the helper...");
+      say("Installed. Restarting Nyro...");
       var until = Date.now() + 60000;
       (function wait() {
-        if (Date.now() > until) { failed("The helper did not come back. Press Check helper, or run the setup file."); return; }
+        if (Date.now() > until) { failed("Nyro did not come back. Press Check Nyro, or run the setup file."); return; }
         call("GET", "/status", undefined, false, 4).then(function (r) {
           if (r.status === 200 && r.data && (r.data.version || 0) >= WANT) {
             btn.disabled = false;
@@ -392,7 +392,7 @@
           } else { setTimeout(wait, 2000); }
         }, function () { setTimeout(wait, 2000); });
       })();
-    }, function () { failed("Could not reach the helper. Press Check helper."); });
+    }, function () { failed("Could not reach Nyro. Press Check Nyro."); });
   }
   var updateBtn = document.getElementById("helper-update");
   if (updateBtn) updateBtn.addEventListener("click", updateHelper);
@@ -403,17 +403,17 @@
     if (stateEl) fill(stateEl, "Checking...", "busy");
     var ready = quiet ? Promise.resolve(!!input.value.trim()) : ensureToken();
     return ready.then(function (ok) {
-      if (!ok) { if (stateEl) fill(stateEl, quiet ? "Not checked yet. Press Check helper." : "Not connected. See the message below.", quiet ? "" : "error"); return; }
+      if (!ok) { if (stateEl) fill(stateEl, quiet ? "Not checked yet. Press Check Nyro." : "Not connected. See the message below.", quiet ? "" : "error"); return; }
       return call("GET", "/status").then(function (res) {
-        if (res.status === 403) { wrongToken(); if (stateEl) fill(stateEl, "Not paired with this browser. Press Check helper to pair.", "error"); return; }
+        if (res.status === 403) { wrongToken(); if (stateEl) fill(stateEl, "Not paired with this browser. Press Check Nyro to pair.", "error"); return; }
         var d = res.data;
-        if (res.status !== 200 || !d) { if (stateEl) fill(stateEl, "The helper gave an unexpected answer.", "error"); return; }
+        if (res.status !== 200 || !d) { if (stateEl) fill(stateEl, "Nyro gave an unexpected answer.", "error"); return; }
         if ((d.version || 0) < WANT) { outdated(!!d.can_update); return; }
         var can = d.can_scan && d.can_send ? "ready to read chats and send" : "its laptop packages are missing, run the setup again";
         if (!(d.can_scan && d.can_send)) revealSetup(true);
         else if (setupBox) setupBox.hidden = true;
         fill(stateEl, "Running, up to date (version " + d.version + "), " + can + ".", d.can_scan && d.can_send ? "ok" : "error");
-      }, function () { quiet ? (stateEl && fill(stateEl, "Not reachable. Press Check helper for steps.", "error")) : notRunning(); });
+      }, function () { quiet ? (stateEl && fill(stateEl, "Not reachable. Press Check Nyro for steps.", "error")) : notRunning(); });
     });
   }
 
@@ -423,20 +423,20 @@
     call("POST", "/stop").then(function (res) {
       if (res.status === 403) { busy(false); wrongToken(); return; }
       if (res.status === 200) { busy(false); show("Nothing is running.", "ok"); return; }
-      if (res.status !== 202) show((res.data && res.data.error) || "The helper refused the request.", "error");
+      if (res.status !== 202) show((res.data && res.data.error) || "Nyro refused the request.", "error");
       // On 202 the poll in progress reports the stopped run.
     }, function () { busy(false); notRunning(); });
   }
 
   function quit() {
     if (!input.value.trim()) { show("Not connected. Press Connect first.", "error"); return; }
-    if (!window.confirm("Close the helper? A run in progress is stopped first. It stays off until you next log in or double-click the installer.")) return;
+    if (!window.confirm("Close Nyro? A run in progress is stopped first. It stays off until you next log in or double-click the installer.")) return;
     clearTimeout(timer);
     call("POST", "/quit").then(function (res) {
       busy(false);
-      if (res.status === 202) show("Helper closed. It starts again when you next log in, or double-click the installer.", "ok");
+      if (res.status === 202) show("Nyro closed. It starts again when you next log in, or double-click the installer.", "ok");
       else if (res.status === 403) wrongToken();
-      else show((res.data && res.data.error) || "The helper refused the request.", "error");
+      else show((res.data && res.data.error) || "Nyro refused the request.", "error");
     }, function () { busy(false); notRunning(); });
   }
 
@@ -446,7 +446,7 @@
   quitBtn.addEventListener("click", quit);
   testBtn.addEventListener("click", function () { start(true); });
   checkBtn.addEventListener("click", function () { checkHelper(false); });
-  // Help buttons: "check" jumps to Start here and runs the check; "forget" drops the pairing.
+  // Help buttons: "check" jumps to Download Nyro and runs the check; "forget" drops the pairing.
   box.addEventListener("click", function (event) {
     var btn = event.target.closest("[data-action]");
     if (!btn) return;

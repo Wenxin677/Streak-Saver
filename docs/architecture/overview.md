@@ -5,7 +5,7 @@
 
 ## 1. What it does
 
-1. Keeps a list of the chats of **one TikTok account** per user. The list comes from the **laptop helper**: a browser window on the owner's laptop where the owner signs in to TikTok, which reads the chat list.
+1. Keeps a list of the chats of **one TikTok account** per user. The list comes from the **laptop helper**, called **Nyro** in the app: a browser window on the owner's laptop where the owner signs in to TikTok, which reads the chat list.
 2. The owner marks the chats that have a **streak** (TikTok's web page shows no flame).
 3. On **Send now** the laptop helper sends **one fire emoji** (or a sticker) to every marked chat that has not had one today, from that same window, and the page tells the site what went out.
 
@@ -21,7 +21,7 @@ The structure is copied from the Computer Science A project (Simplified Business
 flowchart LR
     U[Owner<br/>browser] -- pages --> W[Web service<br/>Django + gunicorn]
     W --> DB[(Postgres)]
-    U -- fetch, 127.0.0.1 --> H[Laptop helper<br/>laptop/helper.py]
+    U -- fetch, 127.0.0.1 --> H[Nyro, the laptop helper<br/>laptop/helper.py]
     H -- visible browser window,<br/>owner signed in --> T[TikTok Messages page]
     U -- chat list, send results --> W
 ```

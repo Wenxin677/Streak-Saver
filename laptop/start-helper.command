@@ -8,4 +8,4 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 1
 fi
 uv run --group laptop python laptop/helper.py
-read -r -p "The helper has stopped. Press Enter to close. " _
+read -r -p "Nyro has stopped. Press Enter to close. " _
