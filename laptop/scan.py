@@ -189,6 +189,8 @@ ACTIVITY = re.compile(
 # chat whose only readable text is this has no name or @name to read.
 SYSTEM_TEXT = re.compile(r"this message type isn.t supported|download tiktok app", re.I)
 UNNAMED = "Unnamed chat"
+# Key prefix of a chat named only by symbols; inbox/services.py keeps these.
+SYMBOL_KEY = "~"
 
 
 def unnamed(row):
@@ -200,11 +202,20 @@ def unnamed(row):
     return bool(SYSTEM_TEXT.search(name)) or (not name and bool(row.get("avatar")))
 
 
+def symbol_name(row):
+    """A chat named only by symbols ("^.^", a lone emoji) with no link or @name:
+    its name was read from the row's own name label, so it is a real name."""
+    if row.get("link") or row.get("handle") or not row.get("labeled"):
+        return False
+    name = " ".join(INVISIBLE.sub("", row.get("name") or "").split())
+    return bool(name) and not any(c.isalnum() for c in name)
+
+
 def not_a_chat(row):
     """A row with no profile link or @name whose text is an activity line ("You
     shared a video") or has no letter or digit at all (a lone emoji: a message,
     not a name) is not a chat: it is a notification or a stray message."""
-    if row.get("link") or row.get("handle") or unnamed(row):
+    if row.get("link") or row.get("handle") or unnamed(row) or symbol_name(row):
         return False
     name = " ".join(INVISIBLE.sub("", row.get("name") or "").split())
     return bool(ACTIVITY.match(name)) or not any(c.isalnum() for c in name)
@@ -251,10 +262,7 @@ def chats_from_rows(rows, ids=None):
     for row in rows:
         if not_a_chat(row):
             continue
-        name = UNNAMED if unnamed(row) else (row.get("name") or "")[:200]
-        handle = row.get("key") or chat_key(
-            row.get("link", ""), row.get("handle", ""), name
-        )
+        handle = row.get("key") or _row_key(row)
         if not handle or handle in seen:
             continue
         seen.add(handle)
@@ -343,6 +351,8 @@ def _read_settled(page, sel, patient=True):
 
 def _row_key(row):
     name = UNNAMED if unnamed(row) else (row.get("name") or "")[:200]
+    if symbol_name(row):
+        name = SYMBOL_KEY + name[:199]  # keeps the server from dropping it
     return chat_key(row.get("link", ""), row.get("handle", ""), name)
 
 

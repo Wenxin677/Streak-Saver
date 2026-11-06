@@ -61,7 +61,7 @@ ACTIVITY = re.compile(
 def not_a_chat(handle):
     """True for a key that is an activity line or has no letter or digit (a lone
     emoji, with or without the "#2" that keeps same-named chats apart)."""
-    if handle.startswith("@"):
+    if handle.startswith(("@", "~")):  # "~" marks a chat named only by symbols
         return False
     text = re.sub(r"#\d+$", "", handle).strip()
     return bool(ACTIVITY.match(handle.strip())) or not any(c.isalnum() for c in text)
