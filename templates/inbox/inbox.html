@@ -8,7 +8,7 @@
     <p class="lead">{% if tiktok_account_count > 1 %}<b>{{ account.label }}</b>. {% endif %}{% if account.checked_at %}Last checked {{ account.checked_at|timesince }} ago.{% else %}Not checked yet.{% endif %}</p>
   </section>
   <div class="narrow stack">
-    {% if account.linked %}<p class="help">TikTok's web page does not show streaks. <a href="?tab=all">Pick which chats have a streak</a>, or press Connect on <a href="{% url 'inbox:connection' %}">Settings</a> to read your chats again.</p>{% endif %}
+    {% if account.linked %}<p class="help">TikTok's web page does not show streaks. <a href="?tab=all">Pick which chats have a streak</a>, or press Read chats on <a href="{% url 'inbox:connection' %}">Settings</a> to read your chats again.</p>{% endif %}
     {% if new_total %}<div class="alert-new" role="status"><b>{{ new_total }} new chat{{ new_total|pluralize }}</b> since the last read. <a href="?tab=all">Pick which {{ new_total|pluralize:"has,have" }} a streak</a>.</div>{% endif %}
     <nav class="seg compact" aria-label="Filter">
       <a href="{% url 'inbox:inbox' %}"{% if tab == 'streaks' %} aria-current="page"{% endif %}>Streaks <span class="n">{{ streak_total }}</span></a>

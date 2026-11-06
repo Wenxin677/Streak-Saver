@@ -131,7 +131,7 @@
         if (d.running && d.phase === "login") {
           // Signed out of TikTok: do not leave a window waiting; say what to do.
           call("POST", "/stop").catch(function () { /* nothing to undo */ });
-          toast("TikTok needs you to sign in again. Press Connect on Settings.", true);
+          toast("TikTok needs you to sign in again. Press Read chats on Settings.", true);
           return;
         }
         if (d.running) { if (Date.now() < deadline) poll(); return; }

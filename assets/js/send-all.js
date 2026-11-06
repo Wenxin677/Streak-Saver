@@ -62,10 +62,10 @@
     say("Look at your laptop: choose Allow on the Streak Saver prompt.");
     return call(base, "GET", "/pair", "", undefined, 75).then(function (res) {
       if (res.status === 200 && res.data && res.data.token) { save(res.data.token); return res.data.token; }
-      fail("Nyro did not let this browser connect. Press Connect on Settings, then try again.");
+      fail("Nyro did not let this browser connect. Press Read chats on Settings, then try again.");
       return "";
     }, function () {
-      fail("Cannot reach Nyro on this laptop. Open Settings and press Connect first.");
+      fail("Cannot reach Nyro on this laptop. Open Settings and press Check Nyro.");
       return "";
     });
   }
@@ -117,7 +117,7 @@
       call(box.base, "GET", "/status", tok).then(function (res) {
         if (res.status === 200 && res.data && res.data.running) { poll(box, tok); return; }
         if (res.status === 200 && res.data && res.data.last) { finish(box, res.data.last); return; }
-        if (res.status === 403) { save(""); fail("Nyro no longer trusts this browser. Press Connect on Settings."); return; }
+        if (res.status === 403) { save(""); fail("Nyro no longer trusts this browser. Press Read chats on Settings."); return; }
         fail("The send ended without a result. Look at Nyro's window.");
       }, function () {
         fail("Lost contact with Nyro. Is the laptop awake and Nyro still running?");
@@ -144,15 +144,15 @@
         if (!ok) { fail("Nyro on this laptop is out of date for a second account. Open Settings and press Check Nyro, then Update."); return; }
         return call(box.base, "POST", "/run", tok, body).then(function (res) {
         if (res.status === 202) { say("Sending in the TikTok window. Leave it open."); poll(box, tok); return; }
-        if (res.status === 403) { save(""); fail("Nyro no longer trusts this browser. Press Connect on Settings."); }
+        if (res.status === 403) { save(""); fail("Nyro no longer trusts this browser. Press Read chats on Settings."); }
         else if (res.status === 409) fail("Nyro is busy with another run. Try again in a minute.");
         else if (res.status === 422 && res.data && res.data.missing) fail("Nyro on this laptop is out of date. Open Settings and press Check Nyro, then Update.");
         else fail((res.data && res.data.error) || "Nyro refused the request (it may be out of date: run the setup again).");
       }, function () {
-        fail("Cannot reach Nyro on this laptop. Open Settings and press Connect first.");
+        fail("Cannot reach Nyro on this laptop. Open Settings and press Check Nyro.");
         });
       }, function () {
-        fail("Cannot reach Nyro on this laptop. Open Settings and press Connect first.");
+        fail("Cannot reach Nyro on this laptop. Open Settings and press Check Nyro.");
       });
     });
   }
