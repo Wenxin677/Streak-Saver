@@ -1,7 +1,7 @@
 # Laptop bot (pyautogui)
 
 - Status: experimental, not yet run on a real screen
-- Last updated: 2026-11-05
+- Last updated: 2026-11-06
 
 ## What it is
 `laptop/streak_bot.py` runs on the owner's laptop, outside the server. It opens TikTok's Messages page in the default browser (already signed in), finds chats with a streak flame by matching a picture on the screen, and clicks the chat, the sticker button and the sticker. It does not touch the Django app or its database.
@@ -17,6 +17,12 @@ The Settings page's single **Connect** button calls the helper's `POST /scan`; `
 
 ## Sending from the Connect window (current way)
 The page's Run on my laptop and Test run send `POST /run {"dry_run": bool, "handles": [...], "emoji": bool}` (`emoji` is optional, needs `handles`, and makes the run type only the flame emoji, no sticker; the Streaks page's per-chat Send now uses it, and Settings' Run on my laptop sends it while the What to send setting is Emoji, the default) (handles: at most 200 strings of 1 to 200 characters, repeats dropped; body cap 32 KB). `laptop/sender.py` opens the same persistent-profile window, finds each chat by @name, name or profile link, sends the first sticker and confirms it by counting message elements; an unconfirmed sticker falls back to a flame emoji. `/result` then has `sent_handles`, `emoji_handles`, `failed_handles` and the page posts them to `POST /inbox/sends/`. No pictures, no mouse control, no pyautogui. A `/run` body without `handles` still runs the picture bot below, which the page no longer uses. The inbox is read once from the top (`sender.sweep`): rows on screen are keyed the way Connect keyed them (`scan._snapshot_indexed`), a row in the handle list is sent to as it is met, then the list scrolls down about half a screen per step (200 steps at most, or 4 steps showing the same last row) and ends as soon as every handle is done; rows are read after their names have loaded (`scan._read_settled`); name-only chats (same name, no link) are found by their remembered picture so a sent chat moving to the top cannot swap `name` and `name#2`; a chat that fails is tried once more on a later pass (up to 3 passes while anything is missing and the last pass tried a chat); handles never met are failed; chats are 2.5 s apart; 5 failures in a row end the run with a problem text and leave the chats not tried unmarked; a crash or closed window after some sends still returns those sends. Unverified against the real site.
+
+## Background window (helper version 14)
+Send now opens its browser window off the screen (`scan.launch(background=True)`: a real, non-headless window at `--window-position=-32000,-32000` with the anti-throttling flags) and closes it when the last chat is done. The automatic read on site open does the same (`POST /scan {"background": true}`); Connect stays visible for sign-in. A signed-out background window ends the run with a "press Connect" message. Unverified against the real site ([change note](../../changes/2026/2026-11-06-background-send-and-pick-chats.md)).
+
+## Sending to chosen chats
+Tick boxes on the Streaks list narrow Send now to the ticked chats (`assets/js/send-all.js`); none ticked sends to all.
 
 ## Why
 The server's headless browser was refused by TikTok (datacenter address, headless browser) and was removed ([ADR-0010](../../decisions/ADR-0010-remove-server-side-tiktok.md)). A real browser on the owner's own screen, where the owner signs in, avoids that. Trade-off: it is slower and more fragile than Playwright, and takes over the mouse while it runs.

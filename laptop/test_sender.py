@@ -1,6 +1,7 @@
 """The sender in a real Chromium on a page shaped like TikTok's Messages page."""
 
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from laptop import scan, sender
@@ -364,7 +365,7 @@ def fresh_out():
 
 
 class PartialResultTests(unittest.TestCase):
-    def send(self, loop):
+    def send(self, loop, wait=None, background=False, signed_in=True):
         class Pw:
             def __enter__(self):
                 return self
@@ -372,25 +373,76 @@ class PartialResultTests(unittest.TestCase):
             def __exit__(self, *a):
                 return False
 
+        test = self
+        test.closed = False
+        test.launched_in_background = None
+
         class Ctx:
             pages = [mock.MagicMock()]
 
             def close(self):
-                pass
+                test.closed = True
+
+        def launcher(pw, path, background=False):
+            test.launched_in_background = background
+            return Ctx()
 
         with (
             mock.patch("playwright.sync_api.sync_playwright", Pw),
             mock.patch.object(sender, "send_loop", loop),
-            mock.patch.object(scan, "wait_for_chats"),
+            mock.patch.object(scan, "wait_for_chats", wait or mock.MagicMock()),
+            mock.patch.object(scan, "_signed_in", return_value=signed_in),
         ):
             return sender.send_chats(
                 "p",
                 ["a"],
                 False,
                 lambda: False,
+                background=background,
                 selectors=mock.MagicMock(),
-                launcher=lambda pw, path: Ctx(),
+                launcher=launcher,
             )
+
+    def test_the_window_closes_once_every_chat_is_sent(self):
+        def loop(page, sel, handles, dry, stop, emoji, out):
+            out["sent"].extend(handles)
+
+        out = self.send(loop, background=True)
+        self.assertEqual(out, {"sent": ["a"], "emoji": [], "failed": [], "problem": ""})
+        self.assertTrue(self.closed)
+        self.assertTrue(self.launched_in_background)
+
+    def test_a_signed_out_background_window_ends_the_run_and_closes(self):
+        def wait(page, context, sel, should_stop, say):
+            say("login")
+
+        loop = mock.MagicMock()
+        with self.assertRaises(scan.ScanError) as caught:
+            self.send(loop, wait=wait, background=True, signed_in=False)
+        self.assertEqual(str(caught.exception), sender.SIGN_IN_AGAIN)
+        loop.assert_not_called()
+        self.assertTrue(self.closed)
+
+    def test_slow_chats_in_a_signed_in_background_window_are_waited_for(self):
+        def wait(page, context, sel, should_stop, say):
+            say("login")  # no rows yet, but the login is there
+
+        def loop(page, sel, handles, dry, stop, emoji, out):
+            out["sent"].extend(handles)
+
+        out = self.send(loop, wait=wait, background=True, signed_in=True)
+        self.assertEqual(out["sent"], ["a"])
+
+    def test_a_visible_window_waits_for_the_sign_in(self):
+        def wait(page, context, sel, should_stop, say):
+            say("login")
+
+        def loop(page, sel, handles, dry, stop, emoji, out):
+            out["sent"].extend(handles)
+
+        out = self.send(loop, wait=wait, background=False, signed_in=False)
+        self.assertEqual(out["sent"], ["a"])
+        self.assertFalse(self.launched_in_background)
 
     def test_a_crash_after_some_sends_keeps_them(self):
         def loop(page, sel, handles, dry, stop, emoji, out):
@@ -421,3 +473,22 @@ class PartialResultTests(unittest.TestCase):
 
         with self.assertRaises(scan.ScanError):
             self.send(loop)
+
+
+class LaunchTests(unittest.TestCase):
+    def launch(self, background):
+        pw = mock.MagicMock()
+        with mock.patch("os.chmod"), mock.patch("pathlib.Path.mkdir"):
+            scan.launch(pw, Path("p"), background=background)
+        return pw.chromium.launch_persistent_context.call_args.kwargs
+
+    def test_a_background_window_opens_off_the_screen_and_not_headless(self):
+        kwargs = self.launch(True)
+        self.assertFalse(kwargs["headless"])
+        for arg in scan.BACKGROUND_ARGS:
+            self.assertIn(arg, kwargs["args"])
+
+    def test_a_normal_window_is_on_the_screen(self):
+        kwargs = self.launch(False)
+        self.assertFalse(kwargs["headless"])
+        self.assertFalse(set(scan.BACKGROUND_ARGS) & set(kwargs["args"]))

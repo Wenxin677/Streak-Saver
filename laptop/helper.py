@@ -59,7 +59,7 @@ except ImportError:  # run as `python laptop/helper.py`
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 13
+HELPER_VERSION = 14
 HOST = "127.0.0.1"
 DEFAULT_PORT = 18765
 # The body is {"dry_run": true, "handles": [...]}; anything bigger is refused unread.
@@ -542,8 +542,9 @@ class HelperCore:
 
     def _start_scan(self, headers=None, read_body=None):
         """Open the TikTok window and read the chat list in the background.
-        An optional JSON body {"profile": key} picks the account's browser folder."""
-        profile = ""
+        An optional JSON body {"profile": key} picks the account's browser folder;
+        {"background": true} opens the window off the screen (the automatic read)."""
+        profile, background = "", False
         length = (headers or {}).get("content-length", "")
         if length not in ("", "0"):
             if not length.isascii() or not length.isdigit() or int(length) > MAX_BODY:
@@ -559,6 +560,9 @@ class HelperCore:
                 return Response(
                     400, {"error": "profile must be a short lowercase word."}
                 )
+            background = data.get("background", False)
+            if not isinstance(background, bool):
+                return Response(400, {"error": "background must be true or false."})
         if not self.scan_chats or not self.scan_installed():
             return Response(
                 422, {"error": "The laptop packages are missing.", "setup": True}
@@ -574,7 +578,7 @@ class HelperCore:
             }
             self._stop.clear()
             self._scan_thread = threading.Thread(
-                target=self._scan_work, args=(profile,), daemon=True
+                target=self._scan_work, args=(profile, background), daemon=True
             )
             self._scan_thread.start()
         return Response(202, {"started": True})
@@ -587,15 +591,15 @@ class HelperCore:
         with self._lock:
             self._scan["phase"] = phase
 
-    def _scan_work(self, profile=""):
+    def _scan_work(self, profile="", background=False):
         chats, problem = None, ""
+        extra = {}  # only passed when asked for, so older callers still work
+        if profile:
+            extra["profile"] = profile
+        if background:
+            extra["background"] = True
         try:
-            if profile:  # only passed when asked for, so older callers still work
-                chats = self.scan_chats(
-                    self._stop.is_set, self._set_phase, profile=profile
-                )
-            else:
-                chats = self.scan_chats(self._stop.is_set, self._set_phase)
+            chats = self.scan_chats(self._stop.is_set, self._set_phase, **extra)
         except scan.ScanError as exc:
             problem = str(exc)
         except Exception as exc:
@@ -722,6 +726,8 @@ def make_server(core, port):
 
 
 def real_sender():
+    # Sending needs no one at the window, so it always runs off the screen; the
+    # window closes when the last chat is done.
     def run(dry_run, should_stop, handles, emoji_only=False, profile=""):
         return sender.send_chats(
             profile_dir(profile),
@@ -729,14 +735,15 @@ def real_sender():
             dry_run,
             should_stop,
             emoji_only=emoji_only,
+            background=True,
         )
 
     return run
 
 
 def real_scanner():
-    def run(should_stop, say, profile=""):
-        return scan.scan(profile_dir(profile), should_stop, say)
+    def run(should_stop, say, profile="", background=False):
+        return scan.scan(profile_dir(profile), should_stop, say, background=background)
 
     return run
 

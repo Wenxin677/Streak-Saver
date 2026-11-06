@@ -289,10 +289,30 @@ def read_chats(page, sel):
     return chats
 
 
-def launch(pw, profile):
-    """A visible browser with its own folder, so the sign-in is remembered."""
+# A background window is a normal (not headless) browser window placed far off
+# the screen, so nothing pops up while it works. It is not headless because
+# TikTok refused the headless browser (ADR-0010). Chrome slows down pages it
+# thinks nobody can see; these flags keep the off-screen page running at full
+# speed.
+BACKGROUND_ARGS = (
+    "--window-position=-32000,-32000",
+    "--window-size=1280,900",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
+    "--disable-background-timer-throttling",
+)
+
+
+def launch(pw, profile, background=False):
+    """A real browser with its own folder, so the sign-in is remembered.
+
+    With `background` the window opens off the screen (see BACKGROUND_ARGS);
+    otherwise it is visible, which the first sign-in needs."""
     profile.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(profile, 0o700)  # noqa: PTH101 - holds the TikTok login
+    args = ["--disable-blink-features=AutomationControlled"]
+    if background:
+        args.extend(BACKGROUND_ARGS)
     for channel in BROWSERS:
         try:
             return pw.chromium.launch_persistent_context(
@@ -301,7 +321,7 @@ def launch(pw, profile):
                 headless=False,
                 locale="en-US",
                 no_viewport=True,
-                args=["--disable-blink-features=AutomationControlled"],
+                args=args,
                 ignore_default_args=["--enable-automation"],
             )
         except Exception:  # noqa: BLE001, S112 - try the next browser
@@ -335,18 +355,22 @@ def wait_for_chats(page, context, sel, should_stop, say, wait=LOGIN_WAIT):
     raise ScanError("TikTok did not show your chats. Press Connect to try again.")
 
 
-def scan(profile, should_stop, say, *, selectors=None, launcher=launch):
+def scan(
+    profile, should_stop, say, *, background=False, selectors=None, launcher=launch
+):
     """Open TikTok in a browser window and return the chat list.
 
     `say("login")` is called when the owner has to sign in, `say("reading")`
-    once the chats are on screen. Raises ScanError (text safe to show).
+    once the chats are on screen. With `background` the window opens off the
+    screen (the automatic read; Connect stays visible so the owner can sign in).
+    Raises ScanError (text safe to show).
     """
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
     from playwright.sync_api import sync_playwright  # noqa: PLC0415
 
     sel = selectors or load_selectors()
     with sync_playwright() as pw:
-        context = launcher(pw, Path(profile))
+        context = launcher(pw, Path(profile), background=background)
         try:
             page = context.pages[0] if context.pages else context.new_page()
             page.goto(
