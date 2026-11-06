@@ -44,6 +44,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-06-unnamed-chats-and-undo-tile.md](changes/2026/2026-11-06-unnamed-chats-and-undo-tile.md): chats with no name or @name are kept as "Unnamed chat"; the Remove undo bar fills the removed tile (helper version 15).
 - [changes/2026/2026-11-06-background-send-and-pick-chats.md](changes/2026/2026-11-06-background-send-and-pick-chats.md): Send now opens its window off the screen and closes it when done; tick chats on the Streaks list to send to only those (helper version 14).
 - [changes/2026/2026-11-05-name-the-helper-nyro.md](changes/2026/2026-11-05-name-the-helper-nyro.md): the laptop helper is called Nyro on every screen; the first Settings section is Download Nyro.
 - [changes/2026/2026-11-05-one-click-helper-update.md](changes/2026/2026-11-05-one-click-helper-update.md): an Update helper now button; the helper downloads, checks, swaps in and restarts itself (helper version 13).
