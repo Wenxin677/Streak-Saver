@@ -22,10 +22,13 @@ class FakeScan:
         if not hold:
             self.release.set()
 
-    def __call__(self, should_stop, say, profile="", background=False):
+    def __call__(
+        self, should_stop, say, profile="", background=False, reopen_to_sign_in=False
+    ):
         self.should_stop = should_stop
         self.profile = profile
         self.background = background
+        self.reopen = reopen_to_sign_in
         say("login")
         self.started.set()
         self.release.wait(5)
@@ -151,6 +154,22 @@ class ScanTests(CoreCase):
         self.core.wait(5)
         self.assertTrue(self.fake.background)
         self.assertEqual(self.fake.profile, "")
+
+    def test_a_scan_can_reopen_visibly_when_a_sign_in_is_needed(self):
+        self.make_scan()
+        body = {"background": True, "reopen_to_sign_in": True}
+        self.assertEqual(self.scan_with(body).status, 202)
+        self.core.wait(5)
+        self.assertTrue(self.fake.background)
+        self.assertTrue(self.fake.reopen)
+
+    def test_a_bad_reopen_flag_never_starts_a_scan(self):
+        self.make_scan()
+        for bad in ("yes", 1, None):
+            with self.subTest(bad=bad):
+                body = {"background": True, "reopen_to_sign_in": bad}
+                self.assertEqual(self.scan_with(body).status, 400)
+        self.assertFalse(hasattr(self.fake, "reopen"))
 
     def test_a_bad_background_flag_never_starts_a_scan(self):
         self.make_scan()

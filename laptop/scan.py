@@ -503,22 +503,79 @@ def wait_for_chats(page, context, sel, should_stop, say, wait=LOGIN_WAIT):
     raise ScanError("TikTok did not show your chats. Press Connect to try again.")
 
 
+class SignInNeeded(ScanError):
+    """The off-screen window is signed out; only a visible window can sign in."""
+
+
 def scan(
-    profile, should_stop, say, *, background=False, selectors=None, launcher=launch
+    profile,
+    should_stop,
+    say,
+    *,
+    background=False,
+    reopen_to_sign_in=False,
+    selectors=None,
+    launcher=launch,
 ):
     """Open TikTok in a browser window and return the chat list.
 
     `say("login")` is called when the owner has to sign in, `say("reading")`
     once the chats are on screen. With `background` the window opens off the
-    screen (the automatic read; Connect stays visible so the owner can sign in).
+    screen. With `reopen_to_sign_in` as well, a signed-out background window is
+    closed and a visible one opened for the sign-in (the Read chats button);
+    without it the sign-in wait just reports "login" (the automatic read).
     Raises ScanError (text safe to show).
     """
+    if background and reopen_to_sign_in:
+        try:
+            return _scan_once(
+                profile,
+                should_stop,
+                say,
+                background=True,
+                abort_if_signed_out=True,
+                selectors=selectors,
+                launcher=launcher,
+            )
+        except SignInNeeded:
+            say("login")
+    return _scan_once(
+        profile,
+        should_stop,
+        say,
+        background=background and not reopen_to_sign_in,
+        selectors=selectors,
+        launcher=launcher,
+    )
+
+
+def _scan_once(
+    profile,
+    should_stop,
+    say,
+    *,
+    background=False,
+    abort_if_signed_out=False,
+    selectors=None,
+    launcher=launch,
+):
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
     from playwright.sync_api import sync_playwright  # noqa: PLC0415
 
     sel = selectors or load_selectors()
     with sync_playwright() as pw:
         context = launcher(pw, Path(profile), background=background)
+
+        def phase_say(phase):
+            # Slow chats are not a sign-out; a missing login cookie is.
+            if (
+                abort_if_signed_out
+                and phase == "login"
+                and not _signed_in(context, sel)
+            ):
+                raise SignInNeeded("Sign in needed.")
+            say(phase)
+
         try:
             page = context.pages[0] if context.pages else context.new_page()
             shape_file = os.environ.get("NYRO_SHAPE_FILE", "")
@@ -527,7 +584,7 @@ def scan(
             page.goto(
                 sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=PAGE_WAIT_MS
             )
-            wait_for_chats(page, context, sel, should_stop, say)
+            wait_for_chats(page, context, sel, should_stop, phase_say)
             say("reading")
             try:
                 page.locator(sel.CHAT_ROW).filter(

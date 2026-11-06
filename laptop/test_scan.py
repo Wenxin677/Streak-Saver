@@ -19,6 +19,85 @@ PAGE = """
 """
 
 
+class FakeContext:
+    def __init__(self, signed_in):
+        self.signed_in = signed_in
+        self.closed = False
+        self.pages = []
+
+    def new_page(self):
+        from unittest import mock
+
+        return mock.MagicMock()
+
+    def cookies(self):
+        return [{"name": "sessionid"}] if self.signed_in else []
+
+    def close(self):
+        self.closed = True
+
+
+class ReopenToSignInTests(unittest.TestCase):
+    """A signed-out off-screen window is closed and a visible one opened."""
+
+    def run_scan(self, signed_in, reopen=True):
+        import types
+        from unittest import mock
+
+        launches, heard = [], []
+
+        def launcher(pw, profile, background=False):
+            ctx = FakeContext(signed_in)
+            launches.append((background, ctx))
+            return ctx
+
+        sel = types.SimpleNamespace(
+            SESSION_COOKIE="sessionid", CHAT_ROW="x", MESSAGES_URL="https://t"
+        )
+
+        def fake_wait(page, context, sel_, should_stop, say, wait=0):
+            say("login")  # the sign-in wait begins
+
+        pw_mod = mock.MagicMock()
+        with (
+            mock.patch.dict(
+                "sys.modules",
+                {"playwright": pw_mod, "playwright.sync_api": pw_mod},
+            ),
+            mock.patch.object(scan, "wait_for_chats", fake_wait),
+            mock.patch.object(
+                scan, "read_chats", lambda page, s, ids=None: [{"name": "A"}]
+            ),
+        ):
+            pw_mod.Error = type("Error", (Exception,), {})
+            chats = scan.scan(
+                "p",
+                lambda: False,
+                heard.append,
+                background=True,
+                reopen_to_sign_in=reopen,
+                selectors=sel,
+                launcher=launcher,
+            )
+        return chats, launches, heard
+
+    def test_signed_out_closes_the_hidden_window_and_opens_a_visible_one(self):
+        chats, launches, heard = self.run_scan(signed_in=False)
+        self.assertEqual([b for b, _ in launches], [True, False])
+        self.assertTrue(launches[0][1].closed)
+        self.assertEqual(heard, ["login", "login", "reading"][: len(heard)])
+        self.assertTrue(chats)
+
+    def test_signed_in_stays_in_the_background(self):
+        chats, launches, _ = self.run_scan(signed_in=True)
+        self.assertEqual([b for b, _ in launches], [True])
+        self.assertTrue(chats)
+
+    def test_without_the_flag_no_visible_window_is_opened(self):
+        _, launches, _ = self.run_scan(signed_in=False, reopen=False)
+        self.assertEqual([b for b, _ in launches], [True])
+
+
 class PureTests(unittest.TestCase):
     def test_key_is_the_link_then_the_at_name_then_the_name(self):
         self.assertEqual(scan.chat_key("mia", "@m", "Mia"), "@mia")
