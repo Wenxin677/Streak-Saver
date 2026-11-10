@@ -55,9 +55,15 @@ document.addEventListener("htmx:afterSettle", hideBrokenAvatars);
 
 // A short message in the corner. Text only; used by scripts, not by templates.
 window.showToast = function (text, bad) {
-  const box = document.createElement("div");
-  box.className = "toasts";
-  box.setAttribute("aria-live", "polite");
+  // One box holds every toast, so two at once stack instead of overlapping.
+  let box = document.querySelector(".toasts[data-live]");
+  if (!box) {
+    box = document.createElement("div");
+    box.className = "toasts";
+    box.dataset.live = "";
+    box.setAttribute("aria-live", "polite");
+    document.body.append(box);
+  }
   const item = document.createElement("div");
   item.className = "toast" + (bad ? " toast-error" : "");
   item.setAttribute("role", bad ? "alert" : "status");
@@ -68,6 +74,8 @@ window.showToast = function (text, bad) {
   label.textContent = text;
   item.append(dot, label);
   box.append(item);
-  document.body.append(box);
-  setTimeout(() => box.remove(), bad ? 12000 : 6000);
+  setTimeout(() => {
+    item.remove();
+    if (!box.children.length) box.remove();
+  }, bad ? 12000 : 6000);
 };

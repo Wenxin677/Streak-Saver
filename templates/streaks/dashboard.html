@@ -1,51 +1,84 @@
 {% extends "base.html" %}
 {% block title %}Dashboard - Streak Saver{% endblock %}
 {% block content %}
-  <section class="pet-hero rise" aria-label="Overview">
-    <div class="pet-stage {{ pet_mood }}">
-      <span class="pet-mood">{% if pet_mood == "happy" %}Happy{% elif pet_mood == "asleep" %}Asleep{% elif pet_mood == "chilly" %}Chilly{% else %}Waiting{% endif %}</span>
-      <span class="pet-zzz" aria-hidden="true">z</span><span class="pet-zzz" aria-hidden="true">z</span>
+  <div class="dash">
+    <section class="pet-stage {{ pet_mood }} rise" aria-label="Nyro">
+      <div class="stage-hud">
+        <span class="pet-mood"><i aria-hidden="true"></i>{% if pet_mood == "happy" %}Happy{% elif pet_mood == "asleep" %}Asleep{% elif pet_mood == "chilly" %}Chilly{% else %}Waiting{% endif %}</span>
+        <label class="stage-warmth">Warmth <progress max="1" value="{{ pet_heat }}"></progress></label>
+        <p class="pet-cap"><b>Nyro</b>{% if best_streak %}<span>&middot; {{ best_streak }} day{{ best_streak|pluralize }} old<span class="pet-cap-more">, like your best streak</span></span>{% endif %}</p>
+      </div>
       <div class="pet" data-pet data-heat="{{ pet_heat }}">
-        <canvas role="img" aria-label="Ember, your streak pet. Drag to turn it, tap to make it hop."></canvas>
+        <span class="pet-zzz" aria-hidden="true">z</span><span class="pet-zzz" aria-hidden="true">z</span>
+        <canvas role="img" aria-label="Nyro, your streak keeper. Drag to turn it, click to make it hop."></canvas>
         <span class="pet-fallback" aria-hidden="true">&#128293;</span>
       </div>
-      <p class="pet-cap"><b>Ember</b>{% if best_streak %} &middot; {{ best_streak }} day{{ best_streak|pluralize }} old, like your best streak{% endif %}</p>
-    </div>
-    <div class="pet-copy">
-      <h1>{% if pet_mood == "happy" %}Ember is glowing.{% elif pet_mood == "asleep" %}Ember fell asleep.{% elif pet_mood == "chilly" %}Ember is getting cold.{% else %}Ember is waiting for a streak.{% endif %}</h1>
-      <p class="lead">
-        {% if tiktok_account_count > 1 %}<b>{{ account.label }}</b>. {% endif %}
-        {% if not account.linked %}
-          <a href="{% url 'inbox:connection' %}">Connect TikTok</a> to find your streaks.
-        {% elif not total %}
-          No chat has a streak yet. <a href="{% url 'inbox:inbox' %}?tab=all">Pick which chats have one</a>.
-        {% else %}
-          <b>{{ replied }} of {{ total }}</b> streak{{ total|pluralize }} sent today.
-          {% if waiting %}Press <b>Send now</b> to send a {% if emoji_only %}&#128293;{% else %}sticker{% endif %} to the {{ waiting }} still waiting.{% else %}Nothing left to send.{% endif %}
-        {% endif %}
-      </p>
-      {% if total and total <= 60 %}
-        <div class="pet-dots" role="img" aria-label="{{ replied }} sent, {{ waiting }} waiting, {{ paused_waiting }} paused">{% for state in chat_states %}<i{% if state != "sent" %} class="{{ state }}"{% endif %}></i>{% endfor %}</div>
-      {% endif %}
-      {% if total %}<p class="pet-more">{{ waiting }} waiting &middot; {{ paused }} paused &middot; {{ other_chats }} chat{{ other_chats|pluralize }} without a streak</p>{% endif %}
-      <div class="pet-cta">
-        {% if account.linked %}{% include "streaks/_send_all.html" %}{% else %}<a href="{% url 'inbox:connection' %}" class="btn lg">Connect TikTok</a>{% endif %}
-        <a href="{% url 'inbox:inbox' %}" class="btn lg line">See your streaks</a>
+      <p class="stage-hint" aria-hidden="true">Drag to turn &middot; click to hop</p>
+      <div class="stage-foot">
+        <div class="pet-copy">
+          <h1>{% if pet_mood == "happy" %}Nyro is glowing.{% elif pet_mood == "asleep" %}Nyro fell asleep.{% elif pet_mood == "chilly" %}Nyro is getting cold.{% else %}Nyro is waiting for a streak.{% endif %}</h1>
+          <p class="lead">
+            {% if tiktok_account_count > 1 %}<b>{{ account.label }}</b>. {% endif %}
+            {% if not account.linked %}
+              <a href="{% url 'inbox:connection' %}">Connect TikTok</a> to find your streaks.
+            {% elif not total %}
+              No chat has a streak yet. <a href="{% url 'inbox:inbox' %}?tab=all">Pick which chats have one</a>.
+            {% else %}
+              <b>{{ replied }} of {{ total }}</b> streak{{ total|pluralize }} sent today.
+              {% if waiting %}Press <b>Send now</b> to send a {% if emoji_only %}&#128293;{% else %}sticker{% endif %} to the {{ waiting }} still waiting.{% else %}Nothing left to send.{% endif %}
+            {% endif %}
+          </p>
+        </div>
+        <div class="pet-cta">
+          {% if account.linked %}{% include "streaks/_send_all.html" %}{% else %}<a href="{% url 'inbox:connection' %}" class="btn lg">Connect TikTok</a>{% endif %}
+          <a href="{% url 'inbox:inbox' %}" class="btn lg line">See your streaks</a>
+        </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <section class="top-list rise" aria-label="Top streaks">
-    <div class="top-head"><h2>Top streaks</h2><a href="{% url 'inbox:inbox' %}" class="link">All {{ total }}</a></div>
-    {% for chat in top_chats %}
-      <a href="{% url 'inbox:inbox' %}" class="top-row">
-        <i class="top-dot{% if chat.today != 'sent' %} {{ chat.today }}{% endif %}" aria-hidden="true"></i>
-        <span class="top-name">{{ chat.name }}{% if chat.is_group %} <span class="tag group">Group</span>{% endif %}</span>
-        <span class="top-state">{% if chat.today == "sent" %}Sent today{% elif chat.today == "paused" %}Paused{% elif chat.awaiting_reply %}Waiting for your reply{% else %}Waiting{% endif %}</span>
-        <span class="top-days">{{ chat.streak_days }}</span>
-      </a>
-    {% empty %}
-      <div class="empty"><b>Nothing to save</b><p>{% if account.checked_at %}The last check found no chat with a streak.{% else %}Your chats haven't been read yet. <a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p></div>
-    {% endfor %}
-  </section>
+    <div class="dash-side">
+      <section class="panel today rise" aria-label="Today">
+        <div class="panel-head"><h2>Today</h2>{% if tiktok_account_count > 1 %}<span class="tag group">{{ account.label }}</span>{% endif %}</div>
+        {% if total %}
+          <p class="today-count"><b>{{ replied }}</b><span>of {{ total }} streak{{ total|pluralize }} sent</span></p>
+          <progress class="today-bar" max="{{ total }}" value="{{ replied }}" aria-label="{{ replied }} of {{ total }} sent"></progress>
+          {% if total <= 60 %}
+            <div class="pet-dots" role="img" aria-label="{{ replied }} sent, {{ waiting }} waiting, {{ paused_waiting }} paused">{% for state in chat_states %}<i{% if state != "sent" %} class="{{ state }}"{% endif %}></i>{% endfor %}</div>
+          {% endif %}
+        {% else %}
+          <p class="today-empty">{% if account.linked %}No streak chats yet. <a href="{% url 'inbox:inbox' %}?tab=all">Pick them</a> and today's sends show here.{% else %}Nothing to count yet. <a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p>
+        {% endif %}
+        <dl class="stats">
+          <div><dt>Waiting</dt><dd>{{ waiting }}</dd></div>
+          <div><dt>Paused</dt><dd>{{ paused }}</dd></div>
+          <div><dt>No streak</dt><dd>{{ other_chats }}</dd></div>
+          <div><dt>Best</dt><dd>{{ best_streak }}<small>d</small></dd></div>
+        </dl>
+      </section>
+
+      <section class="panel top-list rise" aria-label="Top streaks">
+        <div class="panel-head"><h2>Top streaks</h2><a href="{% url 'inbox:inbox' %}" class="link">All {{ total }}</a></div>
+        {% for chat in top_chats %}
+          <a href="{% url 'inbox:inbox' %}" class="top-row">
+            <span class="top-rank" aria-hidden="true">{{ forloop.counter }}</span>
+            <span class="avatar sm" aria-hidden="true">{{ chat.name|slice:":1" }}{% if chat.avatar_url %}<img src="{{ chat.avatar_url }}" alt="" width="32" height="32" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
+            <span class="top-text">
+              <span class="top-name">{{ chat.name }}{% if chat.is_group %} <span class="tag group">Group</span>{% endif %}</span>
+              <span class="top-state"><i class="top-dot{% if chat.today != 'sent' %} {{ chat.today }}{% endif %}" aria-hidden="true"></i>{% if chat.today == "sent" %}Sent today{% elif chat.today == "paused" %}Paused{% elif chat.awaiting_reply %}Waiting for your reply{% else %}Waiting{% endif %}</span>
+            </span>
+            <span class="top-days">{{ chat.streak_days }}<small>days</small></span>
+          </a>
+        {% empty %}
+          <div class="empty"><b>Nothing to save</b><p>{% if account.checked_at %}The last check found no chat with a streak.{% else %}Your chats haven't been read yet. <a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p></div>
+        {% endfor %}
+      </section>
+
+      <nav class="panel shortcuts rise" aria-label="Shortcuts">
+        <div class="panel-head"><h2>Shortcuts</h2></div>
+        <a href="{% url 'inbox:inbox' %}?tab=all" class="shortcut"><span class="shortcut-text"><b>Pick streak chats</b><small>Light the chats that have a streak</small></span><span class="shortcut-go" aria-hidden="true">&rarr;</span></a>
+        <a href="{% url 'inbox:connection' %}" class="shortcut"><span class="shortcut-text"><b>{% if account.linked %}Read chats again{% else %}Set up Nyro{% endif %}</b><small>{% if account.checked_at %}Last read {{ account.checked_at|timesince }} ago{% else %}Nyro reads your chats on this laptop{% endif %}</small></span><span class="shortcut-go" aria-hidden="true">&rarr;</span></a>
+        <a href="{% url 'inbox:connection' %}#sending" class="shortcut"><span class="shortcut-text"><b>Change the message</b><small>{% if emoji_only %}Nyro sends the &#128293; emoji{% else %}Nyro sends a sticker{% endif %}</small></span><span class="shortcut-go" aria-hidden="true">&rarr;</span></a>
+      </nav>
+    </div>
+  </div>
 {% endblock %}

@@ -51,7 +51,7 @@ class StreakViewTests(TestCase):
         self.assertEqual(response.context["chat_states"], ["wait"])
         body = response.content.decode()
         self.assertIn('data-pet data-heat="0.00"', body)
-        self.assertIn("Ember fell asleep.", body)
+        self.assertIn("Nyro fell asleep.", body)
         self.assertNotIn("style=", body)  # the CSP blocks style attributes
 
     def test_the_pet_glows_when_every_streak_is_sent(self):

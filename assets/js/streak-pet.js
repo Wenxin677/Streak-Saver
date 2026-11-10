@@ -1,4 +1,4 @@
-// Ember, the 3D streak pet on the dashboard. Plain WebGL 2, no library: one
+// Nyro, the 3D streak keeper on the dashboard and the sign-in page. Plain WebGL 2, no library: one
 // grid mesh is shaped in the vertex shader into the body, its feet and arms,
 // and the two flame shells of the blaze. The face is painted in the fragment
 // shader. Optional: without WebGL 2 the page shows a flame emoji instead.

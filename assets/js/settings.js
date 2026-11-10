@@ -33,6 +33,11 @@
     }
   }
 
+  // A link from another page part (a shortcut, the address bar) changes only the hash.
+  window.addEventListener("hashchange", function () {
+    var root = document.querySelector(".set[data-settings]");
+    if (root) pick(root, window.location.hash.slice(1));
+  });
   window.addEventListener("DOMContentLoaded", init);
   document.addEventListener("htmx:afterSettle", function (event) {
     if (event.target.id === "main" || event.target === document.body) init();
