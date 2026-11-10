@@ -55,7 +55,7 @@
     moveIndicator(true);
   }
 
-  // Numbers count up, the ring fills and the bars grow.
+  // Numbers count up and the bars grow.
   function animateNumbers() {
     document.querySelectorAll("[data-count]").forEach((el) => {
       const end = Number(el.dataset.count) || 0;
@@ -71,30 +71,12 @@
       requestAnimationFrame(tick);
     });
     requestAnimationFrame(() => {
-      document.querySelectorAll(".ring-fill").forEach((el) => el.style.setProperty("--p", (Number(el.dataset.p) || 0) / 100));
       document.querySelectorAll(".bar-fill").forEach((el) => el.style.setProperty("--h", (Number(el.dataset.h) || 0) / 100));
-    });
-  }
-
-  // Stat cards tilt towards the pointer.
-  function tilt() {
-    if (reduce) return;
-    document.querySelectorAll(".stat-card").forEach((card) => {
-      card.addEventListener("pointermove", (e) => {
-        const r = card.getBoundingClientRect();
-        card.style.setProperty("--rx", (((e.clientY - r.top) / r.height - 0.5) * -8).toFixed(2) + "deg");
-        card.style.setProperty("--ry", (((e.clientX - r.left) / r.width - 0.5) * 8).toFixed(2) + "deg");
-      });
-      card.addEventListener("pointerleave", () => {
-        card.style.removeProperty("--rx");
-        card.style.removeProperty("--ry");
-      });
     });
   }
 
   function init() {
     animateNumbers();
-    tilt();
   }
   window.addEventListener("DOMContentLoaded", () => { headerSetup(); init(); });
   // Tab links are boosted by htmx: only #main is swapped, without a reload.
