@@ -13,7 +13,7 @@ from streaks.models import Send
 
 @login_required
 def home(request):
-    """The dashboard: the top figures, the top streaks and Send now."""
+    """The dashboard: the streak pet, today's count, the top streaks and Send now."""
     account = inbox_services.current_account(request)
     schedule = services.schedule_for(account)
     today = services.local_now(schedule).date()
@@ -23,14 +23,16 @@ def home(request):
         .exclude(status=Send.Status.FAILED)
         .values_list("conversation_id", flat=True)
     )
-    paused = sum(1 for chat in chats if chat.send_paused)
-    replied = sum(1 for chat in chats if chat.pk in done)
+    for chat in chats:
+        if chat.pk in done:
+            chat.today = "sent"
+        else:
+            chat.today = "paused" if chat.send_paused else "wait"
+    states = [chat.today for chat in chats]
     total = len(chats)
-    waiting = (
-        total
-        - replied
-        - sum(1 for chat in chats if chat.send_paused and chat.pk not in done)
-    )
+    replied = states.count("sent")
+    waiting = states.count("wait")
+    mood, heat = services.pet_mood(replied, waiting)
     return render(
         request,
         "streaks/dashboard.html",
@@ -40,13 +42,16 @@ def home(request):
             "total": total,
             "replied": replied,
             "waiting": waiting,
-            "paused": paused,
-            "reply_pct": round(100 * replied / total) if total else 0,
+            "paused": sum(1 for chat in chats if chat.send_paused),
+            "paused_waiting": states.count("paused"),
+            "chat_states": sorted(states, key=("sent", "wait", "paused").index),
+            "pet_mood": mood,
+            "pet_heat": f"{heat:.2f}",
             "other_chats": account.conversations.filter(
                 streak_days=0, removed=False
             ).count(),
             "best_streak": max([chat.streak_days for chat in chats] + [0]),
-            "top_chats": sorted(chats, key=lambda c: -c.streak_days)[:4],
+            "top_chats": sorted(chats, key=lambda c: -c.streak_days)[:5],
         },
     )
 

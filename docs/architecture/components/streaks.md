@@ -32,3 +32,7 @@ The time zone, kind, emoji and fallback are saved from the **What to send** sect
 ## Why an emoji fallback
 
 A streak survives any message from both sides in a day; the goal is not to lose it. A sticker needs the sticker panel, the most fragile part of TikTok's page, so a failed sticker sends the emoji and the log says so, instead of silently losing the streak.
+
+## Dashboard pet
+
+The dashboard shows Ember, a 3D pet drawn by `assets/js/streak-pet.js` (plain WebGL 2, no library). `services.pet_mood(replied, waiting)` turns today's sends into a mood (asleep, chilly, happy, idle) and a heat from 0 to 1 that the view writes into `data-heat`; the script only draws it. See the [change note](../../changes/2026/2026-11-10-ember-look-and-streak-pet.md).

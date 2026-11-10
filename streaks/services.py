@@ -50,6 +50,19 @@ def send_all_context(account):
     }
 
 
+def pet_mood(replied, waiting):
+    """How the dashboard pet feels about today, from the streak chats sent to
+    and those still waiting: (mood, heat). Heat runs from 0 (asleep, nothing
+    sent) to 1 (all sent) and drives the 3D pet in streak-pet.js."""
+    if replied and not waiting:
+        return "happy", 1.0
+    if waiting and not replied:
+        return "asleep", 0.0
+    if not replied:
+        return "idle", 0.5
+    return "chilly", 0.35 + 0.4 * replied / (replied + waiting)
+
+
 def record_laptop_sends(account, day, sent, emoji, failed):
     """Log what the laptop sent: lists of handles. Only the account's own streak
     chats count; any other handle is ignored. Returns the number logged."""
