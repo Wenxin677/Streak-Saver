@@ -42,5 +42,5 @@ The owner's answers, 2026-11-11: a new look only (the layout and every part stay
 - Not checked: a real GPU, Safari and Firefox, a real helper, phones. The skill's interview takes were described in words, not built as three screenshots. Its rival-critique rounds were not run as separate passes.
 
 ## Follow-ups
-- `assets/fonts/Signika-*.woff2` are no longer used; delete them if the owner agrees.
+- The Signika font files and their licence file were deleted at the owner's request (nothing uses them any more); only Figtree is left.
 - The tally wraps to a second row above about 40 streak chats and is hidden above 60, as before.
