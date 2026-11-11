@@ -1,7 +1,7 @@
 /* Streak Saver: the look of every page ("Night Watch").
 
-   Laid out for laptop and desktop browsers: a sidebar, then the page. Below
-   900 px the sidebar folds into a strip on top so nothing breaks.
+   Laid out for laptop and desktop browsers: a bar across the top, then the
+   page. Below 900 px the bar wraps so nothing breaks.
 
    Rules this file keeps:
    - Nyro (the 3D streak keeper) is the only warm light on screen. Surfaces are
@@ -67,8 +67,10 @@
   --r: 12px;
   --r-lg: 18px;
   --float: 0 12px 32px -8px rgb(16 26 43 / .28);
-  --side-w: 248px;
+  --bar-h: 68px;
   --pad: 28px;
+  /* Where a panel that stays in view stops under the bar. */
+  --stick: calc(var(--bar-h) + 8px);
 }
 
 /* Dark: the same tokens, darker. It follows the device unless the person picked
@@ -187,36 +189,31 @@ p a:hover, .help a:hover, .lead a:hover, .sub a:hover { text-decoration-thicknes
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: scale(.95); } }
 
-/* ---- Shell: sidebar and page ---- */
-.shell { display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); min-height: 100vh; }
-.shell-bare { display: block; }
-/* The sidebar is one step of tone off the ground; no line divides them. */
-.side { position: sticky; top: 0; z-index: 20; height: 100vh; background: var(--surface); }
-.bar { display: flex; flex-direction: column; gap: 28px; height: 100%; padding: 24px 14px 14px; }
-.brand { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0 10px; }
+/* ---- Shell: a bar across the top, then the page ---- */
+.shell { min-height: 100vh; }
+/* The bar stays put while the page scrolls under it; it is the ground's own tone. */
+.side { position: sticky; top: 0; z-index: 20; background: var(--bg); }
+.bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 16px; width: min(1440px, 100%); height: var(--bar-h); margin-inline: auto; padding: 0 36px; }
+.brand { justify-self: start; display: flex; align-items: center; gap: 12px; min-width: 0; }
 .logo { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-sm); background: var(--stage); }
 .logo .ic-flame { width: 22px; height: 22px; }
 .brand-text { display: grid; min-width: 0; line-height: 1.2; }
 .brand-text b { font-size: 16px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand-text small { font-size: 13px; color: var(--ink-3); }
 
-.tabs { display: grid; gap: 2px; }
-.tabs a { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; border-radius: var(--r-sm); font-size: 14.5px; font-weight: 500; color: var(--ink-2); transition: color var(--dur-micro) ease, background var(--dur-micro) ease; }
-.tabs a:hover { color: var(--ink); background: var(--surface-2); }
-.tabs a[aria-current="page"], .tabs a.pending { color: var(--ink); font-weight: 650; background: var(--surface-2); }
+/* The tabs sit in a recessed track; a raised pill slides to the picked one (ui.js places it). */
+.tabs { position: relative; display: flex; gap: 2px; padding: 4px; border-radius: var(--r); background: var(--surface-2); }
+.tabs a { position: relative; z-index: 1; display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 16px; border-radius: 9px; font-size: 14.5px; font-weight: 500; color: var(--ink-2); transition: color var(--dur-micro) ease; }
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-current="page"], .tabs a.pending { color: var(--ink); font-weight: 650; }
 .tabs a[aria-current="page"] .ic, .tabs a.pending .ic { color: var(--accent-text); }
-/* Switching tabs happens many times a visit, so the marker does not slide. */
-.tab-ind { display: none; }
-
-.side-nyro { display: flex; align-items: center; gap: 12px; margin-top: auto; padding: 10px 12px; border-radius: var(--r-sm); transition: background var(--dur-micro) ease; }
-.side-nyro:hover { background: var(--surface-2); }
+.tab-ind { position: absolute; top: 0; left: 0; border-radius: 9px; background: var(--surface); opacity: 0; transition: transform var(--dur-medium) var(--ease-out), width var(--dur-medium) var(--ease-out); }
+.tab-ind.on { opacity: 1; }
+/* The round flame mark beside "About Nyro" on Settings. */
 .side-nyro-mark { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--stage); }
-.side-nyro-text { display: grid; min-width: 0; line-height: 1.35; }
-.side-nyro-text b { font-size: 14.5px; font-weight: 650; }
-.side-nyro-text small { font-size: 13px; color: var(--ink-3); }
 
-.me { display: flex; align-items: center; gap: 4px; }
-.profile-chip { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 5px 10px 5px 6px; border-radius: var(--r-sm); font-weight: 600; font-size: 14.5px; text-align: left; transition: background var(--dur-micro) ease; }
+.me { justify-self: end; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.profile-chip { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 5px 10px 5px 6px; border-radius: var(--r-sm); font-weight: 600; font-size: 14.5px; text-align: left; transition: background var(--dur-micro) ease; }
 .profile-chip:hover { background: var(--surface-2); }
 .profile-chip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .logout { display: contents; }
@@ -226,7 +223,7 @@ p a:hover, .help a:hover, .lead a:hover, .sub a:hover { text-decoration-thicknes
 .theme-toggle .icon-sun, .theme-toggle[data-mode="dark"] .icon-moon { display: none; }
 .theme-toggle[data-mode="dark"] .icon-sun { display: block; }
 
-.main { width: min(1440px, 100%); margin-inline: auto; padding: var(--pad) 36px; }
+.main { width: min(1440px, 100%); margin-inline: auto; padding: 8px 36px var(--pad); }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; margin-bottom: 24px; }
 .page-title { display: grid; gap: 6px; min-width: 0; }
 .sub { font-size: 16px; color: var(--ink-2); }
@@ -284,10 +281,10 @@ p a:hover, .help a:hover, .lead a:hover, .sub a:hover { text-decoration-thicknes
 .mark-streak { margin: 0; }
 
 /* ---- Toasts: top right, in line with the page's edge ---- */
-.toasts { position: fixed; top: var(--pad); right: 36px; z-index: 60; display: grid; gap: 8px; width: min(400px, 100% - 32px); }
+.toasts { position: fixed; top: var(--stick); right: 36px; z-index: 60; display: grid; gap: 8px; width: min(400px, 100% - 32px); }
 /* A toast from another script has its own box: it sits under the first. */
-.toasts ~ .toasts { top: calc(var(--pad) + 68px); }
-.toasts ~ .toasts ~ .toasts { top: calc(var(--pad) + 136px); }
+.toasts ~ .toasts { top: calc(var(--stick) + 68px); }
+.toasts ~ .toasts ~ .toasts { top: calc(var(--stick) + 136px); }
 .toast { display: flex; align-items: center; gap: 10px; padding: 12px 14px 12px 16px; border-radius: var(--r); background: var(--ink); color: var(--on-ink); font-size: 14.5px; box-shadow: var(--float); animation: toast-in var(--dur-medium) var(--ease-out) both; }
 .toast-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--inv-ok); }
 .toast-error .toast-dot { border-radius: 2px; background: var(--inv-bad); }
@@ -327,7 +324,7 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 
 /* The stage is the darkest, quietest tone on the page, so the flame is the
    light in it. The floor is one flat band; Nyro's own shader does the glow. */
-.pet-stage { position: sticky; top: var(--pad); isolation: isolate; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: calc(100vh - 2 * var(--pad)); min-height: 580px; border-radius: var(--r-lg); background: var(--stage); }
+.pet-stage { position: sticky; top: var(--stick); isolation: isolate; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: calc(100vh - var(--stick) - var(--pad)); min-height: 540px; border-radius: var(--r-lg); background: var(--stage); }
 .pet-stage::after { content: ""; position: absolute; z-index: -1; inset: 52% 0 0; background: var(--stage-floor); }
 .stage-hud { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px; padding: 20px 24px 0; font-size: 14.5px; color: var(--ink-2); }
 .stage-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
@@ -441,7 +438,7 @@ a.top-row:hover { background: var(--surface-2); }
 /* ---- Streaks: the chat list beside the send panel ---- */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
 .split-main { min-width: 0; }
-.split-side { position: sticky; top: var(--pad); display: grid; gap: 12px; }
+.split-side { position: sticky; top: var(--stick); display: grid; gap: 12px; }
 .send-card .muted { font-size: 14.5px; color: var(--ink-2); }
 .send-all-bar { margin-top: 18px; }
 .send-all-bar .btn { width: 100%; height: 46px; font-size: 16px; }
@@ -560,7 +557,7 @@ dialog.profile[open]::backdrop { animation: fade-in var(--dur-small) ease both; 
 .error-card .lead { max-width: 42ch; margin-top: 0; }
 .error-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 12px; }
 
-/* ---- Narrow windows: the sidebar becomes a strip on top ---- */
+/* ---- Narrow windows ---- */
 @media (max-width: 1640px) { .pet-cap-more { display: none; } }
 @media (max-width: 1400px) { .stage-warmth { display: none; } .convo .state { min-width: 0; } }
 @media (max-width: 1180px) {
@@ -569,13 +566,11 @@ dialog.profile[open]::backdrop { animation: fade-in var(--dur-small) ease both; 
   .split { grid-template-columns: minmax(0, 1fr) 290px; }
 }
 @media (max-width: 900px) {
-  .shell { grid-template-columns: minmax(0, 1fr); }
-  .side { height: auto; }
-  .bar { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 16px; }
-  .brand-text small, .side-nyro, .profile-chip .name { display: none; }
-  .tabs { grid-auto-flow: column; }
+  .bar { display: flex; flex-wrap: wrap; height: auto; gap: 8px 12px; padding: 10px 16px; }
+  .brand-text, .profile-chip .name, .tabs .ic { display: none; }
   .me { margin-left: auto; }
-  .profile-chip { flex: none; padding: 4px; }
+  .profile-chip { padding: 4px; }
+  .side { position: static; }
   .main { padding: 20px 16px 40px; }
   .dash, .split, .auth { grid-template-columns: minmax(0, 1fr); }
   .pet-stage, .split-side { position: relative; top: 0; }

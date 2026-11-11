@@ -19,6 +19,8 @@ The owner's answers, 2026-11-11: a new look only (the layout and every part stay
 - **Motion.** Calm: a press, a change of colour, and what opens and closes. Nothing animates on load, the nav marker no longer slides, hover lifts and bounces are gone. Toasts are top right.
 - Nyro's model, shaders and behaviour are untouched. No new dependency; CSP unchanged.
 
+- **Navigation, changed the same day at the owner's request ("I kinda like the old nav bar better"):** the left sidebar is gone and the original bar across the top is back: logo on the left, the three tabs in the middle with the pill that slides between them, profile, theme switch and Log out on the right. It stays put while the page scrolls. The sidebar's Nyro link is removed; Settings shows the same facts.
+
 ## Files touched
 - `assets/css/app.css`, `assets/css/settings.css` (rewritten)
 - `templates/base.html` (sprite, icons), `templates/layouts/auth.html`, `templates/streaks/dashboard.html`, `templates/inbox/inbox.html`, `templates/inbox/edit.html`, `templates/inbox/_picker.html`, `templates/inbox/_profile.html`, `templates/inbox/connection.html`
