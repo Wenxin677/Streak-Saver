@@ -17,6 +17,7 @@
   <script src="{% static 'js/ui.js' %}" defer></script>
   <script src="{% static 'js/pwa.js' %}" defer></script>
   {% if user.is_authenticated %}
+    <script src="{% static 'js/preload.js' %}" defer></script>
     <script src="{% static 'js/settings.js' %}" defer></script>
     <script src="{% static 'js/autoread.js' %}" defer></script>
     <script src="{% static 'js/send-all.js' %}" defer></script>
