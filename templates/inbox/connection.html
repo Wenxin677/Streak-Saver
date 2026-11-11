@@ -4,120 +4,85 @@
 {% block content %}
   <div class="set" id="settings" data-settings>
     <div class="set-page">
-      <nav class="set-nav" aria-label="Settings sections">
-        <a class="set-nav-link" href="#start" data-set-section="start">Download Nyro</a>
-        <a class="set-nav-link" href="#accounts" data-set-section="accounts">TikTok accounts</a>
-        <a class="set-nav-link" href="#sending" data-set-section="sending">What to send</a>
-        <a class="set-nav-link" href="#help" data-set-section="help">Help</a>
-        <a class="set-nav-link" href="#advanced" data-set-section="advanced">Advanced</a>
-      </nav>
+      <header class="set-top">
+        <div class="set-top-text">
+          <h1 class="set-h1">Settings</h1>
+          <p class="set-lead">New here? Start with Nyro, at the top. Stuck? Open Help.</p>
+        </div>
+        <nav class="set-jump" aria-label="On this page">
+          <a href="#start" data-set-section="start">Nyro</a>
+          <a href="#accounts" data-set-section="accounts">Accounts</a>
+          <a href="#sending" data-set-section="sending">What to send</a>
+          <a href="#help" data-set-section="help">Help</a>
+          <a href="#advanced" data-set-section="advanced">Advanced</a>
+        </nav>
+      </header>
 
       <div class="set-main" id="helper" data-account="{{ account.pk }}" data-profile="{{ account.profile }}" data-url="http://127.0.0.1:{{ helper_port }}" data-version="{{ helper_version }}" data-start="{{ helper_command }}" data-site="{{ helper_site }}" data-import="{% url 'inbox:import' %}" data-sends="{% url 'inbox:record_sends' %}" data-csrf="{{ csrf_token }}" data-emoji="{{ emoji_only|yesno:'1,' }}" data-capture="uv run --group laptop python laptop/helper.py capture">
-        <header class="set-top">
-          <h1 class="set-h1">Settings</h1>
-          <p class="set-lead">New here? Do the four steps under Download Nyro, in order. Stuck? Open Help.</p>
-        </header>
 
-        <section id="set-start" class="set-panel" aria-labelledby="set-start-title">
-          <div class="set-sec-head">
-            <div class="set-sec-text">
-              <h2 id="set-start-title" class="set-h2">Download Nyro</h2>
-              <p class="set-meta">About two minutes, and you only do steps 1 and 2 once.</p>
-            </div>
+        <section id="set-start" class="set-sec" aria-labelledby="set-start-title">
+          <div class="set-label">
+            <h2 id="set-start-title" class="set-h2">Nyro</h2>
+            <p class="set-meta">The small app on your laptop that does the sending. Set up once, about two minutes.</p>
           </div>
-          <nav class="set-stepper" aria-label="Setup steps" data-stepper data-linked="{{ account.linked|yesno:'1,' }}">
-            <button type="button" data-go="1"><b>1</b>Check Nyro</button>
-            <button type="button" data-go="2"><b>2</b>{% if account.linked %}Read chats{% else %}Connect{% endif %}</button>
-            <button type="button" data-go="3"><b>3</b>Pick chats</button>
-            <button type="button" data-go="4"><b>4</b>Send</button>
-          </nav>
-          <div class="set-list set-steps" data-steps>
-            <div class="set-row" data-step="1">
-              <span class="set-step">1</span>
-              <span class="set-row-text">
-                <span class="set-strong">Check Nyro</span>
-                <span class="set-meta" id="helper-state" data-state="">Nyro is a small app on your laptop that does the sending. Press Check to see if it is ready.</span>
-              </span>
-              <div class="set-row-ctl"><button type="button" class="set-btn set-btn-secondary" id="helper-check">Check Nyro</button></div>
+          <div class="set-body">
+            <p class="set-status" id="helper-status" data-helper-status role="status" aria-live="polite">{% if account.linked %}Your chats were read{% if account.checked_at %} {{ account.checked_at|timesince }} ago{% endif %}.{% else %}Press Connect. If TikTok asks you to sign in, do it in the window that opens (only the first time).{% endif %}</p>
+            <p class="set-meta" id="helper-state" data-state="">Press Check Nyro to see if it is ready.</p>
+            <div class="set-actions">
+              <button type="button" class="set-btn set-btn-primary" id="helper-connect">{% if account.linked %}Read chats{% else %}Connect{% endif %}</button>
+              <button type="button" class="set-btn set-btn-secondary" id="helper-check">Check Nyro</button>
             </div>
-            <div class="set-row set-row-block set-row-sub" id="helper-setup" data-step="1" hidden>
-              <span class="set-strong" id="helper-setup-title">Set up or update Nyro</span>
-              <p class="set-meta" id="helper-setup-text">Follow the steps for your computer. This page notices when Nyro is ready, so you do not need to press anything else.</p>
-              <div id="helper-update-box" hidden>
-                <p class="set-meta">Nyro can update itself. One click downloads the new version from this site, checks it, replaces Nyro's code and restarts it. Your settings and TikTok login stay.</p>
-                <div class="set-actions">
-                  <button type="button" class="set-btn set-btn-primary" id="helper-update">Update Nyro now</button>
-                </div>
-              </div>
-              <div id="helper-setup-mac-box">
-                <p class="set-meta"><strong>Mac, fastest:</strong> open the Terminal app, paste this line and press Enter. (No warning appears this way.)</p>
-                <div class="set-actions">
-                  <code id="helper-curl">curl -fsSL {{ helper_site }}{% url 'inbox:laptop_install_sh' %} | bash</code>
-                  <button type="button" class="set-btn set-btn-primary" id="helper-curl-copy">Copy line</button>
-                </div>
-                <p class="set-meta">Prefer a file? <a id="helper-setup-mac" href="{% url 'inbox:laptop_setup' 'mac' %}" data-setup-link>Download the Mac file instead</a>. Open the zip, then <strong>right-click Streak Saver Setup and choose Open</strong>, then Open again in the box that says it cannot check the developer. That box appears once.</p>
-              </div>
-              <div id="helper-setup-windows-box">
-                <div class="set-actions">
-                  <a class="set-btn set-btn-primary" id="helper-setup-windows" href="{% url 'inbox:laptop_setup' 'windows' %}" data-setup-link>Download for Windows</a>
-                </div>
-                <p class="set-meta">Open the downloaded file. If Windows says <strong>"Windows protected your PC"</strong>, click <strong>More info</strong>, then <strong>Run anyway</strong>. That warning appears once because the file is not signed.</p>
-              </div>
+            <p class="set-meta">{% if account.linked %}Read chats opens a window on your laptop and reads your chats again.{% else %}A window opens on your laptop. Sign in to TikTok there and your chats are read.{% endif %}{% if tiktok_account_count > 1 %} This is {{ account.label }}.{% endif %}</p>
+
+            <div class="set-setup" id="helper-setup" hidden>
+      <span class="set-strong" id="helper-setup-title">Set up or update Nyro</span>
+      <p class="set-meta" id="helper-setup-text">Follow the steps for your computer. This page notices when Nyro is ready, so you do not need to press anything else.</p>
+      <div id="helper-update-box" hidden>
+        <p class="set-meta">Nyro can update itself. One click downloads the new version from this site, checks it, replaces Nyro's code and restarts it. Your settings and TikTok login stay.</p>
+        <div class="set-actions">
+          <button type="button" class="set-btn set-btn-primary" id="helper-update">Update Nyro now</button>
+        </div>
+      </div>
+      <div id="helper-setup-mac-box">
+        <p class="set-meta"><strong>Mac, fastest:</strong> open the Terminal app, paste this line and press Enter. (No warning appears this way.)</p>
+        <div class="set-actions">
+          <code id="helper-curl">curl -fsSL {{ helper_site }}{% url 'inbox:laptop_install_sh' %} | bash</code>
+          <button type="button" class="set-btn set-btn-primary" id="helper-curl-copy">Copy line</button>
+        </div>
+        <p class="set-meta">Prefer a file? <a id="helper-setup-mac" href="{% url 'inbox:laptop_setup' 'mac' %}" data-setup-link>Download the Mac file instead</a>. Open the zip, then <strong>right-click Streak Saver Setup and choose Open</strong>, then Open again in the box that says it cannot check the developer. That box appears once.</p>
+      </div>
+      <div id="helper-setup-windows-box">
+        <div class="set-actions">
+          <a class="set-btn set-btn-primary" id="helper-setup-windows" href="{% url 'inbox:laptop_setup' 'windows' %}" data-setup-link>Download for Windows</a>
+        </div>
+        <p class="set-meta">Open the downloaded file. If Windows says <strong>"Windows protected your PC"</strong>, click <strong>More info</strong>, then <strong>Run anyway</strong>. That warning appears once because the file is not signed.</p>
+      </div>
               <p class="set-note" id="helper-setup-wait" hidden role="status" aria-live="polite"></p>
               <details class="set-more">
                 <summary>Having trouble?</summary>
                 <p class="set-meta">Both setups need <a href="https://docs.astral.sh/uv/">uv</a>. If it is missing, the setup shows the exact command and installs it only if you type <strong>y</strong>. When the setup finishes, this page finds Nyro by itself; if it does not, press Check Nyro.</p>
               </details>
             </div>
-            <div class="set-row" data-step="2">
-              <span class="set-step">2</span>
-              <span class="set-row-text">
-                <span class="set-strong">{% if account.linked %}Read my chats again{% else %}Connect TikTok{% endif %}{% if tiktok_account_count > 1 %} ({{ account.label }}){% endif %}</span>
-                <span class="set-meta">A window opens on your laptop. Sign in to TikTok there (first time only) and your chats are read.</span>
-              </span>
-              <div class="set-row-ctl"><button type="button" class="set-btn set-btn-primary" id="helper-connect">{% if account.linked %}Read chats{% else %}Connect{% endif %}</button></div>
-            </div>
-            <div class="set-row set-row-block set-row-sub" data-step="2">
-              <p class="set-note" id="helper-status" data-helper-status role="status" aria-live="polite">{% if account.linked %}Your chats were read{% if account.checked_at %} {{ account.checked_at|timesince }} ago{% endif %}.{% else %}Press Connect. If TikTok asks you to sign in, do it in the window that opens (only the first time).{% endif %}</p>
-            </div>
-            <div class="set-row" data-step="3">
-              <span class="set-step">3</span>
-              <span class="set-row-text">
-                <span class="set-strong">Pick your streak chats</span>
-                <span class="set-meta">Tick the chats that have a streak (TikTok's web page can't show them).</span>
-              </span>
-              <div class="set-row-ctl"><a class="set-btn set-btn-secondary" href="{% url 'inbox:inbox' %}?tab=all">Pick streaks</a></div>
-            </div>
-            <div class="set-row" data-step="4">
-              <span class="set-step">4</span>
-              <span class="set-row-text">
-                <span class="set-strong">Send now</span>
-                <span class="set-meta">{% if emoji_only %}Sends 🔥{% else %}Sends a sticker{% endif %} to {{ send_handles|length }} chat{{ send_handles|length|pluralize }}. The streak only goes up on the first send of the day.</span>
-              </span>
-              <div class="set-row-ctl"><a class="set-btn set-btn-secondary" href="{% url 'inbox:inbox' %}">Go to Streaks</a></div>
-            </div>
-            <div class="set-row set-nextbar" data-step="1"><button type="button" class="set-btn set-btn-primary" data-next="2">Next: {% if account.linked %}read chats{% else %}connect TikTok{% endif %}</button></div>
-            <div class="set-row set-nextbar" data-step="2"><button type="button" class="set-btn set-btn-ghost" data-next="1">Back</button><button type="button" class="set-btn set-btn-primary" data-next="3">Next: pick chats</button></div>
-            <div class="set-row set-nextbar" data-step="3"><button type="button" class="set-btn set-btn-ghost" data-next="2">Back</button><button type="button" class="set-btn set-btn-primary" data-next="4">Next: send</button></div>
-            <div class="set-row set-nextbar" data-step="4"><button type="button" class="set-btn set-btn-ghost" data-next="3">Back</button></div>
+
+            <p class="set-next">Next, <a href="{% url 'inbox:inbox' %}?tab=all">pick the chats that have a streak</a> (TikTok's web page can't show them), then press Send now on <a href="{% url 'inbox:inbox' %}">Streaks</a>. {% if emoji_only %}It sends 🔥{% else %}It sends a sticker{% endif %} to {{ send_handles|length }} chat{{ send_handles|length|pluralize }}, and a streak only goes up on the first send of the day.</p>
+            <p class="set-note set-note-warn">TikTok's terms don't allow automated use, so your account could be limited. Keep to one send a day.</p>
+            <p class="set-meta">This site hands out Nyro version {{ helper_version }}.</p>
           </div>
         </section>
 
-        <section id="set-accounts" class="set-panel" aria-labelledby="set-accounts-title">
-          <div class="set-sec-head">
-            <div class="set-sec-text">
-              <h2 id="set-accounts-title" class="set-h2">TikTok accounts</h2>
-              <p class="set-meta">Link more than one. Each keeps its own chats, streaks and TikTok login on your laptop. The one marked Active is the one every page uses.</p>
-            </div>
+        <section id="set-accounts" class="set-sec" aria-labelledby="set-accounts-title">
+          <div class="set-label">
+            <h2 id="set-accounts-title" class="set-h2">TikTok accounts</h2>
+            <p class="set-meta">Link more than one. Each keeps its own chats, streaks and TikTok login on your laptop. The one marked Active is the one every page uses.</p>
           </div>
-          <div class="set-list">
+          <div class="set-body">
             {% for item in accounts %}
-              <div class="set-row">
-                <span class="set-row-text">
+              <div class="set-line">
+                <span class="set-line-text">
                   <span class="set-strong">{{ item.label }}{% if item.pk == account.pk %} (Active){% endif %}</span>
-                  <span class="set-meta">{% if item.linked %}Chats read{% if item.checked_at %} {{ item.checked_at|timesince }} ago{% endif %}.{% elif item.pk == account.pk %}Not connected yet. Press Connect in Download Nyro.{% else %}Not connected yet. Make it Active, then press Connect in Download Nyro.{% endif %}</span>
+                  <span class="set-meta">{% if item.linked %}Chats read{% if item.checked_at %} {{ item.checked_at|timesince }} ago{% endif %}.{% elif item.pk == account.pk %}Not connected yet. Press Connect under Nyro.{% else %}Not connected yet. Make it Active, then press Connect under Nyro.{% endif %}</span>
                 </span>
-                <div class="set-row-ctl set-actions">
+                <div class="set-actions">
                   {% if item.pk != account.pk %}
                     <form method="post" action="{% url 'inbox:account_switch' item.pk %}">{% csrf_token %}<button type="submit" class="set-btn set-btn-secondary">Use this account</button></form>
                   {% endif %}
@@ -134,13 +99,11 @@
               </div>
             {% endfor %}
             {% if accounts|length < max_accounts %}
-              <form method="post" action="{% url 'inbox:account_add' %}" class="set-row">
+              <form method="post" action="{% url 'inbox:account_add' %}" class="set-add">
                 {% csrf_token %}
-                <span class="set-row-text">
-                  <label class="set-strong" for="account-label">Add another account</label>
-                  <span class="set-meta">Give it a name (TikTok's page does not tell us the real one), then press Connect in Download Nyro and sign in to that account in the window that opens. Needs Nyro version 4 or later: press Check Nyro if unsure.</span>
-                </span>
-                <div class="set-row-ctl">
+                <label class="set-strong" for="account-label">Add another account</label>
+                <p class="set-meta">Give it a name (TikTok's page does not tell us the real one), then press Connect under Nyro and sign in to that account in the window that opens. Needs Nyro version 4 or later: press Check Nyro if unsure.</p>
+                <div class="set-actions">
                   <input id="account-label" name="label" class="set-input" maxlength="60" required placeholder="For example: Second account" autocomplete="off">
                   <button type="submit" class="set-btn set-btn-primary">Add</button>
                 </div>
@@ -149,155 +112,117 @@
           </div>
         </section>
 
-        <section id="set-sending" class="set-panel" aria-labelledby="set-sending-title">
-          <div class="set-sec-head">
-            <div class="set-sec-text">
-              <h2 id="set-sending-title" class="set-h2">What to send</h2>
-              <p class="set-meta">The message that keeps a streak alive. For now it is the fire emoji.</p>
-            </div>
+        <section id="set-sending" class="set-sec" aria-labelledby="set-sending-title">
+          <div class="set-label">
+            <h2 id="set-sending-title" class="set-h2">What to send</h2>
+            <p class="set-meta">The message that keeps a streak alive. For now it is the fire emoji.</p>
           </div>
-          <form method="post" action="{% url 'streaks:send_settings' %}" class="set-list">
+          <form method="post" action="{% url 'streaks:send_settings' %}" class="set-body">
             {% csrf_token %}
             {% for field in settings_form %}
-              <div class="set-row">
-                <span class="set-row-text">
+              <div class="set-field">
+                <span class="set-field-text">
                   <label class="set-strong" for="{{ field.id_for_label }}">{{ field.label }}</label>
                   {% if field.help_text %}<span class="set-meta">{{ field.help_text }}</span>{% endif %}
                   {% for error in field.errors %}<span class="set-error">{{ error }}</span>{% endfor %}
                 </span>
-                <div class="set-row-ctl">{{ field }}</div>
+                <div class="set-field-ctl">{{ field }}</div>
               </div>
             {% endfor %}
-            <div class="set-row set-foot">
-              <p class="set-meta">Stickers depend on TikTok's page. With the fallback on, a sticker that can't be sent goes out as the emoji instead.</p>
-              <button type="submit" class="set-btn set-btn-primary">Save</button>
-            </div>
+            <p class="set-meta">Stickers depend on TikTok's page. With the fallback on, a sticker that can't be sent goes out as the emoji instead.</p>
+            <div class="set-actions"><button type="submit" class="set-btn set-btn-primary">Save</button></div>
           </form>
         </section>
 
-        <section id="set-help" class="set-panel" aria-labelledby="set-help-title">
-          <div class="set-sec-head">
-            <div class="set-sec-text">
-              <h2 id="set-help-title" class="set-h2">Help</h2>
-              <p class="set-meta">Click a question. Most problems come from an out-of-date Nyro.</p>
-            </div>
+        <section id="set-help" class="set-sec" aria-labelledby="set-help-title">
+          <div class="set-label">
+            <h2 id="set-help-title" class="set-h2">Help</h2>
+            <p class="set-meta">Click a question. Most problems come from an out-of-date Nyro.</p>
           </div>
-          <details class="set-list set-details">
-            <summary>Send now says "Pictures are missing"</summary>
-            <div class="set-row set-row-block">
+          <div class="set-body set-faq">
+            <details>
+              <summary>Send now says "Pictures are missing"</summary>
               <p class="set-meta">Nyro on your laptop is older than this site. Update it, then press Send now again.</p>
               <div class="set-actions"><button type="button" class="set-btn set-btn-primary" data-action="check">Check and update Nyro</button></div>
-            </div>
-          </details>
-          <details class="set-list set-details">
-            <summary>Profile pictures show letters, not photos</summary>
-            <div class="set-row set-row-block">
+            </details>
+            <details>
+              <summary>Profile pictures show letters, not photos</summary>
               <p class="set-meta">An older Nyro reads chats without their pictures. Update Nyro, then press Read chats again. The letter stays when TikTok does not give a picture link; that is harmless.</p>
               <div class="set-actions"><button type="button" class="set-btn set-btn-primary" data-action="check">Check and update Nyro</button></div>
-            </div>
-          </details>
-          <details class="set-list set-details">
-            <summary>"Cannot reach Nyro"</summary>
-            <div class="set-row set-row-block">
+            </details>
+            <details>
+              <summary>"Cannot reach Nyro"</summary>
               <p class="set-meta">Nyro is not running on this laptop. Check that the laptop is awake and that you are using the browser on the same laptop. If Nyro was never installed, or you closed it, run the setup again; it starts at login.</p>
               <div class="set-actions"><button type="button" class="set-btn set-btn-primary" data-action="check">Check Nyro</button></div>
-            </div>
-          </details>
-          <details class="set-list set-details">
-            <summary>"Nyro no longer trusts this browser"</summary>
-            <div class="set-row set-row-block">
+            </details>
+            <details>
+              <summary>"Nyro no longer trusts this browser"</summary>
               <p class="set-meta">The saved pairing is out of date. Forget it, then press Read chats; choose Allow on the prompt that appears on your laptop.</p>
               <div class="set-actions"><button type="button" class="set-btn set-btn-secondary" data-action="forget">Forget pairing</button></div>
-            </div>
-          </details>
-          <details class="set-list set-details">
-            <summary>TikTok asks me to sign in</summary>
-            <div class="set-row set-row-block">
+            </details>
+            <details>
+              <summary>TikTok asks me to sign in</summary>
               <p class="set-meta">Sign in inside the window Nyro opens. It is a separate browser profile, so it needs the login once and then remembers it. Your password is never sent to this site.</p>
-            </div>
-          </details>
-          <details class="set-list set-details">
-            <summary>How often should I send?</summary>
-            <div class="set-row set-row-block">
+            </details>
+            <details>
+              <summary>How often should I send?</summary>
               <p class="set-meta">To each streak chat, as often as you press it. The Streaks page shows "Sent today" for the chats already done, and the streak only goes up on the first send of the day.</p>
-            </div>
-          </details>
+            </details>
+          </div>
         </section>
 
-        <section id="set-advanced" class="set-panel" aria-labelledby="set-advanced-title">
-          <div class="set-sec-head">
-            <div class="set-sec-text">
-              <h2 id="set-advanced-title" class="set-h2">Advanced</h2>
-              <p class="set-meta">Not needed for normal use. Skip this unless Help sent you here.</p>
-            </div>
+        <section id="set-advanced" class="set-sec" aria-labelledby="set-advanced-title">
+          <div class="set-label">
+            <h2 id="set-advanced-title" class="set-h2">Advanced</h2>
+            <p class="set-meta">Not needed for normal use. Skip this unless Help sent you here.</p>
           </div>
-          {{ send_handles|json_script:"send-handles" }}
-          <div class="set-list">
-            <div class="set-row">
-              <span class="set-row-text">
-                <span class="set-strong">Send to my streak chats</span>
-                <span class="set-meta">The same as Send now on the Streaks page: {% if emoji_only %}the fire emoji{% else %}the sticker{% endif %} to the {{ send_handles|length }} streak chat{{ send_handles|length|pluralize }}.</span>
-              </span>
-              <div class="set-row-ctl set-actions">
-                <button type="button" class="set-btn set-btn-primary" id="helper-run">Run on my laptop</button>
-                <button type="button" class="set-btn set-btn-secondary" id="helper-test">Test run (sends nothing)</button>
-                <button type="button" class="set-btn set-btn-ghost" id="helper-stop">Stop</button>
+          <div class="set-body">
+            {{ send_handles|json_script:"send-handles" }}
+            <details class="set-adv">
+              <summary>Show advanced options</summary>
+              <div class="set-adv-body">
+                <div class="set-field">
+                  <span class="set-field-text">
+                    <span class="set-strong">Send to my streak chats</span>
+                    <span class="set-meta">The same as Send now on the Streaks page: {% if emoji_only %}the fire emoji{% else %}the sticker{% endif %} to the {{ send_handles|length }} streak chat{{ send_handles|length|pluralize }}.</span>
+                  </span>
+                </div>
+                <div class="set-actions">
+                  <button type="button" class="set-btn set-btn-primary" id="helper-run">Run on my laptop</button>
+                  <button type="button" class="set-btn set-btn-secondary" id="helper-test">Test run (sends nothing)</button>
+                  <button type="button" class="set-btn set-btn-ghost" id="helper-stop">Stop</button>
+                </div>
+                <p class="set-note" data-helper-status role="status" aria-live="polite">Results of a run show here.</p>
+                <div class="set-field">
+                  <span class="set-field-text">
+                    <label class="set-strong" for="autoread-toggle">Read my chats when I open the site</label>
+                    <span class="set-meta">Reads by itself at most every 30 minutes, once Nyro is set up. Saved in this browser.</span>
+                  </span>
+                  <div class="set-field-ctl"><input type="checkbox" class="set-check-box" id="autoread-toggle" checked></div>
+                </div>
+                <div class="set-field">
+                  <span class="set-field-text">
+                    <label class="set-strong" for="helper-token">Nyro token</label>
+                    <span class="set-meta">Filled in for you when Connect pairs this browser.</span>
+                  </span>
+                  <div class="set-field-ctl">
+                    <input id="helper-token" class="set-input" type="password" autocomplete="off" spellcheck="false">
+                    <button type="button" class="set-btn set-btn-ghost" id="helper-forget">Forget</button>
+                  </div>
+                </div>
+                <div class="set-field">
+                  <span class="set-field-text">
+                    <span class="set-strong">Close Nyro</span>
+                    <span class="set-meta">Switches it off until you next log in or run the installer again.</span>
+                  </span>
+                  <div class="set-field-ctl"><button type="button" class="set-btn set-btn-danger" id="helper-quit">Close Nyro</button></div>
+                </div>
+                <p class="set-meta">Nothing is sent to this site except your chat names and last messages. Details: <code>docs/architecture/components/laptop-bot.md</code>.</p>
               </div>
-            </div>
-            <div class="set-row set-row-block">
-              <p class="set-note" data-helper-status role="status" aria-live="polite">Results of a run show here.</p>
-            </div>
-            <div class="set-row">
-              <span class="set-row-text">
-                <label class="set-strong" for="autoread-toggle">Read my chats when I open the site</label>
-                <span class="set-meta">Reads by itself at most every 30 minutes, once Nyro is set up. Saved in this browser.</span>
-              </span>
-              <div class="set-row-ctl"><input type="checkbox" class="set-check-box" id="autoread-toggle" checked></div>
-            </div>
-            <div class="set-row">
-              <span class="set-row-text">
-                <label class="set-strong" for="helper-token">Nyro token</label>
-                <span class="set-meta">Filled in for you when Connect pairs this browser.</span>
-              </span>
-              <div class="set-row-ctl">
-                <input id="helper-token" class="set-input" type="password" autocomplete="off" spellcheck="false">
-                <button type="button" class="set-btn set-btn-ghost" id="helper-forget">Forget</button>
-              </div>
-            </div>
-            <div class="set-row">
-              <span class="set-row-text">
-                <span class="set-strong">Close Nyro</span>
-                <span class="set-meta">Switches it off until you next log in or run the installer again.</span>
-              </span>
-              <div class="set-row-ctl"><button type="button" class="set-btn set-btn-danger" id="helper-quit">Close Nyro</button></div>
-            </div>
+            </details>
           </div>
-          <p class="set-meta">Nothing is sent to this site except your chat names and last messages. Details: <code>docs/architecture/components/laptop-bot.md</code>.</p>
         </section>
       </div>
-
-      <aside class="set-aside" aria-label="Setup at a glance">
-        <section class="panel set-glance">
-          <div class="panel-head"><h2>Setup at a glance</h2>{% if tiktok_account_count > 1 %}<span class="tag group">{{ account.label }}</span>{% endif %}</div>
-          <ol class="set-progress">
-            <li class="{% if account.linked %}done{% endif %}"><i aria-hidden="true"></i><span><b>Nyro on this laptop</b><small>{% if account.linked %}It has read your chats before{% else %}Press Check Nyro to find it{% endif %}</small></span></li>
-            <li class="{% if account.linked %}done{% endif %}"><i aria-hidden="true"></i><span><b>Chats read</b><small>{% if account.checked_at %}{{ account.checked_at|timesince }} ago{% elif account.linked %}Read once{% else %}Not yet{% endif %}</small></span></li>
-            <li class="{% if send_handles %}done{% endif %}"><i aria-hidden="true"></i><span><b>Streak chats picked</b><small>{% if send_handles %}{{ send_handles|length }} chat{{ send_handles|length|pluralize }} ready to send{% else %}None yet{% endif %}</small></span></li>
-          </ol>
-          <a class="btn line block" href="{% url 'inbox:inbox' %}">{% if send_handles %}Go to Streaks to send{% else %}Open Streaks{% endif %}</a>
-        </section>
-        <section class="panel set-about">
-          <div class="panel-head"><h2>About Nyro</h2><span class="side-nyro-mark" aria-hidden="true"><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg></span></div>
-          <dl class="set-facts">
-            <div><dt>Latest version</dt><dd>{{ helper_version }}</dd></div>
-            <div><dt>Local port</dt><dd>{{ helper_port }}</dd></div>
-            <div><dt>Sends</dt><dd>{% if emoji_only %}&#128293; emoji{% else %}Sticker{% endif %}</dd></div>
-            <div><dt>Account</dt><dd>{{ account.label }}</dd></div>
-          </dl>
-          <p class="help">Nyro runs only on your laptop. This site never holds your TikTok login.</p>
-        </section>
-        <p class="set-note set-note-warn">TikTok's terms don't allow automated use, so your account could be limited. Keep to one send a day.</p>
-      </aside>
     </div>
   </div>
   <script src="{% static 'js/laptop.js' %}" defer></script>
