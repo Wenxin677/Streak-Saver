@@ -1,13 +1,24 @@
-/* The Settings page: Nyro at the top, in plain words, then four rows that open
-   in place (accounts, what to send, help, advanced). One column, no tabs.
+/* The Settings page: a second navigation bar down the left lists the sections
+   (Nyro, accounts, what to send, help, advanced); the picked one shows beside it.
 
    Everything is scoped to .set and drawn with the tokens of app.css, so light
    and dark follow the same switch as the rest of the site.
    No style attributes (the CSP blocks them). */
 
-.set-page { width: min(680px, 100%); margin-inline: auto; padding-bottom: 72px; }
-.set-main { display: grid; gap: 40px; }
-.set-top { margin-bottom: 32px; }
+.set-page { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 0 64px; width: min(920px, 100%); margin-inline: auto; padding-bottom: 72px; }
+.set-top { grid-column: 1 / -1; margin-bottom: 32px; }
+.set-main { grid-column: 2; display: grid; gap: 32px; align-content: start; min-width: 0; }
+
+/* The second navigation bar: the sections of Settings, down the left. One shows at a time. */
+.set-subnav { grid-column: 1; position: sticky; top: var(--stick); align-self: start; display: grid; gap: 2px; }
+.set-subnav a { display: flex; align-items: center; height: 40px; padding: 0 14px; border-radius: var(--r-sm); font-size: 14.5px; font-weight: 500; color: var(--ink-2); transition: background var(--dur-micro) ease, color var(--dur-micro) ease; }
+.set-subnav a:hover { color: var(--ink); background: var(--surface-2); }
+.set-subnav a[aria-current="true"] { color: var(--ink); font-weight: 650; background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
+/* With scripting on, the bar picks one panel and only it shows. Without it every panel shows. */
+.set-panel { display: grid; gap: 20px; align-content: start; min-width: 0; }
+.set[data-section] .set-panel { display: none; }
+.set[data-section="start"] #set-start, .set[data-section="accounts"] #set-accounts, .set[data-section="sending"] #set-sending, .set[data-section="help"] #set-help, .set[data-section="advanced"] #set-advanced { display: grid; }
+.set-h2 { font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
 .set-body { display: grid; align-content: start; gap: 16px; min-width: 0; }
 .set-meta { font-size: 14.5px; line-height: 1.5; color: var(--ink-2); }
 .set-meta a, .set-note a, .set-next a { color: var(--accent-text); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
@@ -75,19 +86,9 @@ select.set-input { appearance: none; padding-right: 36px; cursor: pointer; backg
 .set-note[data-state="error"] { background: var(--bad-soft); color: var(--bad); }
 .set-note[data-state="busy"], .set-note-warn { background: var(--warn-soft); color: var(--warn); }
 
-/* The four rows: a name, what is set now, and a chevron. Each opens in place. */
-.set-list { display: grid; gap: 8px; }
-.set-d { border-radius: var(--r-lg); background: var(--surface); transition: background var(--dur-micro) ease; }
-.set-d > summary { display: flex; align-items: center; gap: 16px; min-height: 60px; padding: 0 24px; font-size: 16px; font-weight: 600; cursor: pointer; list-style: none; border-radius: var(--r-lg); }
-.set-d > summary::-webkit-details-marker { display: none; }
-.set-d > summary:hover { background: var(--surface-2); }
-.set-d-name { flex: none; }
-.set-d-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 400; color: var(--ink-3); text-align: right; }
-.set-d > summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: 0 3px 0 4px; border: solid var(--ink-3); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform var(--dur-small) var(--ease-out); }
-.set-d[open] > summary::after { transform: rotate(45deg); }
-.set-d-body { display: grid; gap: 20px; padding: 4px 24px 24px; }
+.set-d-body { display: grid; gap: 20px; }
 /* Help: a question is a line; its answer sits under it. */
-.set-faq { gap: 4px; padding-top: 0; }
+.set-faq { gap: 4px; }
 .set-faq details { padding: 2px 0; }
 .set-faq summary { display: flex; align-items: center; gap: 12px; min-height: 40px; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none; }
 .set-faq summary::-webkit-details-marker { display: none; }
@@ -102,4 +103,10 @@ select.set-input { appearance: none; padding-right: 36px; cursor: pointer; backg
 .set-more > summary::-webkit-details-marker { display: none; }
 .set-more[open] > summary { margin-bottom: 8px; }
 
-@media (max-width: 900px) { .set-field, .set-line { flex-wrap: wrap; } }
+@media (max-width: 900px) {
+  .set-page { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .set-subnav, .set-main { grid-column: 1; }
+  .set-subnav { position: static; grid-auto-flow: column; overflow-x: auto; }
+  .set-subnav a { white-space: nowrap; }
+  .set-field, .set-line { flex-wrap: wrap; }
+}

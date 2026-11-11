@@ -8,9 +8,18 @@
         <h1 class="set-h1">Settings</h1>
       </header>
 
+      <nav class="set-subnav" aria-label="Settings sections">
+        <a href="#start" data-set-section="start">Nyro</a>
+        <a href="#accounts" data-set-section="accounts">TikTok accounts</a>
+        <a href="#sending" data-set-section="sending">What to send</a>
+        <a href="#help" data-set-section="help">Help</a>
+        <a href="#advanced" data-set-section="advanced">Advanced</a>
+      </nav>
+
       <div class="set-main" id="helper" data-account="{{ account.pk }}" data-profile="{{ account.profile }}" data-url="http://127.0.0.1:{{ helper_port }}" data-version="{{ helper_version }}" data-start="{{ helper_command }}" data-site="{{ helper_site }}" data-import="{% url 'inbox:import' %}" data-sends="{% url 'inbox:record_sends' %}" data-csrf="{{ csrf_token }}" data-emoji="{{ emoji_only|yesno:'1,' }}" data-capture="uv run --group laptop python laptop/helper.py capture">
 
-        <section id="set-start" class="set-nyro" data-set-section="start" aria-label="Nyro">
+        <section id="set-start" class="set-panel" aria-labelledby="set-start-title">
+          <h2 id="set-start-title" class="set-h2">Nyro</h2>
           <div class="set-body">
             <p class="set-status" id="helper-status" data-helper-status role="status" aria-live="polite">{% if account.linked %}Your chats were read{% if account.checked_at %} {{ account.checked_at|timesince }} ago{% endif %}.{% else %}Press Connect. If TikTok asks you to sign in, do it in the window that opens (only the first time).{% endif %}</p>
             <p class="set-meta" id="helper-state" data-state="">Nyro is the small app on your laptop that does the sending. Press Check Nyro to see if it is ready.</p>
@@ -54,9 +63,8 @@
           </div>
         </section>
 
-        <div class="set-list">
-        <details id="set-accounts" class="set-d" data-set-section="accounts">
-          <summary><span class="set-d-name">TikTok accounts</span><span class="set-d-value">{{ account.label }}{% if accounts|length > 1 %} and {{ accounts|length|add:"-1" }} more{% endif %}</span></summary>
+        <section id="set-accounts" class="set-panel" aria-labelledby="set-accounts-title">
+          <h2 id="set-accounts-title" class="set-h2">TikTok accounts</h2>
           <div class="set-d-body">
             {% for item in accounts %}
               <div class="set-line">
@@ -92,10 +100,10 @@
               </form>
             {% endif %}
           </div>
-        </details>
+        </section>
 
-        <details id="set-sending" class="set-d" data-set-section="sending">
-          <summary><span class="set-d-name">What to send</span><span class="set-d-value">{% if emoji_only %}Emoji {{ settings_form.text.value }}{% else %}Sticker{% endif %}</span></summary>
+        <section id="set-sending" class="set-panel" aria-labelledby="set-sending-title">
+          <h2 id="set-sending-title" class="set-h2">What to send</h2>
           <form method="post" action="{% url 'streaks:send_settings' %}" class="set-d-body">
             {% csrf_token %}
             {% for field in settings_form %}
@@ -111,10 +119,10 @@
             <p class="set-meta">Stickers depend on TikTok's page. With the fallback on, a sticker that can't be sent goes out as the emoji instead.</p>
             <div class="set-actions"><button type="submit" class="set-btn set-btn-primary">Save</button></div>
           </form>
-        </details>
+        </section>
 
-        <details id="set-help" class="set-d" data-set-section="help">
-          <summary><span class="set-d-name">Help</span><span class="set-d-value">Fixes for common problems</span></summary>
+        <section id="set-help" class="set-panel" aria-labelledby="set-help-title">
+          <h2 id="set-help-title" class="set-h2">Help</h2>
           <div class="set-d-body set-faq">
             <details>
               <summary>Send now says "Pictures are missing"</summary>
@@ -145,10 +153,10 @@
               <p class="set-meta">To each streak chat, as often as you press it. The Streaks page shows "Sent today" for the chats already done, and the streak only goes up on the first send of the day.</p>
             </details>
           </div>
-        </details>
+        </section>
 
-        <details id="set-advanced" class="set-d" data-set-section="advanced">
-          <summary><span class="set-d-name">Advanced</span><span class="set-d-value">For troubleshooting</span></summary>
+        <section id="set-advanced" class="set-panel" aria-labelledby="set-advanced-title">
+          <h2 id="set-advanced-title" class="set-h2">Advanced</h2>
           <div class="set-d-body">
             {{ send_handles|json_script:"send-handles" }}
             <div class="set-adv-body">
@@ -191,8 +199,7 @@
                 <p class="set-meta">Nothing is sent to this site except your chat names and last messages. Details: <code>docs/architecture/components/laptop-bot.md</code>.</p>
             </div>
           </div>
-        </details>
-        </div>
+        </section>
 
         <p class="set-foot">TikTok's terms don't allow automated use, so your account could be limited. Keep to one send a day. This site hands out Nyro version {{ helper_version }}.</p>
       </div>

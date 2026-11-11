@@ -27,6 +27,8 @@ The owner's answers, 2026-11-11: a new look only (the layout and every part stay
 
 - **Settings made minimal, same day (owner: "make it minimal, clean UI, easy to follow"):** one narrow column that fits one screen. Nyro is at the top in plain words: what is true now, then Read chats (or Connect) and Check Nyro, and one quiet line saying what to do next. Below it are four rows, each a name, what is set now, and a chevron, that open in place: TikTok accounts, What to send, Help, Advanced. The two-column sections, the jump links and the yellow warning box are gone; the TikTok terms note is a small line at the foot, with the Nyro version. A link to `#accounts`, `#sending`, `#help` or `#advanced` (the redirects use the first two) opens that row.
 
+- **Settings gets a second navigation bar, same day (owner: "integrate a second nav bar in the setting tab"; placed down the left, one section at a time):** a short list under the page title (Nyro, TikTok accounts, What to send, Help, Advanced) picks one section, which shows beside it; the address keeps the choice (`#sending`), so the redirects after saving still land on the right section. This replaces the four rows that open in place. Nyro is the section it opens on. The Help buttons that say "check" switch back to Nyro. Without the script every section shows.
+
 ## Files touched
 - `assets/css/app.css`, `assets/css/settings.css` (rewritten)
 - `templates/base.html` (sprite, icons), `templates/layouts/auth.html`, `templates/streaks/dashboard.html`, `templates/inbox/inbox.html`, `templates/inbox/edit.html`, `templates/inbox/_picker.html`, `templates/inbox/_profile.html`, `templates/inbox/connection.html`
