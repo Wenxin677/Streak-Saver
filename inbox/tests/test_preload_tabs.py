@@ -35,19 +35,17 @@ class PreloadTabsTests(StaticLiveServerTestCase):
             from playwright.sync_api import sync_playwright
         except ImportError:
             raise unittest.SkipTest("Playwright is not installed") from None
-        try:
-            with sync_playwright() as pw:
+        with sync_playwright() as pw:
+            # Only a browser that cannot start is a skip (CI installs none);
+            # anything that goes wrong after that is a real failure.
+            try:
                 browser = _launch(pw)
-                try:
-                    self._check_in(browser, check)
-                finally:
-                    browser.close()
-        except unittest.SkipTest:
-            raise
-        except Exception as exc:
-            if "Executable doesn't exist" in str(exc):
-                raise unittest.SkipTest("no Chromium installed") from exc
-            raise
+            except Exception as exc:  # noqa: BLE001 - any launch failure
+                raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
+            try:
+                self._check_in(browser, check)
+            finally:
+                browser.close()
 
     def _check_in(self, browser, check):
         context = browser.new_context()
