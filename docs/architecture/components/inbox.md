@@ -6,7 +6,7 @@ Built 2026-10-30; the server-side connection was removed 2026-11-04 ([ADR-0010](
 
 TikTok has no public API for messages, so a browser window on the owner's laptop acts as the owner. The site holds **no** TikTok login, cookie or session; there is no `session` column ([ADR-0001](../../decisions/ADR-0001-tiktok-via-browser.md), [ADR-0009](../../decisions/ADR-0009-connect-reads-chats-in-laptop-browser.md)).
 
-The Settings page (`inbox:connection`, "Settings" in the nav) has its sections as tabs across the top, beside a glance column,, (`assets/css/settings.css`, scoped to `.set`, drawn with the tokens of `app.css`): **TikTok** (Connect, the read-on-open switch, the setup download), **What to send**, and **Laptop helper** (Run on my laptop, Test run, the helper token, Close helper).
+The Settings page (`inbox:connection`, "Settings" in the nav) has its sections as tabs across the top, beside a glance column (`assets/css/settings.css`, scoped to `.set`, drawn with the tokens of `app.css`): **TikTok** (Connect, the read-on-open switch, the setup download), **What to send**, and **Laptop helper** (Run on my laptop, Test run, the helper token, Close helper).
 
 **Connect** asks the laptop helper to scan: it opens a visible Chrome/Edge/Chromium window on TikTok's Messages page with its own profile folder, the owner signs in once, the list is scrolled to the end and read with `selectors.READ_ROWS`, and the page posts it to `POST /inbox/import/` (`services.import_chats`: at most 1000 chats, 2 MB, fields cut to 200/200/300 characters, own account only, CSRF required). `TikTokAccount.linked` is true once `connected_at` is set. Details: [laptop bot](laptop-bot.md).
 
