@@ -5,7 +5,8 @@
 - The laptop helper, scan and sender are tested with fakes (`laptop/test_*.py`, run by the same command).
 - The page script (`selectors.READ_ROWS`) is run in a real Chromium on a page shaped like the inbox (`inbox/tests/test_browser_page.py`); it skips itself where no Chromium exists.
 - Outside services are never called: Telegram is patched (`streaks/tests/test_alerts.py`).
-- CI (`.github/workflows/ci.yml`) runs ruff, the migration check and the tests on every pull request.
+- The tab preload (`assets/js/preload.js`) is run in a real Chromium against the live test server (`inbox/tests/test_preload_tabs.py`); it skips itself where no Chromium can start.
+- CI (`.github/workflows/ci.yml`) runs ruff, the migration check and the tests on every pull request. It installs Chromium (`playwright install --with-deps chromium`), so the browser tests run there instead of skipping.
 
 ## What cannot be tested without a real account
 

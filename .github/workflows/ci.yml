@@ -21,5 +21,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run python manage.py makemigrations --check --dry-run
-      # Browser tests skip themselves when no Chromium is installed.
+      # The browser tests (tab preload, page script, laptop scan and sender)
+      # need Chromium; without it they skip themselves. This installs the build
+      # that matches the locked Playwright, with its system libraries.
+      - run: uv run playwright install --with-deps chromium
       - run: uv run python manage.py test

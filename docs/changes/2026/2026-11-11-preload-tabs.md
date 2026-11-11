@@ -22,7 +22,8 @@ A tab click waits for a whole round trip to the server before the page changes. 
 ## Files touched
 - `assets/js/preload.js` (new), `templates/base.html`
 - `inbox/tests/test_preload_tabs.py` (new)
-- `docs/INDEX.md`, `docs/architecture/overview.md`, `docs/security/threat-model.md`
+- `.github/workflows/ci.yml`: installs Chromium, so this and the other browser tests run in CI instead of skipping (approved by the owner)
+- `docs/INDEX.md`, `docs/architecture/overview.md`, `docs/security/threat-model.md`, `docs/testing/strategy.md`
 
 ## Verification (commands run + results)
 - `DEBUG=1 TIKTOK_ADAPTER=fake uv run python manage.py test`: 488 tests, OK. `uv run ruff check .` and `uv run ruff format --check .`: pass. `node --check assets/js/preload.js`: OK.
