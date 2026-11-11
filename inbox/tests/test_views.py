@@ -3,7 +3,7 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from inbox.tests.helpers import PASSWORD, chat, make_account, seed
+from inbox.tests.helpers import PASSWORD, chat, make_account, page_text, seed
 
 
 class InboxViewTests(TestCase):
@@ -19,10 +19,10 @@ class InboxViewTests(TestCase):
 
     def test_shows_own_chats_and_streaks(self):
         self.client.login(username="ana", password=PASSWORD)
-        body = self.client.get(reverse("inbox:inbox")).content.decode()
+        body = page_text(self.client.get(reverse("inbox:inbox")))
         self.assertIn("Mia", body)
         self.assertNotIn("Sam", body)
-        other = self.client.get(reverse("inbox:inbox") + "?tab=other").content.decode()
+        other = page_text(self.client.get(reverse("inbox:inbox") + "?tab=other"))
         self.assertIn("Sam", other)
         self.assertNotIn("Mia", other)
 
@@ -46,7 +46,7 @@ class InboxViewTests(TestCase):
 
     def test_an_unknown_tab_shows_the_streaks(self):
         self.client.login(username="ana", password=PASSWORD)
-        body = self.client.get(reverse("inbox:inbox") + "?tab=zzz").content.decode()
+        body = page_text(self.client.get(reverse("inbox:inbox") + "?tab=zzz"))
         self.assertIn("Mia", body)
         self.assertNotIn("Sam", body)
 
@@ -69,7 +69,7 @@ class InboxViewTests(TestCase):
     def test_another_users_chats_are_never_shown(self):
         make_account("bob")
         self.client.login(username="bob", password=PASSWORD)
-        body = self.client.get(reverse("inbox:inbox")).content.decode()
+        body = page_text(self.client.get(reverse("inbox:inbox")))
         self.assertNotIn("Mia", body)
 
     def test_the_removed_cookie_and_server_routes_are_gone(self):

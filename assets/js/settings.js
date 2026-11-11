@@ -1,6 +1,6 @@
-// Settings: the section list on the left picks one panel; the choice is kept in
-// the address (#sending) so a redirect or a link can open a section. Without
-// this script every panel shows. The auto-read switch is saved in this browser.
+// Settings: the bar on the left picks one section and only it shows. The choice
+// is kept in the address (#sending), so a redirect or a link can open a section.
+// Without this script every section shows. The auto-read switch is saved in this browser.
 (function () {
   "use strict";
   var SECTIONS = ["start", "accounts", "sending", "help", "advanced"];
@@ -24,6 +24,7 @@
       pick(root, link.dataset.setSection);
       window.history.replaceState(null, "", "#" + link.dataset.setSection);
     });
+    window.addEventListener("hashchange", function () { pick(root, window.location.hash.slice(1)); });
     var toggle = document.getElementById("autoread-toggle");
     if (toggle) {
       try { toggle.checked = window.localStorage.getItem("autoReadChats") !== "off"; } catch (e) { /* default on */ }

@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from inbox import services
 from inbox.models import Conversation, TikTokAccount
-from inbox.tests.helpers import PASSWORD, chat, make_account, seed
+from inbox.tests.helpers import PASSWORD, chat, make_account, page_text, seed
 
 
 class AccountTests(TestCase):
@@ -25,8 +25,7 @@ class AccountTests(TestCase):
         return TikTokAccount.objects.get(owner=self.user, label="Second")
 
     def streak_names(self):
-        body = self.client.get(reverse("inbox:inbox")).content.decode()
-        return body
+        return page_text(self.client.get(reverse("inbox:inbox")))
 
     def test_the_first_account_keeps_the_original_browser_folder(self):
         self.assertEqual(self.first.profile, "")

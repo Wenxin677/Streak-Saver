@@ -44,7 +44,10 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
-- [changes/2026/2026-11-10-ember-look-and-streak-pet.md](changes/2026/2026-11-10-ember-look-and-streak-pet.md): warm, flat look on every page; the dashboard shows Ember, a 3D streak pet whose mood follows today's sends.
+- [changes/2026/2026-11-11-night-watch-look.md](changes/2026/2026-11-11-night-watch-look.md): a new look, Night Watch: flat ink-blue surfaces so Nyro is the only warm light, drawn icons instead of emoji, tally marks and rungs for the day's data, no gradients, glows or card borders.
+- [changes/2026/2026-11-11-nyro-flame-moves-settings-tabs.md](changes/2026/2026-11-11-nyro-flame-moves-settings-tabs.md): Nyro gets a noise-shaped flame, new moves, hearts and a level; the dashboard shows its growth and the last seven days; Settings sections are tabs beside a glance column.
+- [changes/2026/2026-11-10-laptop-redesign-nyro.md](changes/2026/2026-11-10-laptop-redesign-nyro.md): every page laid out for a laptop (sidebar, full-height stage for the 3D model, list beside the send panel); the model is named Nyro, like the helper.
+- [changes/2026/2026-11-10-ember-look-and-streak-pet.md](changes/2026/2026-11-10-ember-look-and-streak-pet.md): warm, flat look on every page; the dashboard shows a 3D streak pet (first named Ember, now Nyro) whose mood follows today's sends.
 - [changes/2026/2026-11-06-chats-survive-renames.md](changes/2026/2026-11-06-chats-survive-renames.md): a chat keeps its streak when the contact changes name, @name or picture: matched by TikTok's permanent number, plus a "same chat?" question for chats with no number (helper version 18).
 - [changes/2026/2026-11-06-symbol-named-chats.md](changes/2026/2026-11-06-symbol-named-chats.md): chats named only by symbols ("^.^", a lone emoji) are kept; a time is no longer read as a name (helper version 18).
 - [changes/2026/2026-11-06-fix-chat-rows-and-missed-chats.md](changes/2026/2026-11-06-fix-chat-rows-and-missed-chats.md): the tick box no longer breaks the Streaks rows; chats whose picture link changes mid-send are no longer passed over; the toast names chats not sent (helper version 16).

@@ -1,170 +1,112 @@
-/* The Settings page: the look of the Reel Generator's Settings, ported as plain CSS.
+/* The Settings page: a second navigation bar down the left lists the sections
+   (Nyro, accounts, what to send, help, advanced); the picked one shows beside it.
 
-   Everything is scoped to .set, so the rest of the app keeps its own look.
-   The colours are that app's "Mist" tokens, redefined inside .set only; light
-   and dark follow the same data-theme switch as the rest of the site.
+   Everything is scoped to .set and drawn with the tokens of app.css, so light
+   and dark follow the same switch as the rest of the site.
    No style attributes (the CSP blocks them). */
 
-@font-face { font-family: "Signika"; font-style: normal; font-weight: 400; font-display: swap; src: url("../fonts/Signika-400-latin.woff2") format("woff2"); }
-@font-face { font-family: "Signika"; font-style: normal; font-weight: 500; font-display: swap; src: url("../fonts/Signika-500-latin.woff2") format("woff2"); }
-@font-face { font-family: "Signika"; font-style: normal; font-weight: 600; font-display: swap; src: url("../fonts/Signika-600-latin.woff2") format("woff2"); }
+.set-page { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 0 64px; width: min(920px, 100%); margin-inline: auto; padding-bottom: 72px; }
+.set-top { grid-column: 1 / -1; margin-bottom: 32px; }
+.set-main { grid-column: 2; display: grid; gap: 32px; align-content: start; min-width: 0; }
 
-.set {
-  --surface: #ffffff;
-  --surface-sunken: #f3f0ea;
-  --line: #ebe7e0;
-  --line-strong: #d5d0c7;
-  --line-input: #8390a2;
-  --ink: #14161a;
-  --ink-muted: #444c59;
-  --ink-subtle: #687080;
-  --ink-inverse: #ffffff;
-  --accent: #c2410c;
-  --accent-hover: #9a3412;
-  --accent-subtle: #fff1e8;
-  --success: #15803d;
-  --success-subtle: #ecf7ef;
-  --warning: #a16207;
-  --warning-subtle: #fdf5e0;
-  --danger: #b91c1c;
-  --danger-subtle: #fbe3e3;
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  font-family: "Signika", system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: var(--ink);
-}
-:root[data-theme="dark"] .set {
-  --surface: #1f1d1b;
-  --surface-sunken: #292623;
-  --line: #33302c;
-  --line-strong: #45413c;
-  --line-input: #5c697a;
-  --ink: #edf0f4;
-  --ink-muted: #b3bcc8;
-  --ink-subtle: #8791a0;
-  --ink-inverse: #161512;
-  --accent: #fb8a4c;
-  --accent-hover: #fda574;
-  --accent-subtle: #2a1b13;
-  --success: #4ade80;
-  --success-subtle: #12281b;
-  --warning: #fbbf24;
-  --warning-subtle: #2a2210;
-  --danger: #f87171;
-  --danger-subtle: #2e1618;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .set {
-    --surface: #1f1d1b;
-    --surface-sunken: #292623;
-    --line: #33302c;
-    --line-strong: #45413c;
-    --line-input: #5c697a;
-    --ink: #edf0f4;
-    --ink-muted: #b3bcc8;
-    --ink-subtle: #8791a0;
-    --ink-inverse: #161512;
-    --accent: #fb8a4c;
-    --accent-hover: #fda574;
-    --accent-subtle: #2a1b13;
-    --success: #4ade80;
-    --success-subtle: #12281b;
-    --warning: #fbbf24;
-    --warning-subtle: #2a2210;
-    --danger: #f87171;
-    --danger-subtle: #2e1618;
-  }
-}
-
-/* Layout: a section list on the left from 1000 px (a strip on top below it) and one column of panels. */
-.set-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; max-width: 800px; margin: 0 auto; padding: 16px 0 72px; }
-@media (min-width: 1000px) { .set-page { max-width: none; grid-template-columns: 200px minmax(0, 800px); justify-content: center; gap: 48px; padding-top: 28px; } }
-.set-nav { display: flex; flex-direction: row; gap: 4px; overflow-x: auto; padding: 4px 0; }
-@media (min-width: 1000px) { .set-nav { position: sticky; top: 16px; align-self: start; flex-direction: column; overflow: visible; padding-top: 84px; } }
-.set-nav-link { flex: none; display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: none; color: var(--ink-muted);
-  font: inherit; font-size: 15px; font-weight: 500; cursor: pointer; text-decoration: none; transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out); }
-.set-nav-link:hover { background: var(--surface-sunken); color: var(--ink); }
-.set-nav-link[aria-current="true"] { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
-.set-nav-link:focus-visible, .set-btn:focus-visible, .set-input:focus-visible, .set-check-box:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.set-main { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
-.set-top { display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
-.set-h1 { margin: 0; font-size: 34px; line-height: 40px; font-weight: 600; letter-spacing: -0.025em; color: var(--ink); }
-.set-lead { margin: 0; font-size: 16px; line-height: 24px; color: var(--ink-muted); }
-.set-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; scroll-margin-top: 24px; }
-/* With scripting on, the list picks one panel and only it shows. */
+/* The second navigation bar: the sections of Settings, down the left. One shows at a time. */
+.set-subnav { grid-column: 1; position: sticky; top: var(--stick); align-self: start; display: grid; gap: 2px; }
+.set-subnav a { display: flex; align-items: center; height: 40px; padding: 0 14px; border-radius: var(--r-sm); font-size: 14.5px; font-weight: 500; color: var(--ink-2); transition: background var(--dur-micro) ease, color var(--dur-micro) ease; }
+.set-subnav a:hover { color: var(--ink); background: var(--surface-2); }
+.set-subnav a[aria-current="true"] { color: var(--ink); font-weight: 650; background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
+/* With scripting on, the bar picks one panel and only it shows. Without it every panel shows. */
+.set-panel { display: grid; gap: 20px; align-content: start; min-width: 0; }
 .set[data-section] .set-panel { display: none; }
-.set[data-section="start"] #set-start, .set[data-section="accounts"] #set-accounts, .set[data-section="sending"] #set-sending, .set[data-section="help"] #set-help, .set[data-section="advanced"] #set-advanced { display: flex; }
+.set[data-section="start"] #set-start, .set[data-section="accounts"] #set-accounts, .set[data-section="sending"] #set-sending, .set[data-section="help"] #set-help, .set[data-section="advanced"] #set-advanced { display: grid; }
+.set-h2 { font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
+.set-body { display: grid; align-content: start; gap: 16px; min-width: 0; }
+.set-meta { font-size: 14.5px; line-height: 1.5; color: var(--ink-2); }
+.set-meta a, .set-note a, .set-next a { color: var(--accent-text); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.set-strong { font-size: 16px; font-weight: 600; color: var(--ink); }
+.set-meta code, .set-note code { padding: 1px 6px; border-radius: 6px; background: var(--surface-2); font-size: 13px; overflow-wrap: anywhere; }
 
-/* A panel: its title and line, then a card of rows. */
-.set-sec-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 0 4px; }
-.set-sec-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 60ch; }
-.set-h2 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
-.set-meta { margin: 0; font-size: 14px; line-height: 20px; font-weight: 400; color: var(--ink-muted); }
-.set-strong { font-size: 16px; line-height: 24px; font-weight: 500; color: var(--ink); }
-.set-list { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 1px 3px rgb(16 24 40 / 0.06); }
-.set-list > :not([hidden]) ~ :not([hidden]) { border-top: 1px solid var(--line); }
-.set-row { display: flex; align-items: center; gap: 20px; min-height: 76px; padding: 16px 24px; }
-.set-row[hidden] { display: none; }
-.set-row-top { align-items: flex-start; }
-.set-row-block { flex-direction: column; align-items: stretch; gap: 10px; }
-.set-row-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
-.set-row-ctl { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-.set-row-ctl:has(.set-input, .set-select) { flex: 0 1 320px; }
-.set-row label.set-strong { cursor: pointer; }
-@media (max-width: 640px) {
-  .set-row { flex-wrap: wrap; padding: 14px 16px; }
-  .set-row-ctl, .set-row-ctl:has(.set-input, .set-select) { flex: 1 1 100%; justify-content: flex-start; }
-  .set-sec-head { flex-direction: column; align-items: flex-start; }
-  .set-h1 { font-size: 28px; line-height: 34px; }
-}
+/* Nyro: what is true now, in plain words, then the two things to press. */
+.set-status { font-size: 20px; line-height: 1.35; font-weight: 650; letter-spacing: -.01em; color: var(--ink); text-wrap: pretty; }
+/* A long message from Nyro (an error, a run's result) is set smaller than the calm default. */
+.set-status[data-state] { font-size: 16px; font-weight: 600; letter-spacing: 0; }
+.set-status code { padding: 1px 6px; border-radius: 6px; background: var(--surface-2); font-size: 13px; font-weight: 500; white-space: pre-wrap; word-break: break-all; }
+.set-status[data-state="ok"] { color: var(--ok); }
+.set-status[data-state="error"] { color: var(--bad); }
+.set-status[data-state="busy"] { color: var(--warn); }
+.set-meta[data-state="ok"] { color: var(--ok); }
+.set-meta[data-state="error"] { color: var(--bad); }
+.set-meta[data-state="busy"] { color: var(--warn); }
+.set-next { font-size: 14.5px; line-height: 1.55; color: var(--ink-3); }
+/* The setup help is the one thing here with a tone of its own. */
+.set-setup { display: grid; gap: 14px; padding: 24px; border-radius: var(--r-lg); background: var(--surface); }
+.set-setup .set-strong { font-size: 18px; font-weight: 700; }
+#helper-curl { flex: 1 1 320px; padding: 11px 14px; border-radius: var(--r-sm); background: var(--ink); color: var(--on-ink); font-size: 13px; }
 
-/* Fields and buttons (44 px press targets). */
-.set-input { width: 100%; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--line-input); border-radius: 12px; background: var(--surface); color: var(--ink);
-  font: inherit; font-size: 15px; transition: border-color 120ms var(--ease-out); }
-.set-input:focus { border-color: var(--accent); }
-.set-input::placeholder { color: var(--ink-subtle); }
-.set-input:disabled { background: var(--surface-sunken); opacity: 0.5; cursor: not-allowed; }
-.set-input[aria-invalid="true"] { border-color: var(--danger); }
-select.set-input { appearance: none; padding-right: 36px; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238390a2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat; background-position: right 12px center; }
-.set-check { display: inline-flex; align-items: center; gap: 10px; font-size: 15px; color: var(--ink-muted); cursor: pointer; }
-.set-check-box { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.set-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: 12px; font: inherit; font-size: 14px; font-weight: 600;
-  white-space: nowrap; text-decoration: none; cursor: pointer; transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out), transform 120ms var(--ease-out); }
-.set-btn:active { transform: scale(0.97); }
-.set-btn:disabled { cursor: not-allowed; background: var(--surface-sunken); color: var(--ink-subtle); border-color: transparent; }
-.set-btn-primary { background: var(--accent); color: var(--ink-inverse); }
-.set-btn-primary:hover:enabled { background: var(--accent-hover); }
-.set-btn-secondary { border-color: var(--line-strong); background: var(--surface); color: var(--ink); }
-.set-btn-secondary:hover:enabled { background: var(--surface-sunken); }
-.set-btn-ghost { background: transparent; color: var(--ink-muted); }
-.set-btn-ghost:hover:enabled { background: var(--surface-sunken); color: var(--ink); }
-.set-btn-danger { border-color: var(--line-strong); background: var(--surface); color: var(--danger); }
-.set-btn-danger:hover:enabled { border-color: var(--danger); background: var(--danger-subtle); }
+/* A list of accounts: a name and a line on the left, what to do on the right. */
+.set-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.set-line-text { display: grid; gap: 2px; min-width: 0; }
+.set-add { display: grid; gap: 8px; }
+.set-add .set-actions { margin-top: 4px; }
+.set-add .set-input { flex: 1 1 240px; }
+
+/* A setting: its name and help on the left, its control on the right. */
+.set-field { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.set-field-text { display: grid; gap: 2px; min-width: 0; }
+.set-field-ctl { flex: 0 1 260px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+.set-field label.set-strong { cursor: pointer; }
+.set-error { font-size: 14.5px; color: var(--bad); }
+
+/* Fields and buttons. A field's outline is the one line a form needs. */
+.set-input { width: 100%; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--ink-3); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font-size: 14.5px; transition: border-color var(--dur-micro) ease, box-shadow var(--dur-micro) ease; }
+.set-input:hover { border-color: var(--ink-2); }
+.set-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.set-input::placeholder { color: var(--ink-3); }
+select.set-input { appearance: none; padding-right: 36px; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23888078' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; }
+.set-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: var(--r-sm); font-size: 14.5px; font-weight: 650; white-space: nowrap; cursor: pointer; transition: background var(--dur-micro) ease, color var(--dur-micro) ease, transform var(--dur-press) var(--ease-out); }
+.set-btn:active { transform: scale(.97); }
+.set-btn:disabled { cursor: not-allowed; background: var(--surface-2); color: var(--ink-3); }
+.set-btn-primary { background: var(--accent); color: var(--on-accent); }
+.set-btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+.set-btn-secondary { background: var(--surface-2); color: var(--ink); }
+.set-btn-secondary:hover:not(:disabled) { background: var(--soft); }
+.set-btn-ghost { color: var(--ink-2); font-weight: 500; }
+.set-btn-ghost:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
+.set-btn-danger { background: var(--surface-2); color: var(--bad); }
+.set-btn-danger:hover:not(:disabled) { background: var(--bad-soft); }
 .set-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.set-foot { justify-content: flex-end; min-height: 68px; background: var(--surface-sunken); }
+.set-check-box { appearance: none; -webkit-appearance: none; flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin: 0; border-radius: var(--r-xs); background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--ink-3); cursor: pointer; }
+.set-check-box:checked { background: var(--accent); box-shadow: none; }
+.set-check-box:checked::after { content: ""; width: 10px; height: 5px; margin-top: -2px; border: solid var(--on-accent); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
 
-/* Status: a dot and a line; notes under a row take a tone. */
-.set-status { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--ink-muted); }
-.set-dot { flex: none; width: 8px; height: 8px; border-radius: 9999px; background: var(--line-strong); }
-.set-dot-ok { background: var(--success); box-shadow: 0 0 0 3px var(--success-subtle); }
-.set-dot-warn { background: var(--warning); box-shadow: 0 0 0 3px var(--warning-subtle); }
-.set-dot-bad { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-subtle); }
-.set-note { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--surface-sunken); font-size: 14px; line-height: 20px; color: var(--ink-muted); overflow-wrap: anywhere; }
-.set-note a { color: var(--accent); }
+/* Notes take a tone from the state the helper script sets. */
+.set-note { padding: 12px 16px; border-radius: var(--r-sm); background: var(--surface-2); font-size: 14.5px; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
+.set-setup .set-note { background: var(--surface-2); }
 .set-note code { white-space: pre-wrap; word-break: break-all; }
-.set-note[data-state="ok"], .set-note-ok { background: var(--success-subtle); color: var(--success); }
-.set-note[data-state="error"], .set-note-bad { background: var(--danger-subtle); color: var(--danger); }
-.set-note[data-state="busy"], .set-note-warn { background: var(--warning-subtle); color: var(--warning); }
-.set-error { margin: 4px 0 0; font-size: 14px; color: var(--danger); }
-.set-details > summary { cursor: pointer; padding: 16px 24px; font-size: 16px; font-weight: 500; color: var(--ink); }
-.set-details[open] > summary { border-bottom: 1px solid var(--line); }
-.set-details > .set-row, .set-details > .set-note { margin: 0; }
-.set-meta[data-state="ok"] { color: var(--success); }
-.set-meta[data-state="error"] { color: var(--danger); }
-.set-meta[data-state="busy"] { color: var(--warning); }
-.set-spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: set-spin 0.8s linear infinite; }
-@keyframes set-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .set-spin { animation: none; } .set-btn { transition: none; } }
-.set-btn[hidden] { display: none; }
-.set-more > summary { cursor: pointer; font-size: 14px; color: var(--accent); }
+.set-note[data-state="ok"] { background: var(--ok-soft); color: var(--ok); }
+.set-note[data-state="error"] { background: var(--bad-soft); color: var(--bad); }
+.set-note[data-state="busy"], .set-note-warn { background: var(--warn-soft); color: var(--warn); }
+
+.set-d-body { display: grid; gap: 20px; }
+/* Help: a question is a line; its answer sits under it. */
+.set-faq { gap: 4px; }
+.set-faq details { padding: 2px 0; }
+.set-faq summary { display: flex; align-items: center; gap: 12px; min-height: 40px; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none; }
+.set-faq summary::-webkit-details-marker { display: none; }
+.set-faq summary::before { content: ""; flex: none; width: 6px; height: 6px; border: solid var(--ink-3); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform var(--dur-small) var(--ease-out); }
+.set-faq details[open] > summary::before { transform: rotate(45deg); }
+.set-faq summary:hover { color: var(--accent-text); }
+.set-faq details[open] { display: grid; gap: 12px; padding-bottom: 14px; }
+.set-faq details[open] > :not(summary) { padding-left: 18px; }
+.set-adv-body { display: grid; gap: 20px; }
+.set-foot { font-size: 13px; line-height: 1.5; color: var(--ink-3); }
+.set-more > summary { font-size: 14.5px; font-weight: 600; color: var(--accent-text); cursor: pointer; list-style: none; }
+.set-more > summary::-webkit-details-marker { display: none; }
 .set-more[open] > summary { margin-bottom: 8px; }
+
+@media (max-width: 900px) {
+  .set-page { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .set-subnav, .set-main { grid-column: 1; }
+  .set-subnav { position: static; grid-auto-flow: column; overflow-x: auto; }
+  .set-subnav a { white-space: nowrap; }
+  .set-field, .set-line { flex-wrap: wrap; }
+}

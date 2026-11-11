@@ -1,18 +1,25 @@
 // Motion and small interactions. Everything here is optional: the pages work without it.
 (() => {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  
+
   // The tab pill slides to a tab the moment it is clicked, before the next page
   // arrives, so the switch feels instant even when the server is slow. The header
   // stays on the page while only #main is swapped, so this is set up once.
+  // The tabs run down the sidebar (or along the strip on a narrow window), so
+  // the pill takes the tab's size and place in both directions.
+  function place(ind, tab) {
+    ind.style.width = tab.offsetWidth + "px";
+    ind.style.height = tab.offsetHeight + "px";
+    ind.style.transform = `translate(${tab.offsetLeft}px, ${tab.offsetTop}px)`;
+  }
+
   function moveIndicator(animate) {
     const nav = document.querySelector(".tabs[data-tabs]");
     const ind = nav && nav.querySelector(".tab-ind");
     const cur = nav && nav.querySelector('a[aria-current="page"]');
     if (!ind || !cur) return;
     if (!animate) ind.style.transition = "none";
-    ind.style.width = cur.offsetWidth + "px";
-    ind.style.transform = `translateX(${cur.offsetLeft}px)`;
+    place(ind, cur);
     if (!animate) {
       ind.getBoundingClientRect();
       ind.style.transition = "";
@@ -29,10 +36,7 @@
       if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
       document.querySelectorAll(".tabs[data-tabs] a, .tabbar a").forEach((a) => a.classList.toggle("pending", a.dataset.section === link.dataset.section));
       const mine = nav && nav.querySelector(`a[data-section="${link.dataset.section}"]`);
-      if (ind && mine) {
-        ind.style.width = mine.offsetWidth + "px";
-        ind.style.transform = `translateX(${mine.offsetLeft}px)`;
-      }
+      if (ind && mine) place(ind, mine);
     });
     // Profile card.
     const dialog = document.getElementById("profile");

@@ -11,6 +11,7 @@ Rules (each is covered by a test):
 - A paused chat is left out.
 """
 
+import datetime
 import zoneinfo
 
 from django.utils import timezone
@@ -61,6 +62,73 @@ def pet_mood(replied, waiting):
     if not replied:
         return "idle", 0.5
     return "chilly", 0.35 + 0.4 * replied / (replied + waiting)
+
+
+# Nyro grows with the best streak: (days needed, name), lowest first.
+PET_LEVELS = (
+    (0, "Spark"),
+    (7, "Flame"),
+    (30, "Blaze"),
+    (100, "Inferno"),
+    (365, "Legend"),
+)
+
+
+def pet_level(best_streak):
+    """Where the best streak puts Nyro: the level's number (0 to 4) and name,
+    the next level and the days still to go (none at the top)."""
+    index = max(i for i, (days, _) in enumerate(PET_LEVELS) if best_streak >= days)
+    level = {
+        "index": index,
+        "name": PET_LEVELS[index][1],
+        "next": None,
+        "steps": [
+            {"name": name, "reached": i <= index, "current": i == index}
+            for i, (_, name) in enumerate(PET_LEVELS)
+        ],
+    }
+    if index + 1 < len(PET_LEVELS):
+        floor, (ceiling, name) = PET_LEVELS[index][0], PET_LEVELS[index + 1]
+        level["next"] = {
+            "name": name,
+            "days": ceiling,
+            "to_go": ceiling - best_streak,
+            "done": best_streak - floor,
+            "span": ceiling - floor,
+        }
+    return level
+
+
+def week_sends(chats, today):
+    """The last seven local days, oldest first: how many of these chats got a
+    good send each day, and a height from 0 to 4 for the dashboard's bars."""
+    start = today - datetime.timedelta(days=6)
+    sent = {}
+    rows = (
+        Send.objects.filter(conversation__in=chats, day__gte=start, day__lte=today)
+        .exclude(status=Send.Status.FAILED)
+        .values_list("day", "conversation_id")
+        .distinct()
+    )
+    for day, _ in rows:
+        sent[day] = sent.get(day, 0) + 1
+    total = len(chats)
+    days = []
+    for offset in range(7):
+        day = start + datetime.timedelta(days=offset)
+        count = sent.get(day, 0)
+        height = (
+            0 if not count or not total else max(1, min(4, round(4 * count / total)))
+        )
+        days.append(
+            {
+                "label": day.strftime("%a"),
+                "count": count,
+                "height": height,
+                "today": day == today,
+            }
+        )
+    return days
 
 
 def record_laptop_sends(account, day, sent, emoji, failed):

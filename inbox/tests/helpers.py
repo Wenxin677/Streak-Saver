@@ -1,3 +1,4 @@
+import re
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
@@ -22,6 +23,13 @@ def make_account(name="ana", connected=True):
         account.connected_at = timezone.now()
         account.save()
     return account
+
+
+def page_text(response):
+    """The page as text, without the random 64-character CSRF tokens. A page has
+    several, and a short name such as "Mia" or "Sam" can turn up inside one by
+    chance, which made "this name is not on the page" checks fail now and then."""
+    return re.sub(r"[A-Za-z0-9]{64}", "", response.content.decode())
 
 
 def seed(account, chats):

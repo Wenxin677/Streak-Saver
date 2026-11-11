@@ -2,7 +2,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from inbox.models import Conversation
-from inbox.tests.helpers import PASSWORD, chat, make_account, seed
+from inbox.tests.helpers import PASSWORD, chat, make_account, page_text, seed
 
 
 def days(account):
@@ -49,6 +49,6 @@ class StaleStreakTests(TestCase):
         self.client.login(username="ana", password=PASSWORD)
         self.assertContains(self.client.get(reverse("home")), "Mia")
         seed(account, [chat("@sam", 3)])
-        body = self.client.get(reverse("home")).content.decode()
+        body = page_text(self.client.get(reverse("home")))
         self.assertNotIn("Mia", body)
         self.assertIn("Sam", body)

@@ -1,7 +1,7 @@
 <p class="muted profile-state">{% if account.linked %}TikTok connected{% else %}TikTok not connected{% endif %}</p>
 <dl class="profile-grid">
   <div><dt>Streaks</dt><dd>{{ streak_count }}</dd></div>
-  <div><dt>Best streak</dt><dd>&#128293; {{ best_streak }}</dd></div>
+  <div><dt>Best streak</dt><dd>{{ best_streak }} <small>days</small></dd></div>
   <div><dt>Chats</dt><dd>{{ chat_count }}</dd></div>
   <div><dt>Last checked</dt><dd>{% if account.checked_at %}{{ account.checked_at|timesince }} ago{% else %}Never{% endif %}</dd></div>
 </dl>
