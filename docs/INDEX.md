@@ -10,6 +10,7 @@ Read this first, then open only the files relevant to the task. Directory layout
 - [rules/simplicity.md](rules/simplicity.md): YAGNI, dependency and abstraction limits.
 - [rules/documentation-system.md](rules/documentation-system.md), [rules/doc-templates.md](rules/doc-templates.md): docs layout and templates.
 - [rules/testing.md](rules/testing.md), [rules/git.md](rules/git.md), [rules/communication-honesty.md](rules/communication-honesty.md), [rules/definition-of-done.md](rules/definition-of-done.md), [rules/subagents.md](rules/subagents.md).
+- `../.claude/agents/`: the project subagents (lead-architect, builders, reviewers, project-manager); how they are used is in [rules/subagents.md](rules/subagents.md) section 10.
 
 These rules were carried over from the Computer Science A project, with its agent-communication branch left out (this repo has none).
 

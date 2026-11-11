@@ -140,3 +140,14 @@ If a delegation goes wrong (bad plan, scope creep, false "done" report), record 
 - No secrets in code, logs, docs, or briefs.
 - Cross-agent messages on the `communication` branch follow [agent-communication.md](agent-communication.md); role-based agent IDs only.
 - Never delete files, add dependencies, change public APIs, modify CI/CD, or alter schemas without the approval described in [communication-honesty.md](communication-honesty.md).
+
+## 10. Project subagents
+
+The agent definitions live in [`.claude/agents/`](../../.claude/agents/) (copied from the owner's private subagent library; update them there first, then copy here). Every task goes through them:
+
+1. The Orchestrator starts with **lead-architect** (Architect role) for planning, unless the task is trivial (section 6).
+2. Builders are the specialist agents matching the work: `backend-engineer`, `frontend-engineer`, `database-engineer`, `integration-engineer`, `test-automation-engineer`, `documentation-engineer`, `devops-engineer`, `migration-engineer`, `performance-engineer`, `analytics-engineer`, `ai-ml-engineer`, `3d-graphics-engineer`, `dev-experience-engineer`, `sre-engineer`.
+3. Reviews (section 7) use `code-reviewer`, and `security-engineer` for anything touching auth, secrets, the TikTok session, or the laptop helper. `qa-engineer`, `accessibility-engineer`, `ui-ux-designer`, and `product-analyst` review or advise in their areas.
+4. **project-manager** updates `docs/PROGRESS.md` at the end of each task.
+
+The rules in this file still apply to every one of them.
