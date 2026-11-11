@@ -40,6 +40,7 @@ def home(request):
         {
             "account": account,
             **services.send_all_context(account),
+            "today": today,
             "total": total,
             "replied": replied,
             "waiting": waiting,

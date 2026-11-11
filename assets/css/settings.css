@@ -1,100 +1,100 @@
 /* The Settings page: tabs for the sections, one panel of rows, and a glance column.
 
    Everything is scoped to .set and drawn with the tokens of app.css, so light
-   and dark follow the same switch as the rest of the site.
-   No style attributes (the CSP blocks them). */
+   and dark follow the same switch as the rest of the site. Rows are separated
+   by space, not by lines. No style attributes (the CSP blocks them). */
 
 .set-page { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px 24px; align-items: start; }
 /* .set-main only carries the data the scripts read; its children sit on the page grid. */
 .set-main { display: contents; }
-.set-top { grid-column: 1 / -1; grid-row: 1; display: grid; gap: 4px; }
-.set-h1 { font-size: 30px; }
-.set-lead { font-size: 15px; color: var(--ink-2); }
-/* The sections run along the top as tabs; the panel sits under them beside the glance column. */
-.set-nav { grid-column: 1 / -1; grid-row: 2; display: flex; gap: 4px; padding: 5px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
-.set-nav-link { flex: 1; display: flex; align-items: center; justify-content: center; height: 40px; padding: 0 14px; border-radius: var(--r-sm); font-size: 14.5px; font-weight: 500; color: var(--ink-2); white-space: nowrap; transition: background .15s var(--ease), color .15s var(--ease), box-shadow .15s var(--ease); }
-.set-nav-link:hover { background: var(--surface-2); color: var(--ink); }
-.set-nav-link[aria-current="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: var(--glow); }
-.set-panel { grid-column: 1; display: flex; flex-direction: column; gap: 14px; min-width: 0; scroll-margin-top: 24px; animation: rise .32s var(--ease) both; }
-.set-aside { grid-column: 2; grid-row: 3 / span 5; position: sticky; top: var(--pad); display: grid; gap: 16px; }
-.set-progress { display: grid; gap: 14px; margin-bottom: 18px; }
+.set-top { grid-column: 1 / -1; grid-row: 1; display: grid; gap: 6px; }
+.set-lead { color: var(--ink-2); }
+/* The sections run along the top as tabs: a recessed track, the picked one raised. */
+.set-nav { grid-column: 1 / -1; grid-row: 2; display: flex; gap: 2px; padding: 3px; border-radius: var(--r); background: var(--surface-2); }
+.set-nav-link { flex: 1; display: flex; align-items: center; justify-content: center; height: 38px; padding: 0 14px; border-radius: 9px; font-size: 14.5px; font-weight: 500; color: var(--ink-2); white-space: nowrap; transition: background var(--dur-micro) ease, color var(--dur-micro) ease; }
+.set-nav-link:hover { color: var(--ink); }
+.set-nav-link[aria-current="true"] { background: var(--surface); color: var(--ink); font-weight: 650; }
+.set-panel { grid-column: 1; display: flex; flex-direction: column; gap: 16px; min-width: 0; scroll-margin-top: 24px; }
+.set-aside { grid-column: 2; grid-row: 3 / span 5; position: sticky; top: var(--pad); display: grid; gap: 12px; }
+/* Setup progress: a rail joins the steps; a done step fills and takes a tick. */
+.set-progress { display: grid; gap: 16px; margin-bottom: 20px; }
 .set-progress li { position: relative; display: flex; gap: 12px; align-items: flex-start; }
-.set-progress li + li::before { content: ""; position: absolute; left: 10px; top: -13px; width: 2px; height: 12px; border-radius: 2px; background: var(--line-strong); }
+.set-progress li + li::before { content: ""; position: absolute; left: 10px; top: -15px; width: 2px; height: 14px; background: var(--line-strong); }
 .set-progress i { flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--line-strong); }
 .set-progress .done i { background: var(--ok); box-shadow: none; }
 .set-progress .done i::after { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid var(--surface); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
 .set-progress span { display: grid; line-height: 1.35; }
 .set-progress b { font-weight: 600; }
-.set-progress small { font-size: 12.5px; color: var(--ink-3); }
-.set-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
-.set-facts div { min-width: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
-.set-facts dt { font-size: 12px; color: var(--ink-3); }
-.set-facts dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.set-progress small { font-size: 13px; color: var(--ink-3); }
+.set-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 12px; margin-bottom: 16px; }
+.set-facts div { display: grid; min-width: 0; }
+.set-facts dt { order: 2; font-size: 13px; color: var(--ink-3); }
+.set-facts dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; font-weight: 650; }
 /* With scripting on, the tabs pick one panel and only it shows. */
 .set[data-section] .set-panel { display: none; }
 .set[data-section="start"] #set-start, .set[data-section="accounts"] #set-accounts, .set[data-section="sending"] #set-sending, .set[data-section="help"] #set-help, .set[data-section="advanced"] #set-advanced { display: flex; }
 
-/* A panel: its title and line, then a card of rows. */
+/* A panel: its title and line, then one surface of rows with space between them. */
 .set-sec-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 0 4px; }
 .set-sec-text { display: grid; gap: 2px; min-width: 0; max-width: 68ch; }
-.set-h2 { font-size: 20px; }
-.set-meta { font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
+.set-h2 { font-size: 20px; font-weight: 700; }
+.set-meta { font-size: 14.5px; line-height: 1.45; color: var(--ink-2); }
 .set-meta a, .set-note a { color: var(--accent-text); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
-.set-strong { font-size: 15.5px; font-weight: 600; color: var(--ink); }
-.set-list { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow); }
-.set-list > :not([hidden]) ~ :not([hidden]) { border-top: 1px solid var(--line); }
-.set-row { display: flex; align-items: center; gap: 16px; min-height: 72px; padding: 14px 20px; }
+.set-strong { font-size: 16px; font-weight: 600; color: var(--ink); }
+.set-list { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; overflow: hidden; border-radius: var(--r-lg); background: var(--surface); }
+.set-row { display: flex; align-items: center; gap: 18px; min-height: 64px; padding: 10px 24px; }
 .set-row-block { flex-direction: column; align-items: stretch; gap: 10px; min-height: 0; }
-/* A note or box that belongs to the numbered step above it. */
-.set-row-sub { padding-left: 68px; background: var(--surface-2); }
-.set-step { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font: 600 15px var(--font-display); box-shadow: inset 0 0 0 1px var(--stage-line); }
+/* A note or box that belongs to the numbered step above it lines up with its text. */
+.set-row-sub { padding-left: 64px; padding-top: 0; }
+/* The step's number, set as type. */
+.set-step { flex: none; width: 22px; font-size: 20px; line-height: 1; font-weight: 700; color: var(--ink-3); text-align: center; }
 .set-row-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .set-row-ctl { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 .set-row-ctl:has(.set-input) { flex: 0 1 340px; }
 .set-row label.set-strong { cursor: pointer; }
-.set-row code, .set-meta code { padding: 2px 6px; border-radius: 6px; background: var(--soft); font-size: 12.5px; overflow-wrap: anywhere; }
+.set-row code, .set-meta code { padding: 2px 6px; border-radius: 6px; background: var(--surface-2); font-size: 13px; overflow-wrap: anywhere; }
 #helper-curl { flex: 1 1 320px; padding: 11px 14px; border-radius: var(--r-sm); background: var(--ink); color: var(--on-ink); font-size: 13px; }
 
-/* Fields and buttons. */
-.set-input { width: 100%; min-width: 0; height: 42px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font-size: 14.5px; transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
-.set-input:hover { border-color: var(--ink-3); }
-.set-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+/* Fields and buttons. A field's outline is the one line a form needs. */
+.set-input { width: 100%; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--ink-3); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font-size: 14.5px; transition: border-color var(--dur-micro) ease, box-shadow var(--dur-micro) ease; }
+.set-input:hover { border-color: var(--ink-2); }
+.set-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .set-input::placeholder { color: var(--ink-3); }
 select.set-input { appearance: none; padding-right: 36px; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23888078' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; }
-.set-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border: 1px solid transparent; border-radius: var(--r-sm); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .15s var(--ease), color .15s var(--ease), border-color .15s var(--ease), box-shadow .25s var(--ease), transform .15s var(--ease); }
+.set-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: var(--r-sm); font-size: 14.5px; font-weight: 650; white-space: nowrap; cursor: pointer; transition: background var(--dur-micro) ease, color var(--dur-micro) ease, transform var(--dur-press) var(--ease-out); }
 .set-btn:active { transform: scale(.97); }
-.set-btn:disabled { cursor: not-allowed; background: var(--soft); color: var(--ink-3); border-color: transparent; box-shadow: none; }
+.set-btn:disabled { cursor: not-allowed; background: var(--surface-2); color: var(--ink-3); }
 .set-btn-primary { background: var(--accent); color: var(--on-accent); }
-.set-btn-primary:hover:not(:disabled) { background: var(--accent-hover); box-shadow: var(--glow); }
-.set-btn-secondary { border-color: var(--line-strong); background: var(--surface); color: var(--ink); }
-.set-btn-secondary:hover:not(:disabled) { border-color: var(--ink-3); background: var(--surface-2); }
-.set-btn-ghost { color: var(--ink-2); }
-.set-btn-ghost:hover:not(:disabled) { background: var(--soft); color: var(--ink); }
-.set-btn-danger { border-color: var(--line-strong); background: var(--surface); color: var(--bad); }
-.set-btn-danger:hover:not(:disabled) { border-color: var(--bad); background: var(--bad-soft); }
+.set-btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+.set-btn-secondary { background: var(--surface-2); color: var(--ink); }
+.set-btn-secondary:hover:not(:disabled) { background: var(--soft); }
+.set-btn-ghost { color: var(--ink-2); font-weight: 500; }
+.set-btn-ghost:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
+.set-btn-danger { background: var(--surface-2); color: var(--bad); }
+.set-btn-danger:hover:not(:disabled) { background: var(--bad-soft); }
 .set-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.set-foot { justify-content: space-between; min-height: 64px; background: var(--surface-2); }
+.set-foot { justify-content: space-between; margin: 8px 12px 0; padding: 12px; border-radius: var(--r-sm); background: var(--surface-2); }
 
 /* Notes take a tone from the state the helper script sets. */
-.set-note { padding: 11px 14px; border-radius: var(--r-sm); background: var(--soft); font-size: 13.5px; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
-.set-row-sub .set-note { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.set-note { padding: 11px 14px; border-radius: var(--r-sm); background: var(--surface-2); font-size: 14.5px; line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; }
 .set-note code { white-space: pre-wrap; word-break: break-all; }
-.set-note[data-state="ok"] { background: var(--ok-soft); color: var(--ok); box-shadow: none; }
-.set-note[data-state="error"] { background: var(--bad-soft); color: var(--bad); box-shadow: none; }
-.set-note[data-state="busy"], .set-note-warn { background: var(--warn-soft); color: var(--warn); box-shadow: none; }
-.set-error { font-size: 13.5px; color: var(--bad); }
+.set-note[data-state="ok"] { background: var(--ok-soft); color: var(--ok); }
+.set-note[data-state="error"] { background: var(--bad-soft); color: var(--bad); }
+.set-note[data-state="busy"], .set-note-warn { background: var(--warn-soft); color: var(--warn); }
+.set-error { font-size: 14.5px; color: var(--bad); }
 .set-meta[data-state="ok"] { color: var(--ok); }
 .set-meta[data-state="error"] { color: var(--bad); }
 .set-meta[data-state="busy"] { color: var(--warn); }
 
 /* Questions that open (Help) and small "more" links. */
-.set-details > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; font-size: 15.5px; font-weight: 600; cursor: pointer; list-style: none; transition: background .15s var(--ease); }
+.set-details { padding: 0; }
+.set-details > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 24px; font-size: 16px; font-weight: 600; cursor: pointer; list-style: none; transition: background var(--dur-micro) ease; }
 .set-details > summary::-webkit-details-marker { display: none; }
-.set-details > summary::after { content: ""; flex: none; width: 8px; height: 8px; margin-right: 4px; border: solid var(--ink-3); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .25s var(--ease); }
+.set-details > summary::after { content: ""; flex: none; width: 8px; height: 8px; margin-right: 4px; border: solid var(--ink-3); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform var(--dur-small) var(--ease-out); }
 .set-details[open] > summary::after { transform: rotate(-135deg); }
 .set-details > summary:hover { background: var(--surface-2); }
-.set-details[open] > summary { border-bottom: 1px solid var(--line); }
-.set-more > summary { font-size: 13.5px; font-weight: 600; color: var(--accent-text); cursor: pointer; }
+.set-details > .set-row { padding-bottom: 20px; }
+.set-more > summary { font-size: 14.5px; font-weight: 600; color: var(--accent-text); cursor: pointer; }
 .set-more[open] > summary { margin-bottom: 8px; }
 .set-row-ctl .set-more[open] { flex-basis: 100%; }
 
@@ -104,5 +104,5 @@ select.set-input { appearance: none; padding-right: 36px; cursor: pointer; backg
   .set-nav { overflow-x: auto; }
   .set-aside { position: static; grid-column: 1; grid-row: auto; }
   .set-row { flex-wrap: wrap; }
-  .set-row-sub { padding-left: 20px; }
+  .set-row-sub { padding-left: 24px; }
 }

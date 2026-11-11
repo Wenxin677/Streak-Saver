@@ -14,7 +14,6 @@
 
       <div class="set-main" id="helper" data-account="{{ account.pk }}" data-profile="{{ account.profile }}" data-url="http://127.0.0.1:{{ helper_port }}" data-version="{{ helper_version }}" data-start="{{ helper_command }}" data-site="{{ helper_site }}" data-import="{% url 'inbox:import' %}" data-sends="{% url 'inbox:record_sends' %}" data-csrf="{{ csrf_token }}" data-emoji="{{ emoji_only|yesno:'1,' }}" data-capture="uv run --group laptop python laptop/helper.py capture">
         <header class="set-top">
-          <p class="eyebrow">Nyro and TikTok</p>
           <h1 class="set-h1">Settings</h1>
           <p class="set-lead">New here? Do the four steps under Download Nyro, in order. Stuck? Open Help.</p>
         </header>
@@ -278,7 +277,7 @@
           <a class="btn line block" href="{% url 'inbox:inbox' %}">{% if send_handles %}Go to Streaks to send{% else %}Open Streaks{% endif %}</a>
         </section>
         <section class="panel set-about">
-          <div class="panel-head"><h2>About Nyro</h2><span class="side-nyro-mark" aria-hidden="true">&#128293;</span></div>
+          <div class="panel-head"><h2>About Nyro</h2><span class="side-nyro-mark" aria-hidden="true"><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg></span></div>
           <dl class="set-facts">
             <div><dt>Latest version</dt><dd>{{ helper_version }}</dd></div>
             <div><dt>Local port</dt><dd>{{ helper_port }}</dd></div>

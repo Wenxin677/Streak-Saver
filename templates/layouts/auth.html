@@ -4,7 +4,7 @@
 {% block body %}
   <main class="auth">
     <section class="auth-form">
-      <a href="{% url 'login' %}" class="brand"><span class="logo" aria-hidden="true">&#128293;</span><span class="brand-text"><b>Streak Saver</b><small>with Nyro</small></span></a>
+      <a href="{% url 'login' %}" class="brand"><span class="logo" aria-hidden="true"><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg></span><span class="brand-text"><b>Streak Saver</b><small>with Nyro</small></span></a>
       <div class="auth-box">
         <h1>{% block heading %}{% endblock %}</h1>
         <p class="sub">{% block subheading %}Nyro keeps every TikTok streak alive, so you never lose one.{% endblock %}</p>
@@ -19,7 +19,7 @@
       <div class="stage-hud"><span class="pet-mood"><i aria-hidden="true"></i>Nyro</span></div>
       <div class="pet" data-pet data-heat="1">
         <canvas role="img" aria-label="Nyro, your streak keeper. Drag to turn it, click to make it hop."></canvas>
-        <span class="pet-fallback" aria-hidden="true">&#128293;</span>
+        <span class="pet-fallback" aria-hidden="true"><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg></span>
       </div>
       <p class="stage-hint" aria-hidden="true">Drag to turn &middot; click to hop</p>
       <div class="stage-foot">

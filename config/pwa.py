@@ -8,8 +8,8 @@ from django.shortcuts import render
 from django.views.decorators.http import require_GET
 
 # Colours of app.css: --bg (light background) and --ink.
-BACKGROUND = "#f4f3f0"
-THEME = "#14110e"
+BACKGROUND = "#eef2f8"
+THEME = "#101a2b"
 
 MANIFEST = {
     "name": "Streak Saver",

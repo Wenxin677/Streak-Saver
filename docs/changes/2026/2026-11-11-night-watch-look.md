@@ -1,0 +1,36 @@
+# A new look: Night Watch
+- Date: 2026-11-11
+- Type: feat
+- Related: [streaks](../../architecture/components/streaks.md), [the laptop layout](2026-11-10-laptop-redesign-nyro.md), [Nyro's flame and moves](2026-11-11-nyro-flame-moves-settings-tabs.md)
+
+## Problem
+The owner asked for the design to follow the Unslopies design skill (github.com/TerribleWalrus/Unslopies, read as guidance only). Checked against it, the site used emoji as icons, the stock dashboard look (a shadowed, bordered card for every group, a row of small stat cards), decorative gradients and glows, a grid floor behind Nyro, small uppercase labels over headings, pills for every status, and a warm grey and orange palette in which the orange model blended into its own page.
+
+The owner's answers, 2026-11-11: a new look only (the layout and every part stay); only Nyro's 3D model must stay as it is; no screen is worse than the others; no sound. Of three looks offered (Night Watch, Plain Ink, Clearing) the owner picked Night Watch.
+
+## Approach (and alternatives rejected)
+- **Colour.** Ink-blue surfaces (pale blue-grey in the light theme), so Nyro is the only warm light on screen. Three colours with one meaning each: blue (`--accent`) for the app's own actions, flame orange (`--lit`) for a streak, green for done. Rejected: Plain Ink (neutral grey, the coldest) and Clearing (spruce green, where green for done sat too close to the ground).
+- **Surfaces.** Every surface is a flat tone. Groups are separated by space and a step of tone; panel borders and shadows are gone, and so are the lines between Settings rows. A shadow remains only on what floats: the profile card, the edit-days popover, toasts and the picker's save bar. A line remains only as a field's outline.
+- **Stage.** A flat dark tone with one flat floor band and a flat shadow; the gradient, glow and grid are gone and the model's own shader does the lighting. The chips above it are one line of text. The speech line shows while the pointer is on the stage.
+- **Icons.** One drawn set (24 px grid, one stroke) in an SVG sprite in `base.html`: hearth, tally, sliders, log out, wave, spin, cheer, arrow, flame. The flame is the only one that fills, and only when lit: filled is sent, outline is a reply owed. The fire emoji stays only where it is the message that gets sent.
+- **Type.** Figtree only, six sizes (13, 14.5, 16, 20, 32, 64). Today's count is 64 px.
+- **Details that carry data.** Today's chats are tally marks struck in fives (tall and lit: sent; tall and dim: waiting; short: paused). Nyro's level is five rungs, Spark to Legend. The last seven days are stacks of up to four rungs. The sidebar's Nyro line shows the helper version and when chats were last read. Today's panel shows the date.
+- **Status as words and shapes,** not pills: a tick and "Sent today", a ring and "Not sent today"; "Group" is a plain word; "New" is a dot and the word.
+- **Motion.** Calm: a press, a change of colour, and what opens and closes. Nothing animates on load, the nav marker no longer slides, hover lifts and bounces are gone. Toasts are top right.
+- Nyro's model, shaders and behaviour are untouched. No new dependency; CSP unchanged.
+
+## Files touched
+- `assets/css/app.css`, `assets/css/settings.css` (rewritten)
+- `templates/base.html` (sprite, icons), `templates/layouts/auth.html`, `templates/streaks/dashboard.html`, `templates/inbox/inbox.html`, `templates/inbox/edit.html`, `templates/inbox/_picker.html`, `templates/inbox/_profile.html`, `templates/inbox/connection.html`
+- `streaks/services.py` (`pet_level` lists the five steps), `streaks/views.py` (passes today's date), `config/pwa.py` (manifest colours follow `--bg` and `--ink`)
+
+## Verification (commands run + results)
+- `uv run python manage.py test`: 483 tests pass. `ruff check`, `ruff format --check`: clean.
+- Contrast measured in headless Chromium on Dashboard, the three Streaks filters and Settings, both themes: every text at least 4.5:1 (3:1 for 24 px and up). One miss was found and fixed (the level on the light stage, 4.41).
+- The 30-check interaction pass: 29 pass; the one that does not is the check for the sliding nav marker, which this look removes on purpose. Nyro's moves (wave, cheer, spin, stroking, fling): no errors, GL context alive.
+- Looked at 1280 x 720 and 1440 x 900, light and dark: dashboard, Streaks, picker, Settings (start and Help), sign-in.
+- Not checked: a real GPU, Safari and Firefox, a real helper, phones. The skill's interview takes were described in words, not built as three screenshots. Its rival-critique rounds were not run as separate passes.
+
+## Follow-ups
+- `assets/fonts/Signika-*.woff2` are no longer used; delete them if the owner agrees.
+- The tally wraps to a second row above about 40 streak chats and is hidden above 60, as before.

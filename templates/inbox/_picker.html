@@ -14,13 +14,13 @@
       <div class="pick-tile" data-pick-tile data-name="{{ chat.name|lower }}">
         <label class="pick-main">
           <input type="checkbox" class="pick-streak" name="streak-{{ chat.pk }}"{% if chat.streak_days %} checked{% endif %} aria-label="{{ chat.name }} has a streak">
-          <span class="pick-flame" aria-hidden="true">&#128293;</span>
+          <span class="pick-flame" aria-hidden="true"><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg></span>
           <span class="avatar xl" aria-hidden="true">{{ chat.name|slice:":1" }}{% if chat.avatar_url %}<img src="{{ chat.avatar_url }}" alt="" width="64" height="64" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
           <b class="pick-name">{{ chat.name }}</b>
           <span class="pick-state"><span class="on-text">Streak on</span><span class="off-text">No streak</span>{% if chat.is_new %} <span class="tag new">New</span>{% endif %}</span>
         </label>
         <div class="pick-opts">
-          <label class="pick-days">&#128293; <input type="number" name="days-{{ chat.pk }}" min="0" max="9999" inputmode="numeric" placeholder="days"{% if chat.streak_days %} value="{{ chat.streak_days }}"{% endif %} aria-label="Streak days with {{ chat.name }}"></label>
+          <label class="pick-days"><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg> <input type="number" name="days-{{ chat.pk }}" min="0" max="9999" inputmode="numeric" placeholder="days"{% if chat.streak_days %} value="{{ chat.streak_days }}"{% endif %} aria-label="Streak days with {{ chat.name }}"></label>
           <label class="pick-chip"><input type="checkbox" name="group-{{ chat.pk }}"{% if chat.is_group %} checked{% endif %}><span>Group</span></label>
           <label class="pick-chip" title="They sent a video and I haven't replied"><input type="checkbox" name="waiting-{{ chat.pk }}"{% if chat.awaiting_reply %} checked{% endif %}><span>Waiting on me</span></label>
         </div>

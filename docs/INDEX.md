@@ -44,6 +44,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-11-night-watch-look.md](changes/2026/2026-11-11-night-watch-look.md): a new look, Night Watch: flat ink-blue surfaces so Nyro is the only warm light, drawn icons instead of emoji, tally marks and rungs for the day's data, no gradients, glows or card borders.
 - [changes/2026/2026-11-11-nyro-flame-moves-settings-tabs.md](changes/2026/2026-11-11-nyro-flame-moves-settings-tabs.md): Nyro gets a noise-shaped flame, new moves, hearts and a level; the dashboard shows its growth and the last seven days; Settings sections are tabs beside a glance column.
 - [changes/2026/2026-11-10-laptop-redesign-nyro.md](changes/2026/2026-11-10-laptop-redesign-nyro.md): every page laid out for a laptop (sidebar, full-height stage for the 3D model, list beside the send panel); the model is named Nyro, like the helper.
 - [changes/2026/2026-11-10-ember-look-and-streak-pet.md](changes/2026/2026-11-10-ember-look-and-streak-pet.md): warm, flat look on every page; the dashboard shows a 3D streak pet (first named Ember, now Nyro) whose mood follows today's sends.

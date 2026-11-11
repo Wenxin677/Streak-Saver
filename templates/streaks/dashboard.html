@@ -4,21 +4,19 @@
   <div class="dash">
     <section class="pet-stage {{ pet_mood }} rise" aria-label="Nyro" data-pet-remember>
       <div class="stage-hud">
-        <span class="pet-mood"><i aria-hidden="true"></i>{% if pet_mood == "happy" %}Happy{% elif pet_mood == "asleep" %}Asleep{% elif pet_mood == "chilly" %}Chilly{% else %}Waiting{% endif %}</span>
-        <label class="stage-warmth">Warmth <progress max="1" value="{{ pet_heat }}"></progress></label>
-        <span class="stage-level">Lv {{ pet_level.index|add:1 }} &middot; {{ pet_level.name }}</span>
-        <p class="pet-cap"><b>Nyro</b>{% if best_streak %}<span>&middot; {{ best_streak }} day{{ best_streak|pluralize }} old<span class="pet-cap-more">, like your best streak</span></span>{% endif %}</p>
+        <p class="stage-line"><span class="pet-mood"><i aria-hidden="true"></i>{% if pet_mood == "happy" %}Happy{% elif pet_mood == "asleep" %}Asleep{% elif pet_mood == "chilly" %}Chilly{% else %}Waiting{% endif %}</span><label class="stage-warmth">Warmth <progress max="1" value="{{ pet_heat }}"></progress></label><span class="stage-level">Level {{ pet_level.index|add:1 }}, {{ pet_level.name }}</span></p>
+        <p class="pet-cap"><b>Nyro</b>{% if best_streak %}, {{ best_streak }} day{{ best_streak|pluralize }} old<span class="pet-cap-more">, like your best streak</span>{% endif %}</p>
       </div>
       <div class="pet" data-pet data-heat="{{ pet_heat }}" data-level="{{ pet_level.index }}">
         <p class="pet-say" aria-hidden="true">{% if pet_mood == "happy" %}All safe. I'm on fire!{% elif pet_mood == "asleep" %}Zzz&hellip; Send now wakes me.{% elif pet_mood == "chilly" %}Brr. {{ waiting }} more to go.{% else %}Pick a streak and I'll keep it.{% endif %}</p>
         <span class="pet-zzz" aria-hidden="true">z</span><span class="pet-zzz" aria-hidden="true">z</span>
         <canvas role="img" aria-label="Nyro, your streak keeper. Drag to turn it, click to make it hop."></canvas>
-        <span class="pet-fallback" aria-hidden="true">&#128293;</span>
+        <span class="pet-fallback" aria-hidden="true"><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg></span>
       </div>
       <div class="pet-acts" role="group" aria-label="Play with Nyro">
-        <button type="button" data-pet-act="wave" aria-label="Make Nyro wave" title="Wave">&#128075;</button>
-        <button type="button" data-pet-act="spin" aria-label="Spin Nyro" title="Spin">&#127744;</button>
-        <button type="button" data-pet-act="cheer" aria-label="Make Nyro cheer" title="Cheer">&#127881;</button>
+        <button type="button" data-pet-act="wave" aria-label="Make Nyro wave" title="Wave"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wave"/></svg></button>
+        <button type="button" data-pet-act="spin" aria-label="Spin Nyro" title="Spin"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-spin"/></svg></button>
+        <button type="button" data-pet-act="cheer" aria-label="Make Nyro cheer" title="Cheer"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cheer"/></svg></button>
       </div>
       <p class="stage-hint" aria-hidden="true">Drag or fling to turn &middot; click to hop &middot; stroke to pet</p>
       <div class="stage-foot">
@@ -45,12 +43,12 @@
 
     <div class="dash-side">
       <section class="panel today rise" aria-label="Today">
-        <div class="panel-head"><h2>Today</h2>{% if tiktok_account_count > 1 %}<span class="tag group">{{ account.label }}</span>{% endif %}</div>
+        <div class="panel-head"><h2>Today</h2><span class="count">{{ today|date:"D j M" }}{% if tiktok_account_count > 1 %} &middot; {{ account.label }}{% endif %}</span></div>
         {% if total %}
           <p class="today-count"><b>{{ replied }}</b><span>of {{ total }} streak{{ total|pluralize }} sent</span></p>
           <progress class="today-bar" max="{{ total }}" value="{{ replied }}" aria-label="{{ replied }} of {{ total }} sent"></progress>
           {% if total <= 60 %}
-            <div class="pet-dots" role="img" aria-label="{{ replied }} sent, {{ waiting }} waiting, {{ paused_waiting }} paused">{% for state in chat_states %}<i{% if state != "sent" %} class="{{ state }}"{% endif %}></i>{% endfor %}</div>
+            <div class="pet-dots tally" role="img" aria-label="{{ replied }} sent, {{ waiting }} waiting, {{ paused_waiting }} paused">{% for state in chat_states %}<i{% if state != "sent" %} class="{{ state }}"{% endif %}></i>{% endfor %}</div>
           {% endif %}
         {% else %}
           <p class="today-empty">{% if account.linked %}No streak chats yet. <a href="{% url 'inbox:inbox' %}?tab=all">Pick them</a> and today's sends show here.{% else %}Nothing to count yet. <a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p>
@@ -64,7 +62,8 @@
       </section>
 
       <section class="panel grow rise" aria-label="Nyro's level and the last seven days">
-        <div class="panel-head"><h2>Nyro's growth</h2><span class="tag">Lv {{ pet_level.index|add:1 }} &middot; {{ pet_level.name }}</span></div>
+        <div class="panel-head"><h2>Nyro's growth</h2><span class="count lit">Level {{ pet_level.index|add:1 }}, {{ pet_level.name }}</span></div>
+        <ol class="rungs" aria-label="Levels">{% for step in pet_level.steps %}<li class="{% if step.reached %}reached{% endif %}{% if step.current %} current{% endif %}"><i aria-hidden="true"></i><span>{{ step.name }}</span></li>{% endfor %}</ol>
         {% if pet_level.next %}
           <progress class="today-bar" max="{{ pet_level.next.span }}" value="{{ pet_level.next.done }}" aria-label="Progress to {{ pet_level.next.name }}"></progress>
           <p class="grow-note"><b>{{ pet_level.next.to_go }} day{{ pet_level.next.to_go|pluralize }}</b> to {{ pet_level.next.name }}, at a {{ pet_level.next.days }}-day best streak.</p>
@@ -95,9 +94,9 @@
 
       <nav class="panel shortcuts rise" aria-label="Shortcuts">
         <div class="panel-head"><h2>Shortcuts</h2></div>
-        <a href="{% url 'inbox:inbox' %}?tab=all" class="shortcut"><span class="shortcut-text"><b>Pick streak chats</b><small>Light the chats that have a streak</small></span><span class="shortcut-go" aria-hidden="true">&rarr;</span></a>
-        <a href="{% url 'inbox:connection' %}" class="shortcut"><span class="shortcut-text"><b>{% if account.linked %}Read chats again{% else %}Set up Nyro{% endif %}</b><small>{% if account.checked_at %}Last read {{ account.checked_at|timesince }} ago{% else %}Nyro reads your chats on this laptop{% endif %}</small></span><span class="shortcut-go" aria-hidden="true">&rarr;</span></a>
-        <a href="{% url 'inbox:connection' %}#sending" class="shortcut"><span class="shortcut-text"><b>Change the message</b><small>{% if emoji_only %}Nyro sends the &#128293; emoji{% else %}Nyro sends a sticker{% endif %}</small></span><span class="shortcut-go" aria-hidden="true">&rarr;</span></a>
+        <a href="{% url 'inbox:inbox' %}?tab=all" class="shortcut"><span class="shortcut-text"><b>Pick streak chats</b><small>Light the chats that have a streak</small></span><span class="shortcut-go" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
+        <a href="{% url 'inbox:connection' %}" class="shortcut"><span class="shortcut-text"><b>{% if account.linked %}Read chats again{% else %}Set up Nyro{% endif %}</b><small>{% if account.checked_at %}Last read {{ account.checked_at|timesince }} ago{% else %}Nyro reads your chats on this laptop{% endif %}</small></span><span class="shortcut-go" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
+        <a href="{% url 'inbox:connection' %}#sending" class="shortcut"><span class="shortcut-text"><b>Change the message</b><small>{% if emoji_only %}Nyro sends the &#128293; emoji{% else %}Nyro sends a sticker{% endif %}</small></span><span class="shortcut-go" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
       </nav>
     </div>
   </div>

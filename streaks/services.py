@@ -78,7 +78,15 @@ def pet_level(best_streak):
     """Where the best streak puts Nyro: the level's number (0 to 4) and name,
     the next level and the days still to go (none at the top)."""
     index = max(i for i, (days, _) in enumerate(PET_LEVELS) if best_streak >= days)
-    level = {"index": index, "name": PET_LEVELS[index][1], "next": None}
+    level = {
+        "index": index,
+        "name": PET_LEVELS[index][1],
+        "next": None,
+        "steps": [
+            {"name": name, "reached": i <= index, "current": i == index}
+            for i, (_, name) in enumerate(PET_LEVELS)
+        ],
+    }
     if index + 1 < len(PET_LEVELS):
         floor, (ceiling, name) = PET_LEVELS[index][0], PET_LEVELS[index + 1]
         level["next"] = {
