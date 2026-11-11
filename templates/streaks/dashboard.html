@@ -2,18 +2,25 @@
 {% block title %}Dashboard - Streak Saver{% endblock %}
 {% block content %}
   <div class="dash">
-    <section class="pet-stage {{ pet_mood }} rise" aria-label="Nyro">
+    <section class="pet-stage {{ pet_mood }} rise" aria-label="Nyro" data-pet-remember>
       <div class="stage-hud">
         <span class="pet-mood"><i aria-hidden="true"></i>{% if pet_mood == "happy" %}Happy{% elif pet_mood == "asleep" %}Asleep{% elif pet_mood == "chilly" %}Chilly{% else %}Waiting{% endif %}</span>
         <label class="stage-warmth">Warmth <progress max="1" value="{{ pet_heat }}"></progress></label>
+        <span class="stage-level">Lv {{ pet_level.index|add:1 }} &middot; {{ pet_level.name }}</span>
         <p class="pet-cap"><b>Nyro</b>{% if best_streak %}<span>&middot; {{ best_streak }} day{{ best_streak|pluralize }} old<span class="pet-cap-more">, like your best streak</span></span>{% endif %}</p>
       </div>
-      <div class="pet" data-pet data-heat="{{ pet_heat }}">
+      <div class="pet" data-pet data-heat="{{ pet_heat }}" data-level="{{ pet_level.index }}">
+        <p class="pet-say" aria-hidden="true">{% if pet_mood == "happy" %}All safe. I'm on fire!{% elif pet_mood == "asleep" %}Zzz&hellip; Send now wakes me.{% elif pet_mood == "chilly" %}Brr. {{ waiting }} more to go.{% else %}Pick a streak and I'll keep it.{% endif %}</p>
         <span class="pet-zzz" aria-hidden="true">z</span><span class="pet-zzz" aria-hidden="true">z</span>
         <canvas role="img" aria-label="Nyro, your streak keeper. Drag to turn it, click to make it hop."></canvas>
         <span class="pet-fallback" aria-hidden="true">&#128293;</span>
       </div>
-      <p class="stage-hint" aria-hidden="true">Drag to turn &middot; click to hop</p>
+      <div class="pet-acts" role="group" aria-label="Play with Nyro">
+        <button type="button" data-pet-act="wave" aria-label="Make Nyro wave" title="Wave">&#128075;</button>
+        <button type="button" data-pet-act="spin" aria-label="Spin Nyro" title="Spin">&#127744;</button>
+        <button type="button" data-pet-act="cheer" aria-label="Make Nyro cheer" title="Cheer">&#127881;</button>
+      </div>
+      <p class="stage-hint" aria-hidden="true">Drag or fling to turn &middot; click to hop &middot; stroke to pet</p>
       <div class="stage-foot">
         <div class="pet-copy">
           <h1>{% if pet_mood == "happy" %}Nyro is glowing.{% elif pet_mood == "asleep" %}Nyro fell asleep.{% elif pet_mood == "chilly" %}Nyro is getting cold.{% else %}Nyro is waiting for a streak.{% endif %}</h1>
@@ -54,6 +61,19 @@
           <div><dt>No streak</dt><dd>{{ other_chats }}</dd></div>
           <div><dt>Best</dt><dd>{{ best_streak }}<small>d</small></dd></div>
         </dl>
+      </section>
+
+      <section class="panel grow rise" aria-label="Nyro's level and the last seven days">
+        <div class="panel-head"><h2>Nyro's growth</h2><span class="tag">Lv {{ pet_level.index|add:1 }} &middot; {{ pet_level.name }}</span></div>
+        {% if pet_level.next %}
+          <progress class="today-bar" max="{{ pet_level.next.span }}" value="{{ pet_level.next.done }}" aria-label="Progress to {{ pet_level.next.name }}"></progress>
+          <p class="grow-note"><b>{{ pet_level.next.to_go }} day{{ pet_level.next.to_go|pluralize }}</b> to {{ pet_level.next.name }}, at a {{ pet_level.next.days }}-day best streak.</p>
+        {% else %}
+          <p class="grow-note"><b>Top level.</b> A best streak of a year or more: Nyro burns white-hot.</p>
+        {% endif %}
+        <ol class="week" aria-label="Streak chats sent to, last seven days">
+          {% for day in week %}<li{% if day.today %} class="now"{% endif %} title="{{ day.count }} sent"><i class="h{{ day.height }}" aria-hidden="true"></i><span>{{ day.label }}</span><span class="sr-only">{{ day.count }} sent</span></li>{% endfor %}
+        </ol>
       </section>
 
       <section class="panel top-list rise" aria-label="Top streaks">

@@ -3,8 +3,10 @@
 // and the two flame shells of the blaze. The face is painted in the fragment
 // shader. Optional: without WebGL 2 the page shows a flame emoji instead.
 //
-// Markup: <div class="pet" data-pet data-heat="0..1"><canvas></canvas>...</div>
+// Markup: <div class="pet" data-pet data-heat="0..1" data-level="0..4"><canvas></canvas>...</div>
 // data-heat is today's progress: 0 asleep, about 0.35-0.75 chilly, 1 all sent.
+// data-level is how far the best streak has come: one ember circles Nyro per level.
+// Buttons with data-pet-act="wave|spin|cheer" inside the stage play that move.
 (() => {
   const COMMON = `
     uniform float u_time, u_aspect, u_yaw, u_pitch, u_lift, u_shake, u_grow;
@@ -29,9 +31,9 @@
     precision highp float;
     in vec2 a_uv;
     out vec3 v_pos; out vec3 v_nrm; out vec3 v_face; out vec2 v_uv;
-    // u_layer: 0 body and limbs, 1 inner flame shell, 2 outer flame shell.
+    // u_layer: 0 body and limbs, then the flame shells: 1 inner, 2 middle, 3 outer.
     // u_part: 1 draws an ellipsoid limb at u_c with radii u_r.
-    uniform float u_heat, u_layer, u_part, u_squash;
+    uniform float u_heat, u_layer, u_part, u_squash, u_blaze, u_lean;
     uniform vec3 u_c, u_r;
     ${COMMON}
     vec3 rest(vec2 uv) {
@@ -49,9 +51,11 @@
       vec3 p = vec3(r * cos(th), t * 1.5 * (1.0 + 0.05 * sin(u_time * 4.1 + ph)), r * sin(th));
       p.x += 0.20 * t * t * sin(t * 3.4 - u_time * 2.6 + ph);
       p.z += 0.12 * t * t * cos(t * 2.8 - u_time * 2.0 + ph);
-      float outer = step(1.5, u_layer);
-      p.xz *= mix(1.22, 1.5, outer);
-      p.y *= mix(0.94, 1.05, outer);
+      float k = (u_layer - 1.0) * 0.5;
+      p.xz *= mix(1.12, 1.56, k);
+      p.y *= mix(0.9, 1.1, k) * mix(0.62, 1.0, clamp(u_blaze, 0.0, 1.0));
+      // The flame trails behind a turn or a jump.
+      p.x -= u_lean * t * t * 0.5;
       p.y -= 0.70;
       return p;
     }
@@ -66,7 +70,7 @@
         p = rest(uv);
         float top = smoothstep(0.5, 1.0, t);
         p.xz *= 1.0 + (0.10 + 0.08 * smoothstep(0.75, 1.0, u_heat)) * top * sin(3.0 * th + t * 5.0 - u_time * 2.0);
-        p.x += 0.20 * top * top * sin(t * 3.4 - u_time * 2.3);
+        p.x += 0.20 * top * top * sin(t * 3.4 - u_time * 2.3) - u_lean * top * top * 0.35;
         p.z += 0.08 * top * top * cos(t * 2.8 - u_time * 1.7);
       }
       p.y *= u_squash; p.xz /= sqrt(u_squash);
@@ -92,9 +96,16 @@
   const FS = `#version 300 es
     precision highp float;
     in vec3 v_pos; in vec3 v_nrm; in vec3 v_face; in vec2 v_uv;
-    uniform float u_time, u_heat, u_layer, u_part, u_open, u_smile, u_joy, u_blaze;
+    uniform float u_time, u_heat, u_layer, u_part, u_open, u_smile, u_joy, u_blaze, u_squint, u_blush, u_level;
     uniform vec2 u_look;
     out vec4 o;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
+    float fbm(vec2 p) { return 0.55 * noise(p) + 0.3 * noise(p * 2.03 + 7.1) + 0.15 * noise(p * 4.01 + 3.3); }
     void main() {
       vec3 n = normalize(v_nrm);
       vec3 v = normalize(vec3(0.0, 0.0, 4.0) - v_pos);
@@ -103,15 +114,21 @@
       float t = v_uv.y;
 
       if (u_layer > 0.5) {
-        // A flame shell: soft at the silhouette, torn into wisps towards the tip.
-        float th = v_uv.x * 6.28318530718, ph = u_layer * 1.7, outer = step(1.5, u_layer);
-        float lick = sin(th * 4.0 + t * 7.0 - u_time * 4.0 + ph) * sin(th * 7.0 - t * 11.0 + u_time * 5.5);
-        float edge = smoothstep(0.02, 0.45, 1.0 - fr);
-        float tip = 1.0 - smoothstep(0.30, 0.95, t + 0.18 * lick);
-        float a = u_blaze * edge * tip * (0.75 + 0.25 * lick) * mix(1.0, 0.85, outer);
-        vec3 hot = mix(vec3(1.0, 0.86, 0.32), vec3(1.0, 0.5, 0.08), clamp(t * 1.5, 0.0, 1.0));
-        vec3 cool = mix(vec3(1.0, 0.45, 0.08), vec3(0.93, 0.16, 0.05), clamp(t * 1.3, 0.0, 1.0));
-        o = vec4(mix(hot, cool, outer) * a, a);
+        // A flame shell: soft at the silhouette, and eaten by rising noise into
+        // tongues that break off towards the tip.
+        float th = v_uv.x * 6.28318530718, ph = u_layer * 1.7, k = (u_layer - 1.0) * 0.5;
+        vec2 around = vec2(cos(th), sin(th)) * (1.6 + 0.5 * k);
+        float rise = u_time * (2.4 - 0.5 * k);
+        float n = fbm(vec2(around.x + ph, t * 3.6 - rise)) * 0.5 + fbm(vec2(around.y - ph, t * 4.4 - rise * 1.2)) * 0.5;
+        float edge = smoothstep(0.02, 0.5, 1.0 - fr);
+        float tip = 1.0 - smoothstep(0.22, 0.9, t + 0.7 * (n - 0.45));
+        float holes = smoothstep(0.2, 0.5, n + (1.0 - t) * 0.55);
+        float a = clamp(u_blaze, 0.0, 1.3) * edge * tip * holes * mix(1.0, 0.7, k);
+        float heat = clamp(1.0 - t * 1.25 + (n - 0.5) * 0.7 - k * 0.3, 0.0, 1.0);
+        vec3 col = mix(vec3(0.86, 0.1, 0.03), vec3(1.0, 0.42, 0.05), smoothstep(0.0, 0.4, heat));
+        col = mix(col, vec3(1.0, 0.8, 0.25), smoothstep(0.35, 0.75, heat));
+        col = mix(col, vec3(1.0, 0.97, 0.8), smoothstep(0.78, 1.0, heat) * (0.5 + 0.12 * u_level));
+        o = vec4(col * a, a * mix(0.55, 0.9, k));
         return;
       }
 
@@ -120,6 +137,9 @@
       vec3 c = mix(core, mid, smoothstep(0.12, 0.55, k));
       c = mix(c, rim, smoothstep(0.55, 1.0, k));
       c *= 0.9 + 0.2 * max(dot(n, normalize(vec3(-0.4, 0.6, 0.7))), 0.0);
+      // The fire inside: a slow pulse from the belly, and a hot rim when the blaze is up.
+      c += vec3(1.0, 0.75, 0.3) * 0.1 * u_heat * (0.5 + 0.5 * sin(u_time * 2.2)) * (1.0 - k);
+      c += vec3(1.0, 0.5, 0.1) * pow(fr, 2.5) * 0.35 * clamp(u_blaze, 0.0, 1.0);
       // Cold: the colour drains to a blue-grey ash.
       vec3 ash = vec3(dot(c, vec3(0.3, 0.59, 0.11))) * vec3(0.7, 0.76, 0.9);
       c = mix(ash, c, smoothstep(0.0, 0.6, u_heat));
@@ -131,8 +151,12 @@
         float side = q.x < 0.0 ? -1.0 : 1.0;
         vec2 e = vec2(q.x - side * 0.17, q.y - 0.44) - u_look * vec2(0.02, 0.012);
         float eye = 1.0 - smoothstep(0.85, 1.1, length(e / vec2(0.055, max(0.078 * u_open, 0.012))));
-        float glint = (1.0 - smoothstep(0.7, 1.1, length((e - vec2(-0.018, 0.03)) / 0.02))) * step(0.6, u_open);
-        float cheek = (1.0 - smoothstep(0.3, 1.0, length(vec2(abs(q.x) - 0.31, q.y - 0.335) / vec2(0.08, 0.05)))) * 0.6 * u_heat;
+        // Delighted: the eyes close into two arches.
+        float arch = (1.0 - smoothstep(0.012, 0.022, abs(length(e / vec2(1.0, 0.85)) - 0.05))) * step(-0.004, e.y);
+        float shut = smoothstep(0.25, 0.55, u_squint);
+        eye = mix(eye, arch, shut);
+        float glint = (1.0 - smoothstep(0.7, 1.1, length((e - vec2(-0.018, 0.03)) / 0.02))) * step(0.6, u_open) * (1.0 - shut);
+        float cheek = (1.0 - smoothstep(0.3, 1.0, length(vec2(abs(q.x) - 0.31, q.y - 0.335) / vec2(0.08, 0.05)))) * clamp(0.6 * u_heat + u_blush, 0.0, 1.0);
         vec2 m = vec2(q.x, (q.y - 0.345) / mix(0.3, 1.0, u_smile));
         float lower = step(m.y, 0.0);
         float mouth = (1.0 - smoothstep(0.011, 0.02, abs(length(m) - 0.05))) * lower;
@@ -144,27 +168,66 @@
       o = vec4(c, 1.0);
     }`;
 
+  // u_mode: 0 sparks rising, 1 a burst thrown out by a jump, 2 hearts, 3 the
+  // embers that circle Nyro (one per level).
   const SPARK_VS = `#version 300 es
     precision highp float;
     in vec3 a_seed;
-    uniform float u_px, u_heat;
-    out float v_a;
+    uniform float u_px, u_heat, u_mode, u_age, u_count;
+    out float v_a; out float v_hot;
     ${COMMON}
     void main() {
-      float life = fract(a_seed.x + u_time * (0.10 + 0.10 * a_seed.y));
-      vec3 p = vec3((a_seed.z - 0.5) * 1.1 + 0.12 * sin(u_time * 1.3 + a_seed.x * 40.0) * life,
-                    -0.5 + life * 1.75, (a_seed.y - 0.5) * 0.7);
+      vec3 p; float size, a;
+      v_hot = a_seed.y;
+      if (u_mode < 0.5) {
+        float life = fract(a_seed.x + u_time * (0.10 + 0.14 * a_seed.y));
+        float sway = sin(u_time * 1.3 + a_seed.x * 40.0) + 0.5 * sin(u_time * 3.1 + a_seed.z * 23.0);
+        p = vec3((a_seed.z - 0.5) * 1.2 * (1.0 - 0.35 * life) + 0.12 * sway * life, -0.5 + life * 1.9, (a_seed.y - 0.5) * 0.7);
+        size = (2.0 + 5.0 * a_seed.y) * (1.0 - 0.6 * life);
+        a = sin(life * 3.14159) * smoothstep(0.15, 0.7, u_heat) * (0.7 + 0.3 * sin(u_time * 9.0 + a_seed.x * 70.0));
+      } else if (u_mode < 1.5) {
+        float ang = a_seed.x * TAU, up = a_seed.y, far = 0.5 + 1.1 * a_seed.z;
+        vec3 dir = vec3(cos(ang) * (1.0 - 0.4 * up), 0.35 + up, sin(ang) * (1.0 - 0.4 * up));
+        p = vec3(0.0, -0.25, 0.0) + dir * far * u_age * (1.6 - 0.6 * u_age);
+        p.y -= 1.5 * u_age * u_age;
+        size = (3.0 + 6.0 * a_seed.z) * (1.0 - 0.5 * u_age);
+        a = (1.0 - u_age) * (1.0 - u_age) * step(0.001, u_age);
+      } else if (u_mode < 2.5) {
+        float life = clamp(u_age * 1.5 - a_seed.x * 0.5, 0.0, 1.0);
+        p = vec3((a_seed.z - 0.5) * 1.2 + 0.1 * sin(u_time * 2.0 + a_seed.x * 30.0), 0.25 + life * (0.6 + 0.5 * a_seed.y), 0.35);
+        size = (14.0 + 12.0 * a_seed.y) * (0.5 + 0.5 * sin(life * 3.14159));
+        a = sin(life * 3.14159);
+      } else {
+        float i = float(gl_VertexID), ang = u_time * 1.15 + i * TAU / max(u_count, 1.0);
+        p = vec3(cos(ang) * 0.82, 0.02 + 0.2 * sin(u_time * 1.7 + i * 2.1), sin(ang) * 0.82);
+        size = 15.0 + 4.0 * sin(u_time * 5.0 + i);
+        a = 0.95 * smoothstep(0.05, 0.4, u_heat);
+      }
       gl_Position = project(place(p));
-      gl_PointSize = u_px * (2.0 + 5.0 * a_seed.y) * (1.0 - 0.6 * life);
-      v_a = sin(life * 3.14159) * smoothstep(0.15, 0.7, u_heat);
+      gl_PointSize = u_px * size;
+      v_a = a;
     }`;
 
   const SPARK_FS = `#version 300 es
     precision highp float;
-    in float v_a; out vec4 o;
+    in float v_a; in float v_hot; out vec4 o;
+    uniform float u_mode;
     void main() {
-      float a = v_a * smoothstep(1.0, 0.2, length(gl_PointCoord - 0.5) * 2.0);
-      o = vec4(vec3(1.0, 0.62, 0.15) * a, a);
+      vec2 q = (gl_PointCoord - 0.5) * 2.0;
+      if (u_mode > 1.5 && u_mode < 2.5) {
+        // A heart.
+        vec2 h = vec2(q.x * 1.25, -q.y * 1.25 + 0.25);
+        float g = h.x * h.x + h.y * h.y - 0.7;
+        float f = g * g * g - h.x * h.x * h.y * h.y * h.y;
+        float a = v_a * (1.0 - smoothstep(-0.02, 0.02, f));
+        o = vec4(vec3(1.0, 0.36, 0.45) * a, a);
+        return;
+      }
+      float d = length(q);
+      float a = v_a * (smoothstep(1.0, 0.2, d) * 0.6 + smoothstep(0.45, 0.0, d));
+      vec3 col = mix(vec3(1.0, 0.45, 0.08), vec3(1.0, 0.85, 0.4), v_hot);
+      col = mix(col, vec3(1.0, 0.98, 0.85), smoothstep(0.4, 0.0, d) * 0.7);
+      o = vec4(col * a, a);
     }`;
 
   function program(gl, vs, fs, attribute) {
@@ -190,7 +253,10 @@
 
   const clamp01 = (v) => Math.min(1, Math.max(0, v));
   const FOOT = [0.13, 0.07, 0.16], ARM = [0.1, 0.075, 0.08];
-  const HOP_SECONDS = 0.8, SPARKS = 44;
+  const HOP_SECONDS = 0.8, SPARKS = 72, BURST = 40, HEARTS = 9;
+  const TAU = Math.PI * 2;
+  // The moves Nyro makes on its own, and how long each lasts.
+  const ACTS = { wave: 1.6, peek: 2.2, bounce: 1.1, stretch: 1.5, cheer: 1.4 };
 
   // One hop, progress 0..1: crouch, leap with a stretch, land with a squash.
   function hopPose(p, height) {
@@ -236,45 +302,72 @@
 
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const heat = clamp01(Number(host.dataset.heat) || 0);
+    const level = Math.max(0, Math.min(4, Math.round(Number(host.dataset.level) || 0)));
     const s = {
       time: 0, age: still ? 1 : 0, heat, visible: true,
-      turn: 0, tilt: 0, look: [0, 0], lookTo: [0, 0],
-      hop: -1, spin: false, nextHop: 1.2, drag: null, moved: 0,
+      turn: 0, tilt: 0, spinV: 0, lean: 0, look: [0, 0], lookTo: [0, 0],
+      hop: -1, spin: false, high: 1, nextHop: 1.2, drag: null, moved: 0,
+      act: "", actT: 0, nextAct: 3, cheerSoon: false, burst: -1, love: -1, petting: 0, wake: 0, hover: false,
     };
 
-    function hop(spin) {
+    function hop(spin, high) {
       if (s.hop >= 0 || still) return;
       s.hop = 0;
       s.spin = spin;
+      s.high = high || 1;
+      if (s.heat > 0.3 || s.wake > 0) s.burst = 0;
     }
+    function act(name) {
+      if (still || !ACTS[name]) return;
+      s.act = name;
+      s.actT = 0;
+      if (name === "cheer") { hop(false, 1.5); s.love = 0; }
+    }
+    // Asleep: a touch wakes Nyro for a few seconds.
+    function rouse() { if (s.heat < 0.12) s.wake = 4; }
 
     function pose() {
-      const awake = clamp01((s.heat - 0.05) / 0.35);
+      const roused = clamp01(s.wake / 0.6);
+      const awake = Math.max(clamp01((s.heat - 0.05) / 0.35), roused);
       const happy = s.heat > 0.9;
       const p = s.hop >= 0 ? s.hop : -1;
-      const jump = p >= 0 ? hopPose(p, 0.1 + 0.14 * s.heat) : { lift: 0, squash: 1 };
+      const jump = p >= 0 ? hopPose(p, (0.1 + 0.14 * Math.max(s.heat, 0.4 * roused)) * s.high) : { lift: 0, squash: 1 };
       const air = p >= 0 ? Math.sin(Math.PI * p) : 0;
       // Breathing: slow and deep asleep, quick when awake.
-      const breath = 1 + 0.035 * Math.sin(s.time * (1.3 + 1.9 * awake));
+      const breath = 1 + (0.05 - 0.02 * awake) * Math.sin(s.time * (1.3 + 1.9 * awake));
       // Chilly: a short shiver every few seconds.
       const chilly = s.heat > 0.12 && s.heat < 0.78 && s.time % 2.8 < 0.5;
       // The entrance: grow in with a small overshoot.
       const g = clamp01(s.age / 0.6) - 1;
       const blink = s.time % 3.6 < 0.14 ? Math.abs((s.time % 3.6) - 0.07) / 0.07 : 1;
       const ease = p >= 0 ? p * p * (3 - 2 * p) : 0;
+      const love = s.love >= 0 ? Math.sin(Math.PI * clamp01(s.love)) : 0;
+      // One of Nyro's own moves, as a 0..1..0 swell over its length.
+      const u = s.act ? s.actT / ACTS[s.act] : 0;
+      const swell = s.act ? Math.sin(Math.PI * u) : 0;
+      const is = (name) => (s.act === name ? swell : 0);
+      const waving = is("wave"), peek = is("peek"), stretch = is("stretch"), cheer = is("cheer");
+      const bounce = s.act === "bounce" ? Math.abs(Math.sin(u * TAU)) * (1 - u) : 0;
       return {
-        yaw: 0.25 * Math.sin(s.time * 0.7) * awake + s.look[0] * 0.45 + s.turn + (s.spin ? ease * Math.PI * 2 : 0),
-        pitch: 0.08 + s.look[1] * 0.2 + s.tilt,
-        lift: jump.lift,
-        squash: jump.squash * breath,
+        yaw: 0.25 * Math.sin(s.time * 0.7) * awake + s.look[0] * 0.45 + s.turn + (s.spin ? ease * TAU : 0)
+          + 0.7 * peek * Math.sin(u * TAU) + 0.12 * love * Math.sin(s.time * 14),
+        pitch: 0.08 + s.look[1] * 0.2 + s.tilt - 0.12 * stretch + 0.06 * (1 - awake) * Math.sin(s.time * 0.6),
+        lift: jump.lift + 0.07 * bounce,
+        squash: jump.squash * breath * (1 + 0.16 * stretch - 0.07 * bounce + 0.04 * love),
         shake: chilly ? 0.012 * Math.sin(s.time * 42) : 0,
         grow: 1 + 2.7 * g * g * g + 1.7 * g * g,
-        open: blink * (0.1 + 0.9 * awake),
-        smile: clamp01((s.heat - 0.4) / 0.5),
-        joy: s.heat > 0.5 ? air : 0,
-        blaze: clamp01((s.heat - 0.75) / 0.25) * (1 + 0.25 * air),
-        wave: 0.03 * Math.sin(s.time * 6) * s.heat,
-        cheer: 0.13 * air,
+        open: blink * (0.1 + 0.9 * awake) * (1 + 0.15 * (s.hover ? 1 : 0) + 0.25 * clamp01(s.wake - 3.4)),
+        smile: Math.max(clamp01((s.heat - 0.4) / 0.5), love, cheer, waving * 0.8),
+        joy: Math.max(s.heat > 0.5 ? air : 0, cheer * air),
+        squint: Math.max(love, happy ? air * 0.9 : 0),
+        blush: 0.7 * love,
+        // The blaze: a pilot light from chilly upwards, full when every streak is sent.
+        blaze: Math.pow(clamp01((s.heat - 0.3) / 0.7), 1.5) * (1 + 0.3 * air + 0.2 * cheer),
+        lean: s.lean,
+        armL: 0.03 * Math.sin(s.time * 6) * s.heat + 0.13 * air + 0.2 * stretch + 0.24 * cheer,
+        armR: -0.03 * Math.sin(s.time * 6) * s.heat + 0.13 * air + 0.2 * stretch + 0.24 * cheer
+          + waving * (0.3 + 0.07 * Math.sin(s.time * 16)),
+        armOut: 0.05 * waving + 0.04 * cheer,
         happy,
       };
     }
@@ -310,15 +403,19 @@
       mesh.f("u_smile", a.smile);
       mesh.f("u_joy", a.joy);
       mesh.f("u_blaze", a.blaze);
+      mesh.f("u_squint", a.squint);
+      mesh.f("u_blush", a.blush);
+      mesh.f("u_lean", a.lean);
+      mesh.f("u_level", level);
       mesh.v("u_look", s.look);
       mesh.f("u_part", 0);
       gl.bindVertexArray(meshVao);
 
-      // The blaze burns behind the body: two see-through shells, outer first.
+      // The blaze burns behind the body: three see-through shells, outer first.
       if (a.blaze > 0.01) {
         gl.depthMask(false);
         gl.enable(gl.BLEND);
-        for (const layer of [2, 1]) { mesh.f("u_layer", layer); triangles(); }
+        for (const layer of [3, 2, 1]) { mesh.f("u_layer", layer); triangles(); }
         gl.depthMask(true);
         gl.disable(gl.BLEND);
       }
@@ -328,16 +425,35 @@
       mesh.f("u_part", 1);
       const limbs = [
         [[0.2, 0.04, 0.1], FOOT], [[-0.2, 0.04, 0.1], FOOT],
-        [[0.5, 0.36 + a.wave + a.cheer, 0.05], ARM], [[-0.5, 0.36 - a.wave + a.cheer, 0.05], ARM],
+        [[0.5 + a.armOut, 0.36 + a.armR, 0.05], ARM], [[-0.5, 0.36 + a.armL, 0.05], ARM],
       ];
       for (const [c, r] of limbs) { mesh.v("u_c", c); mesh.v("u_r", r); triangles(); }
 
-      gl.disable(gl.DEPTH_TEST);
       gl.enable(gl.BLEND);
+      gl.depthMask(false);
       frameUniforms(sparks, a);
       sparks.f("u_px", (dpr * h) / 520);
       gl.bindVertexArray(sparkVao);
-      gl.drawArrays(gl.POINTS, 0, a.happy ? SPARKS : 20);
+      // The embers that circle pass behind the body, so they keep the depth test.
+      if (level > 0) {
+        sparks.f("u_mode", 3);
+        sparks.f("u_count", level);
+        gl.drawArrays(gl.POINTS, 0, level);
+      }
+      gl.disable(gl.DEPTH_TEST);
+      sparks.f("u_mode", 0);
+      gl.drawArrays(gl.POINTS, 0, a.happy ? SPARKS : 24);
+      if (s.burst >= 0) {
+        sparks.f("u_mode", 1);
+        sparks.f("u_age", s.burst);
+        gl.drawArrays(gl.POINTS, 0, BURST);
+      }
+      if (s.love >= 0) {
+        sparks.f("u_mode", 2);
+        sparks.f("u_age", s.love);
+        gl.drawArrays(gl.POINTS, 0, HEARTS);
+      }
+      gl.depthMask(true);
       gl.disable(gl.BLEND);
     }
 
@@ -365,11 +481,34 @@
         s.nextHop -= dt;
         if (s.nextHop <= 0) { hop(false); s.nextHop = 3.5 + 2.5 * Math.abs(Math.sin(s.time * 7.3)); }
       }
-      if (!s.drag) {
-        const back = Math.exp(-dt * 2.5);
-        s.turn *= back;
-        s.tilt *= back;
+      if (s.burst >= 0) { s.burst += dt / 0.9; if (s.burst >= 1) s.burst = -1; }
+      if (s.love >= 0) { s.love += dt / 2.4; if (s.love >= 1) s.love = -1; }
+      if (s.wake > 0) s.wake = Math.max(0, s.wake - dt);
+      s.petting = Math.max(0, s.petting - dt * 0.6);
+      // A move of its own now and then, while awake and not busy.
+      if (s.act) {
+        s.actT += dt;
+        if (s.actT >= ACTS[s.act]) s.act = "";
+      } else if (s.heat > 0.12 && s.hop < 0 && !s.drag) {
+        s.nextAct -= dt;
+        if (s.nextAct <= 0) {
+          const pick = Math.abs(Math.sin(s.time * 12.9898) * 43758.5453) % 1;
+          act(s.cheerSoon ? "cheer" : ["wave", "peek", "bounce", "stretch"][Math.floor(pick * 4)]);
+          s.cheerSoon = false;
+          s.nextAct = 4.5 + 4 * pick;
+        }
       }
+      if (!s.drag) {
+        // A fling keeps Nyro turning, then it settles facing front again.
+        s.turn += s.spinV * dt;
+        s.spinV *= Math.exp(-dt * 2.2);
+        const front = Math.round(s.turn / TAU) * TAU;
+        const back = Math.exp(-dt * (Math.abs(s.spinV) > 1.5 ? 0.4 : 2.5));
+        s.turn = front + (s.turn - front) * back;
+        s.tilt *= Math.exp(-dt * 2.5);
+      }
+      const leanTo = Math.max(-1, Math.min(1, s.spinV * 0.12));
+      s.lean += (leanTo - s.lean) * Math.min(1, dt * 8);
       const follow = Math.min(1, dt * 6);
       s.look[0] += (s.lookTo[0] - s.look[0]) * follow;
       s.look[1] += (s.lookTo[1] - s.look[1]) * follow;
@@ -382,32 +521,66 @@
     }
 
     canvas.addEventListener("pointerdown", (e) => {
-      s.drag = { x: e.clientX, y: e.clientY };
+      s.drag = { x: e.clientX, y: e.clientY, t: performance.now() };
       s.moved = 0;
+      s.spinV = 0;
       canvas.setPointerCapture(e.pointerId);
+      rouse();
     });
     canvas.addEventListener("pointermove", (e) => {
-      if (!s.drag) return;
+      if (!s.drag) {
+        // Stroking Nyro (the pointer rubbing over its body) makes it melt.
+        const r = canvas.getBoundingClientRect();
+        const dx = (e.clientX - r.left - r.width / 2) / r.height, dy = (e.clientY - r.top) / r.height - 0.6;
+        if (Math.abs(dx) < 0.2 && Math.abs(dy) < 0.24 && s.heat > 0.12) {
+          s.petting += (Math.abs(e.movementX) + Math.abs(e.movementY)) / 500;
+          if (s.petting > 1 && s.love < 0 && !still) { s.love = 0; s.petting = 0; }
+        }
+        return;
+      }
+      const now = performance.now();
       const dx = e.clientX - s.drag.x, dy = e.clientY - s.drag.y;
       s.moved += Math.abs(dx) + Math.abs(dy);
-      s.turn = Math.max(-1.4, Math.min(1.4, s.turn + dx * 0.012));
+      s.turn += dx * 0.012;
+      s.spinV = (dx * 0.012) / Math.max((now - s.drag.t) / 1000, 0.008);
       s.tilt = Math.max(-0.35, Math.min(0.4, s.tilt + dy * 0.006));
-      s.drag = { x: e.clientX, y: e.clientY };
+      s.drag = { x: e.clientX, y: e.clientY, t: now };
       if (still) draw();
     });
     canvas.addEventListener("pointerup", () => {
       // A tap, not a drag: a hop with a full turn.
-      if (s.drag && s.moved < 6) hop(true);
+      if (s.drag && s.moved < 6) { s.spinV = 0; hop(true); }
+      else if (s.drag && performance.now() - s.drag.t > 80) s.spinV = 0;
+      s.spinV = Math.max(-14, Math.min(14, s.spinV));
       s.drag = null;
     });
-    canvas.addEventListener("pointercancel", () => { s.drag = null; });
+    canvas.addEventListener("pointercancel", () => { s.drag = null; s.spinV = 0; });
+    canvas.addEventListener("dblclick", () => act("cheer"));
     // The pet looks at the pointer while it is over the stage.
     const stage = host.closest(".pet-stage") || host;
     stage.addEventListener("pointermove", (e) => {
       const r = stage.getBoundingClientRect();
       s.lookTo = [((e.clientX - r.left) / r.width - 0.5) * 2, (0.5 - (e.clientY - r.top) / r.height) * 2];
     });
-    stage.addEventListener("pointerleave", () => { s.lookTo = [0, 0]; });
+    stage.addEventListener("pointerenter", () => { s.hover = true; });
+    stage.addEventListener("pointerleave", () => { s.lookTo = [0, 0]; s.hover = false; });
+    // The buttons beside the model.
+    stage.addEventListener("click", (e) => {
+      const button = e.target.closest("[data-pet-act]");
+      if (!button) return;
+      rouse();
+      if (button.dataset.petAct === "spin") { s.spinV = 13; s.burst = 0; }
+      else act(button.dataset.petAct);
+      wake();
+    });
+    // Warmer than the last time this tab drew it (a send went through): celebrate.
+    try {
+      const before = Number(sessionStorage.getItem("nyroHeat"));
+      if (host.closest("[data-pet-remember]")) {
+        if (sessionStorage.getItem("nyroHeat") !== null && heat > before + 0.01) { s.nextAct = 0.9; s.cheerSoon = true; }
+        sessionStorage.setItem("nyroHeat", String(heat));
+      }
+    } catch (err) { /* works without storage */ }
 
     const seen = new IntersectionObserver((entries) => { s.visible = entries[0].isIntersecting; wake(); });
     seen.observe(canvas);

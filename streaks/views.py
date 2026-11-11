@@ -33,6 +33,7 @@ def home(request):
     replied = states.count("sent")
     waiting = states.count("wait")
     mood, heat = services.pet_mood(replied, waiting)
+    best = max([chat.streak_days for chat in chats] + [0])
     return render(
         request,
         "streaks/dashboard.html",
@@ -50,7 +51,9 @@ def home(request):
             "other_chats": account.conversations.filter(
                 streak_days=0, removed=False
             ).count(),
-            "best_streak": max([chat.streak_days for chat in chats] + [0]),
+            "best_streak": best,
+            "pet_level": services.pet_level(best),
+            "week": services.week_sends(chats, today),
             "top_chats": sorted(chats, key=lambda c: -c.streak_days)[:5],
         },
     )

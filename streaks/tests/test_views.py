@@ -1,3 +1,5 @@
+import datetime
+
 from django.test import TestCase
 from django.urls import reverse
 
@@ -78,3 +80,56 @@ class PetMoodTests(TestCase):
             self.assertEqual(mood, "chilly")
             self.assertGreater(heat, 0.3)
             self.assertLess(heat, 0.75)  # the blaze starts at 0.75
+
+
+class PetLevelTests(TestCase):
+    def test_the_level_follows_the_best_streak(self):
+        names = [
+            services.pet_level(days)["name"] for days in (0, 6, 7, 29, 30, 100, 365)
+        ]
+        self.assertEqual(
+            names, ["Spark", "Spark", "Flame", "Flame", "Blaze", "Inferno", "Legend"]
+        )
+
+    def test_it_says_how_far_the_next_level_is(self):
+        level = services.pet_level(12)
+        self.assertEqual(level["index"], 1)
+        self.assertEqual(level["next"]["name"], "Blaze")
+        self.assertEqual(level["next"]["to_go"], 18)
+        self.assertEqual((level["next"]["done"], level["next"]["span"]), (5, 23))
+
+    def test_the_top_level_has_no_next(self):
+        self.assertIsNone(services.pet_level(9999)["next"])
+        self.assertEqual(services.pet_level(9999)["index"], 4)
+
+
+class WeekSendsTests(TestCase):
+    def setUp(self):
+        self.account = make_account("ana")
+        seed(self.account, [chat("@mia", 9), chat("@sam", 4)])
+        self.chats = list(self.account.conversations.all())
+        self.today = datetime.date(2026, 11, 11)
+
+    def send(self, who, days_ago, status=Send.Status.SENT):
+        day = self.today - datetime.timedelta(days=days_ago)
+        Send.objects.create(conversation=self.chats[who], day=day, status=status)
+
+    def test_seven_days_oldest_first_ending_today(self):
+        week = services.week_sends(self.chats, self.today)
+        self.assertEqual(len(week), 7)
+        self.assertEqual([d["today"] for d in week], [False] * 6 + [True])
+        self.assertEqual(week[-1]["label"], "Wed")
+
+    def test_counts_chats_with_a_good_send_and_scales_the_bar(self):
+        self.send(0, 0)
+        self.send(1, 0)
+        self.send(0, 2)
+        self.send(1, 2, Send.Status.FAILED)
+        self.send(0, 9)  # older than the week
+        week = services.week_sends(self.chats, self.today)
+        self.assertEqual([d["count"] for d in week], [0, 0, 0, 0, 1, 0, 2])
+        self.assertEqual([d["height"] for d in week], [0, 0, 0, 0, 2, 0, 4])
+
+    def test_no_chats_gives_an_empty_week(self):
+        week = services.week_sends([], self.today)
+        self.assertEqual([d["height"] for d in week], [0] * 7)

@@ -336,7 +336,7 @@ p a:hover, .help a:hover, .lead a:hover, .sub a:hover { text-decoration-color: c
   background-image: linear-gradient(var(--stage-grid) 1px, transparent 1px), linear-gradient(90deg, var(--stage-grid) 1px, transparent 1px); background-size: 48px 48px; background-position: 50% 0;
   -webkit-mask-image: radial-gradient(60% 75% at 50% 20%, #000 20%, transparent 78%); mask-image: radial-gradient(60% 75% at 50% 20%, #000 20%, transparent 78%); }
 .stage-hud { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 18px 20px 0; }
-.pet-mood, .stage-warmth, .pet-cap { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 13px; border-radius: 999px; background: var(--glass); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: inset 0 0 0 1px var(--stage-line); font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.pet-mood, .stage-warmth, .pet-cap, .stage-level { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 13px; border-radius: 999px; background: var(--glass); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: inset 0 0 0 1px var(--stage-line); font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .pet-mood { font-weight: 700; color: var(--ink); }
 .pet-mood i { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
 .happy .pet-mood i { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); animation: beat 2.4s ease-in-out infinite; }
@@ -368,6 +368,16 @@ progress::-moz-progress-bar { border-radius: 999px; background: linear-gradient(
 .pet-zzz + .pet-zzz { top: 16%; left: calc(50% + 25cqh); font-size: 18px; animation-delay: 1.5s; }
 .pet-stage.asleep .pet-zzz { display: block; animation: pet-zzz 3s ease-in-out infinite backwards; }
 @keyframes pet-zzz { from { opacity: 0; transform: translate(-8px, 12px) scale(.7); } 40% { opacity: 1; } to { opacity: 0; transform: translate(10px, -22px) scale(1.1); } }
+.stage-level { color: var(--accent-text); }
+/* What Nyro says, in a bubble beside its head. */
+.pet-say { position: absolute; z-index: 2; top: 24%; left: calc(50% + 27cqh); max-width: 190px; padding: 9px 14px; border-radius: 16px 16px 16px 4px; background: var(--glass); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: inset 0 0 0 1px var(--stage-line); font-size: 13.5px; font-weight: 600; line-height: 1.35; color: var(--ink); animation: say 6s var(--ease) 1.2s both; pointer-events: none; }
+@keyframes say { 0% { opacity: 0; transform: translateY(8px) scale(.9); } 6%, 82% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-6px); } }
+.pet-stage:hover .pet-say { animation: none; opacity: 1; }
+/* Moves Nyro makes on request. */
+.pet-acts { position: absolute; z-index: 3; top: 50%; right: 18px; display: grid; gap: 8px; padding: 6px; border-radius: 999px; background: var(--glass); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: inset 0 0 0 1px var(--stage-line); transform: translateY(-50%); }
+.pet-acts button { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; font-size: 18px; transition: transform .25s var(--spring), background .2s var(--ease); }
+.pet-acts button:hover { background: var(--surface); transform: scale(1.14) rotate(-6deg); }
+.pet-acts button:active { transform: scale(.9); }
 .stage-hint { position: absolute; z-index: 2; top: 62px; left: 22px; font-size: 12px; font-weight: 500; letter-spacing: .02em; color: var(--ink-3); opacity: 0; transition: opacity .3s var(--ease); pointer-events: none; }
 .pet-stage:hover .stage-hint { opacity: 1; }
 
@@ -392,6 +402,21 @@ progress::-moz-progress-bar { border-radius: 999px; background: linear-gradient(
 .stats dt { font-size: 12px; font-weight: 500; color: var(--ink-3); white-space: nowrap; }
 .stats dd { font: 600 22px/1.3 var(--font-display); }
 .stats small, .top-days small { margin-left: 2px; font: 500 12px var(--font-sans); color: var(--ink-3); }
+
+.grow-note { margin-top: 10px; font-size: 13.5px; color: var(--ink-2); }
+.grow-note b { color: var(--ink); }
+.grow .today-bar { margin-top: 0; }
+/* Seven bars: how many streak chats were sent to each day. */
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+.week li { display: grid; gap: 6px; justify-items: center; font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
+.week i { align-self: end; width: 100%; height: 6px; border-radius: 6px; background: var(--soft); transition: height .5s var(--ease); }
+.week li { grid-template-rows: 46px auto; }
+.week .h1 { height: 14px; background: color-mix(in srgb, var(--accent) 40%, var(--soft)); }
+.week .h2 { height: 24px; background: color-mix(in srgb, var(--accent) 60%, var(--soft)); }
+.week .h3 { height: 35px; background: color-mix(in srgb, var(--accent) 80%, var(--soft)); }
+.week .h4 { height: 46px; background: linear-gradient(180deg, #ffb347, var(--accent)); }
+.week .now { color: var(--accent-text); }
+.week .now span:not(.sr-only) { padding: 0 7px; border-radius: 999px; background: var(--accent-soft); }
 
 .top-list { padding-bottom: 10px; }
 .top-list .panel-head { margin-bottom: 6px; }
@@ -535,7 +560,8 @@ dialog.profile[open]::backdrop { animation: fade-in .25s var(--ease) both; }
 .error-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 12px; }
 
 /* ---- Narrow windows: the sidebar becomes a strip on top ---- */
-@media (max-width: 1400px) { .pet-cap-more { display: none; } .convo .state { min-width: 0; } }
+@media (max-width: 1640px) { .pet-cap-more { display: none; } }
+@media (max-width: 1400px) { .stage-warmth { display: none; } .convo .state { min-width: 0; } }
 @media (max-width: 1180px) {
   .dash { grid-template-columns: minmax(0, 1fr) 340px; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
