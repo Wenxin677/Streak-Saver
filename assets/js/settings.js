@@ -24,6 +24,28 @@
       pick(root, link.dataset.setSection);
       window.history.replaceState(null, "", "#" + link.dataset.setSection);
     });
+    // Download Nyro: one step on screen at a time. Without this script all four show.
+    var stepper = root.querySelector("[data-stepper]");
+    var steps = root.querySelector("[data-steps]");
+    if (stepper && steps) {
+      var show = function (n) {
+        steps.dataset.current = String(n);
+        stepper.querySelectorAll("[data-go]").forEach(function (b) {
+          var k = Number(b.dataset.go);
+          b.setAttribute("aria-current", k === n ? "step" : "false");
+          b.classList.toggle("done", k < n);
+        });
+      };
+      stepper.addEventListener("click", function (event) {
+        var b = event.target.closest("[data-go]");
+        if (b) show(Number(b.dataset.go));
+      });
+      steps.addEventListener("click", function (event) {
+        var b = event.target.closest("[data-next]");
+        if (b) show(Number(b.dataset.next));
+      });
+      show(stepper.dataset.linked ? 2 : 1);
+    }
     var toggle = document.getElementById("autoread-toggle");
     if (toggle) {
       try { toggle.checked = window.localStorage.getItem("autoReadChats") !== "off"; } catch (e) { /* default on */ }

@@ -25,8 +25,14 @@
               <p class="set-meta">About two minutes, and you only do steps 1 and 2 once.</p>
             </div>
           </div>
-          <div class="set-list">
-            <div class="set-row">
+          <nav class="set-stepper" aria-label="Setup steps" data-stepper data-linked="{{ account.linked|yesno:'1,' }}">
+            <button type="button" data-go="1"><b>1</b>Check Nyro</button>
+            <button type="button" data-go="2"><b>2</b>{% if account.linked %}Read chats{% else %}Connect{% endif %}</button>
+            <button type="button" data-go="3"><b>3</b>Pick chats</button>
+            <button type="button" data-go="4"><b>4</b>Send</button>
+          </nav>
+          <div class="set-list set-steps" data-steps>
+            <div class="set-row" data-step="1">
               <span class="set-step">1</span>
               <span class="set-row-text">
                 <span class="set-strong">Check Nyro</span>
@@ -34,7 +40,7 @@
               </span>
               <div class="set-row-ctl"><button type="button" class="set-btn set-btn-secondary" id="helper-check">Check Nyro</button></div>
             </div>
-            <div class="set-row set-row-block set-row-sub" id="helper-setup" hidden>
+            <div class="set-row set-row-block set-row-sub" id="helper-setup" data-step="1" hidden>
               <span class="set-strong" id="helper-setup-title">Set up or update Nyro</span>
               <p class="set-meta" id="helper-setup-text">Follow the steps for your computer. This page notices when Nyro is ready, so you do not need to press anything else.</p>
               <div id="helper-update-box" hidden>
@@ -63,7 +69,7 @@
                 <p class="set-meta">Both setups need <a href="https://docs.astral.sh/uv/">uv</a>. If it is missing, the setup shows the exact command and installs it only if you type <strong>y</strong>. When the setup finishes, this page finds Nyro by itself; if it does not, press Check Nyro.</p>
               </details>
             </div>
-            <div class="set-row">
+            <div class="set-row" data-step="2">
               <span class="set-step">2</span>
               <span class="set-row-text">
                 <span class="set-strong">{% if account.linked %}Read my chats again{% else %}Connect TikTok{% endif %}{% if tiktok_account_count > 1 %} ({{ account.label }}){% endif %}</span>
@@ -71,10 +77,10 @@
               </span>
               <div class="set-row-ctl"><button type="button" class="set-btn set-btn-primary" id="helper-connect">{% if account.linked %}Read chats{% else %}Connect{% endif %}</button></div>
             </div>
-            <div class="set-row set-row-block set-row-sub">
+            <div class="set-row set-row-block set-row-sub" data-step="2">
               <p class="set-note" id="helper-status" data-helper-status role="status" aria-live="polite">{% if account.linked %}Your chats were read{% if account.checked_at %} {{ account.checked_at|timesince }} ago{% endif %}.{% else %}Press Connect. If TikTok asks you to sign in, do it in the window that opens (only the first time).{% endif %}</p>
             </div>
-            <div class="set-row">
+            <div class="set-row" data-step="3">
               <span class="set-step">3</span>
               <span class="set-row-text">
                 <span class="set-strong">Pick your streak chats</span>
@@ -82,7 +88,7 @@
               </span>
               <div class="set-row-ctl"><a class="set-btn set-btn-secondary" href="{% url 'inbox:inbox' %}?tab=all">Pick streaks</a></div>
             </div>
-            <div class="set-row">
+            <div class="set-row" data-step="4">
               <span class="set-step">4</span>
               <span class="set-row-text">
                 <span class="set-strong">Send now</span>
@@ -90,6 +96,10 @@
               </span>
               <div class="set-row-ctl"><a class="set-btn set-btn-secondary" href="{% url 'inbox:inbox' %}">Go to Streaks</a></div>
             </div>
+            <div class="set-row set-nextbar" data-step="1"><button type="button" class="set-btn set-btn-primary" data-next="2">Next: {% if account.linked %}read chats{% else %}connect TikTok{% endif %}</button></div>
+            <div class="set-row set-nextbar" data-step="2"><button type="button" class="set-btn set-btn-ghost" data-next="1">Back</button><button type="button" class="set-btn set-btn-primary" data-next="3">Next: pick chats</button></div>
+            <div class="set-row set-nextbar" data-step="3"><button type="button" class="set-btn set-btn-ghost" data-next="2">Back</button><button type="button" class="set-btn set-btn-primary" data-next="4">Next: send</button></div>
+            <div class="set-row set-nextbar" data-step="4"><button type="button" class="set-btn set-btn-ghost" data-next="3">Back</button></div>
           </div>
         </section>
 

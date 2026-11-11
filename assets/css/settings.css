@@ -41,13 +41,15 @@
 .set-meta { font-size: 14.5px; line-height: 1.45; color: var(--ink-2); }
 .set-meta a, .set-note a { color: var(--accent-text); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .set-strong { font-size: 16px; font-weight: 600; color: var(--ink); }
-.set-list { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; overflow: hidden; border-radius: var(--r-lg); background: var(--surface); }
-.set-row { display: flex; align-items: center; gap: 18px; min-height: 64px; padding: 10px 24px; }
+/* Each row is its own card: a tone of its own and a hairline outline. */
+.set-list { display: flex; flex-direction: column; gap: 10px; }
+.set-list > .set-row, .set-details.set-list { border-radius: var(--r-lg); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.set-row { display: flex; align-items: center; gap: 18px; min-height: 72px; padding: 14px 24px; }
 .set-row-block { flex-direction: column; align-items: stretch; gap: 10px; min-height: 0; }
 /* A note or box that belongs to the numbered step above it lines up with its text. */
-.set-row-sub { padding-left: 64px; padding-top: 0; }
-/* The step's number, set as type. */
-.set-step { flex: none; width: 22px; font-size: 20px; line-height: 1; font-weight: 700; color: var(--ink-3); text-align: center; }
+.set-row-sub { padding-left: 24px; }
+/* The step's number, in a circle. */
+.set-step { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-size: 16px; font-weight: 700; }
 .set-row-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .set-row-ctl { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 .set-row-ctl:has(.set-input) { flex: 0 1 340px; }
@@ -73,7 +75,7 @@ select.set-input { appearance: none; padding-right: 36px; cursor: pointer; backg
 .set-btn-danger { background: var(--surface-2); color: var(--bad); }
 .set-btn-danger:hover:not(:disabled) { background: var(--bad-soft); }
 .set-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.set-foot { justify-content: space-between; margin: 8px 12px 0; padding: 12px; border-radius: var(--r-sm); background: var(--surface-2); }
+.set-foot { justify-content: space-between; }
 
 /* Notes take a tone from the state the helper script sets. */
 .set-note { padding: 11px 14px; border-radius: var(--r-sm); background: var(--surface-2); font-size: 14.5px; line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; }
@@ -87,13 +89,13 @@ select.set-input { appearance: none; padding-right: 36px; cursor: pointer; backg
 .set-meta[data-state="busy"] { color: var(--warn); }
 
 /* Questions that open (Help) and small "more" links. */
-.set-details { padding: 0; }
+.set-details { padding: 0; overflow: hidden; }
 .set-details > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 24px; font-size: 16px; font-weight: 600; cursor: pointer; list-style: none; transition: background var(--dur-micro) ease; }
 .set-details > summary::-webkit-details-marker { display: none; }
 .set-details > summary::after { content: ""; flex: none; width: 8px; height: 8px; margin-right: 4px; border: solid var(--ink-3); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform var(--dur-small) var(--ease-out); }
 .set-details[open] > summary::after { transform: rotate(-135deg); }
 .set-details > summary:hover { background: var(--surface-2); }
-.set-details > .set-row { padding-bottom: 20px; }
+.set-details > .set-row { padding-bottom: 20px; border-radius: 0; background: none; box-shadow: none; }
 .set-more > summary { font-size: 14.5px; font-weight: 600; color: var(--accent-text); cursor: pointer; }
 .set-more[open] > summary { margin-bottom: 8px; }
 .set-row-ctl .set-more[open] { flex-basis: 100%; }
@@ -104,5 +106,20 @@ select.set-input { appearance: none; padding-right: 36px; cursor: pointer; backg
   .set-nav { overflow-x: auto; }
   .set-aside { position: static; grid-column: 1; grid-row: auto; }
   .set-row { flex-wrap: wrap; }
-  .set-row-sub { padding-left: 24px; }
 }
+
+/* Download Nyro: a step selector, and only the picked step shows (settings.js sets data-current). */
+.set-stepper { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.set-stepper button { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px; border-radius: var(--r); background: var(--surface-2); font-size: 14.5px; font-weight: 500; color: var(--ink-2); text-align: left; transition: background var(--dur-micro) ease, color var(--dur-micro) ease; }
+.set-stepper button:hover { color: var(--ink); }
+.set-stepper b { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--soft); font-size: 13px; color: var(--ink); }
+.set-stepper button[aria-current="step"] { background: var(--surface); box-shadow: inset 0 0 0 2px var(--accent); color: var(--ink); font-weight: 650; }
+.set-stepper button[aria-current="step"] b { background: var(--accent); color: var(--on-accent); }
+.set-stepper button.done b { background: var(--ok); color: var(--surface); }
+.set-nextbar { justify-content: flex-end; min-height: 0; padding: 0; background: none !important; box-shadow: none !important; }
+.set-steps[data-current="1"] > :not([data-step="1"]),
+.set-steps[data-current="2"] > :not([data-step="2"]),
+.set-steps[data-current="3"] > :not([data-step="3"]),
+.set-steps[data-current="4"] > :not([data-step="4"]) { display: none; }
+.set-steps:not([data-current]) .set-nextbar { display: none; }
+@media (max-width: 900px) { .set-stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
