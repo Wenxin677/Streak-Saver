@@ -1,16 +1,15 @@
-// Settings: the auto-read switch is saved in this browser, and a link to #advanced
-// opens that section. Without this script every section still shows.
+// Settings: a link to #sending (and so on) opens that row, and the auto-read switch
+// is saved in this browser. Without this script the rows still open by hand.
 (function () {
   "use strict";
 
   function init() {
     var root = document.querySelector(".set[data-settings]");
     if (!root) return;
+    // A link to #sending, #accounts, #help or #advanced opens that row.
     var open = function () {
-      if (window.location.hash === "#advanced") {
-        var adv = root.querySelector(".set-adv");
-        if (adv) adv.open = true;
-      }
+      var row = window.location.hash ? root.querySelector(".set-d" + window.location.hash.replace("#", "#set-")) : null;
+      if (row) { row.open = true; row.scrollIntoView({ block: "start" }); }
     };
     open();
     window.addEventListener("hashchange", open);

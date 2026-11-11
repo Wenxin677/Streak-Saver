@@ -462,12 +462,12 @@
     if (!btn) return;
     if (btn.dataset.action === "check") {
       var link = document.querySelector('[data-set-section="start"]');
-      if (link) link.click();
+      if (link) link.scrollIntoView({ block: "start" });
       checkHelper(false);
     } else if (btn.dataset.action === "forget") {
       save(""); input.value = "";
       var go = document.querySelector('[data-set-section="start"]');
-      if (go) go.click();
+      if (go) go.scrollIntoView({ block: "start" });
       show("Pairing forgotten. Press Read chats and choose Allow on your laptop.", "ok");
     }
   });
