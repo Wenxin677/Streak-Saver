@@ -62,6 +62,31 @@ class InboxViewTests(TestCase):
         self.assertIn("?tab=all", body)
         self.assertNotIn("scan-more", body)
 
+    def test_settings_groups_its_options_in_boxes_and_keeps_the_helper_ids(self):
+        self.client.login(username="ana", password=PASSWORD)
+        body = self.client.get(reverse("inbox:connection")).content.decode()
+        self.assertIn("set-card", body)
+        self.assertIn("set-tile", body)
+        for element_id in (
+            "helper-status",
+            "helper-state",
+            "helper-connect",
+            "helper-check",
+            "helper-setup",
+            "helper-run",
+            "helper-test",
+            "helper-stop",
+            "helper-token",
+            "helper-forget",
+            "helper-quit",
+            "autoread-toggle",
+            "send-handles",
+            "account-label",
+        ):
+            self.assertEqual(body.count(f'id="{element_id}"'), 1, element_id)
+        for section in ("start", "accounts", "sending", "help", "advanced"):
+            self.assertIn(f'id="set-{section}"', body)
+
     def test_an_unknown_tab_shows_the_streaks(self):
         self.client.login(username="ana", password=PASSWORD)
         body = page_text(self.client.get(reverse("inbox:inbox") + "?tab=zzz"))

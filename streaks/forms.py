@@ -31,9 +31,24 @@ class SendSettingsForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         # Only the Settings page draws this form; its classes live in settings.css.
-        for field in self.fields.values():
+        for name, field in self.fields.items():
             box = isinstance(field.widget, forms.CheckboxInput)
             field.widget.attrs["class"] = "set-check-box" if box else "set-input"
+            # Tie the help and error text to the control (ids come from the template).
+            failed = self.is_bound and name in self.errors
+            described = []
+            if field.help_text:
+                described.append(f"id_{name}-help")
+            if failed:
+                described.append(f"id_{name}-error")
+            if described:
+                field.widget.attrs["aria-describedby"] = " ".join(described)
+            else:
+                field.widget.attrs.pop("aria-describedby", None)
+            if failed:
+                field.widget.attrs["aria-invalid"] = "true"
+            else:
+                field.widget.attrs.pop("aria-invalid", None)
 
     def clean_text(self):
         text = self.cleaned_data["text"].strip()

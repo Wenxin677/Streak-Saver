@@ -24,7 +24,6 @@ class StreakViewTests(TestCase):
         self.assertEqual(response.context["total"], 1)
         self.assertEqual(response.context["replied"], 0)
         self.assertEqual(response.context["waiting"], 1)
-        self.assertEqual(response.context["other_chats"], 1)
         self.assertEqual([c.name for c in response.context["top_chats"]], ["Mia"])
 
     def test_dashboard_has_no_configuration_or_auto_reply(self):
@@ -50,7 +49,7 @@ class StreakViewTests(TestCase):
         self.client.login(username="ana", password=PASSWORD)
         response = self.client.get(reverse("home"))
         self.assertEqual(response.context["pet_mood"], "asleep")
-        self.assertEqual(response.context["chat_states"], ["wait"])
+        self.assertEqual([c.face for c in response.context["faces"]], ["wait"])
         body = response.content.decode()
         self.assertIn('data-pet data-heat="0.00"', body)
         self.assertIn("Nyro fell asleep.", body)
@@ -65,6 +64,104 @@ class StreakViewTests(TestCase):
         self.assertEqual(response.context["pet_mood"], "happy")
         self.assertEqual(response.context["top_chats"][0].today, "sent")
         self.assertIn('data-pet data-heat="1.00"', response.content.decode())
+
+
+class DashboardNeedsTests(TestCase):
+    def setUp(self):
+        self.account = make_account("ana")
+        self.client.login(username="ana", password=PASSWORD)
+        self.day = services.local_now(services.schedule_for(self.account)).date()
+
+    def seed_chats(self, streaks):
+        seed(self.account, [chat(f"@c{n}", d, name=f"C{n}") for n, d in streaks])
+        return self.account.conversations
+
+    def send(self, chat_obj):
+        Send.objects.create(
+            conversation=chat_obj, day=self.day, status=Send.Status.SENT
+        )
+
+    def test_faces_order_reply_owed_waiting_paused_sent(self):
+        chats = self.seed_chats([(1, 50), (2, 5), (3, 9), (4, 70), (5, 30), (6, 8)])
+        chats.filter(handle="@c2").update(awaiting_reply=True)
+        chats.filter(handle="@c3").update(awaiting_reply=True)
+        self.send(chats.get(handle="@c4"))
+        chats.filter(handle="@c5").update(send_paused=True)
+        response = self.client.get(reverse("home"))
+        faces = response.context["faces"]
+        self.assertEqual([c.name for c in faces], ["C3", "C2", "C1", "C6", "C5", "C4"])
+        self.assertEqual(
+            [c.face for c in faces],
+            ["reply", "reply", "wait", "wait", "paused", "sent"],
+        )
+        self.assertEqual(response.context["faces_more"], 0)
+        self.assertEqual(response.context["next_up"].name, "C3")
+
+    def test_next_up_is_the_longest_waiting_when_no_reply_is_owed(self):
+        chats = self.seed_chats([(1, 50), (2, 5), (3, 90), (4, 70)])
+        self.send(chats.get(handle="@c3"))
+        chats.filter(handle="@c4").update(send_paused=True)
+        response = self.client.get(reverse("home"))
+        self.assertEqual(response.context["next_up"].name, "C1")
+        body = response.content.decode()
+        self.assertIn("Not sent today", body)
+        self.assertIn("1 more waiting", body)
+
+    def test_a_single_waiting_chat_has_no_more_link(self):
+        self.seed_chats([(1, 50)])
+        response = self.client.get(reverse("home"))
+        self.assertEqual(response.context["next_up"].name, "C1")
+        self.assertNotIn("more waiting", response.content.decode())
+
+    def test_twelve_chats_cap_the_faces_at_eight(self):
+        self.seed_chats([(n, n) for n in range(1, 13)])
+        response = self.client.get(reverse("home"))
+        self.assertEqual(len(response.context["faces"]), 8)
+        self.assertEqual(response.context["faces_more"], 4)
+        body = response.content.decode()
+        self.assertIn("and 4 more", body)
+        self.assertIn("11 more waiting", body)
+        self.assertNotIn("style=", body)
+
+    def test_all_sent_has_no_next_up(self):
+        chats = self.seed_chats([(1, 3), (2, 4)])
+        for c in chats.all():
+            self.send(c)
+        response = self.client.get(reverse("home"))
+        self.assertIsNone(response.context["next_up"])
+        body = response.content.decode()
+        self.assertNotIn('id="next-h"', body)
+        self.assertIn("All sent", body)
+        self.assertEqual([c.face for c in response.context["faces"]], ["sent"] * 2)
+
+    def test_paused_only_has_nothing_to_send(self):
+        chats = self.seed_chats([(1, 3), (2, 4)])
+        chats.update(send_paused=True)
+        response = self.client.get(reverse("home"))
+        self.assertIsNone(response.context["next_up"])
+        body = response.content.decode()
+        self.assertNotIn('id="next-h"', body)
+        self.assertIn("Nothing to send", body)
+        self.assertIn("paused", body)
+
+    def test_no_streaks_renders(self):
+        seed(self.account, [chat("@sam")])
+        response = self.client.get(reverse("home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context["next_up"])
+        self.assertEqual(response.context["faces"], [])
+        self.assertIn("No streaks yet", response.content.decode())
+
+    def test_not_linked_renders(self):
+        other = make_account("bo", connected=False)
+        self.client.logout()
+        self.client.login(username="bo", password=PASSWORD)
+        response = self.client.get(reverse("home"))
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode()
+        self.assertEqual(response.context["account"], other)
+        self.assertIn("to find your streaks.", body)
+        self.assertNotIn('id="next-h"', body)
 
 
 class PetMoodTests(TestCase):
