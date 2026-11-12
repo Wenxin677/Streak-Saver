@@ -180,12 +180,28 @@ p a:hover, .help a:hover, .lead a:hover, .sub a:hover { text-decoration-thicknes
 .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline-flex; }
 
 /* ---- Motion ---- */
+/* A page change moves only #main: the old page fades out while the new one
+   slides in by 10 px the way the tabs run (nav.js sets data-dir on <html>), about
+   300 ms in all. The bar keeps its own layer so it never moves. Only opacity and
+   transform animate. The root layer does not animate, and the transition lets
+   clicks through, so a quick second click still lands on a tab. */
 @view-transition { navigation: auto; }
 .side { view-transition-name: side; }
-::view-transition-old(root) { animation: vt-out .09s var(--ease-out) both; }
-::view-transition-new(root) { animation: vt-in var(--dur-micro) var(--ease-out) both; }
-@keyframes vt-out { to { opacity: 0; } }
-@keyframes vt-in { from { opacity: 0; } }
+.main { view-transition-name: main; }
+::view-transition { pointer-events: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-group(main) { animation: none; }
+::view-transition-old(main), ::view-transition-new(main) { mix-blend-mode: normal; }
+::view-transition-old(main) { animation: main-out 140ms var(--ease-in-out) both; }
+::view-transition-new(main) { animation: main-in 280ms var(--ease-out) 40ms both; }
+:root { --slide-x: 0px; --slide-y: 8px; }
+:root[data-dir="fwd"] { --slide-x: 10px; --slide-y: 0px; }
+:root[data-dir="back"] { --slide-x: -10px; --slide-y: 0px; }
+@keyframes main-out { to { opacity: 0; transform: translate3d(calc(var(--slide-x) * -.6), 0, 0); } }
+@keyframes main-in { from { opacity: 0; transform: translate3d(var(--slide-x), var(--slide-y), 0); } }
+/* Where view transitions do not exist, the new page slides in by itself. */
+.main.enter { animation: main-in 260ms var(--ease-out) both; }
+@keyframes skeleton-pulse { 50% { opacity: .55; } }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: scale(.95); } }
 
@@ -203,11 +219,15 @@ p a:hover, .help a:hover, .lead a:hover, .sub a:hover { text-decoration-thicknes
 
 /* The tabs sit in a recessed track; a raised pill slides to the picked one (ui.js places it). */
 .tabs { position: relative; display: flex; gap: 2px; padding: 4px; border-radius: var(--r); background: var(--surface-2); }
-.tabs a { position: relative; z-index: 1; display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 16px; border-radius: 9px; font-size: 14.5px; font-weight: 500; color: var(--ink-2); transition: color var(--dur-micro) ease; }
+/* One weight for every tab: a bolder current tab would change its width under the pill. */
+.tabs a { position: relative; z-index: 1; display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 16px; border-radius: 9px; font-size: 14.5px; font-weight: 600; color: var(--ink-2); transition: color var(--dur-micro) ease, transform var(--dur-press) var(--ease-out); }
 .tabs a:hover { color: var(--ink); }
-.tabs a[aria-current="page"], .tabs a.pending { color: var(--ink); font-weight: 650; }
+.tabs a:active { transform: scale(.97); }
+.tabs a .ic { transition: color var(--dur-micro) ease, transform var(--dur-small) var(--ease-out); }
+.tabs a:hover .ic { transform: translateY(-1px) scale(1.06); }
+.tabs a[aria-current="page"], .tabs a.pending { color: var(--ink); }
 .tabs a[aria-current="page"] .ic, .tabs a.pending .ic { color: var(--accent-text); }
-.tab-ind { position: absolute; top: 0; left: 0; border-radius: 9px; background: var(--surface); opacity: 0; transition: transform var(--dur-medium) var(--ease-out), width var(--dur-medium) var(--ease-out); }
+.tab-ind { position: absolute; top: 0; left: 0; border-radius: 9px; background: var(--surface); opacity: 0; will-change: transform; transition: transform var(--dur-medium) var(--ease-out), width var(--dur-medium) var(--ease-out), height var(--dur-medium) var(--ease-out), opacity var(--dur-micro) ease; }
 .tab-ind.on { opacity: 1; }
 /* The round flame mark beside "About Nyro" on Settings. */
 .side-nyro-mark { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--stage); }
@@ -223,7 +243,17 @@ p a:hover, .help a:hover, .lead a:hover, .sub a:hover { text-decoration-thicknes
 .theme-toggle .icon-sun, .theme-toggle[data-mode="dark"] .icon-moon { display: none; }
 .theme-toggle[data-mode="dark"] .icon-sun { display: block; }
 
-.main { width: min(1440px, 100%); margin-inline: auto; padding: 8px 36px var(--pad); }
+.main { position: relative; width: min(1440px, 100%); margin-inline: auto; padding: 8px 36px var(--pad); }
+/* A page that is slow to arrive: the old one dims and grey blocks stand where the
+   new one will be. The blocks sit on top of the page (absolute), so nothing
+   moves. nav.js adds the class only after 150 ms, so a quick page never shows it. */
+.main > * { transition: opacity var(--dur-small) ease; }
+.main.is-loading > * { opacity: .35; pointer-events: none; }
+.main.is-loading::after { content: ""; position: absolute; inset: 56px 36px auto; height: min(70vh, 560px); border-radius: var(--r-lg); background:
+  linear-gradient(var(--surface-2), var(--surface-2)) 0 0 / 38% 28px no-repeat,
+  linear-gradient(var(--surface-2), var(--surface-2)) 0 64px / 100% 120px no-repeat,
+  linear-gradient(var(--surface-2), var(--surface-2)) 0 208px / 100% 120px no-repeat,
+  linear-gradient(var(--surface-2), var(--surface-2)) 0 352px / 100% 120px no-repeat; animation: skeleton-pulse 1.2s ease-in-out infinite; pointer-events: none; }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; margin-bottom: 24px; }
 .page-title { display: grid; gap: 6px; min-width: 0; }
 .sub { font-size: 16px; color: var(--ink-2); }
@@ -572,6 +602,7 @@ dialog.profile[open]::backdrop { animation: fade-in var(--dur-small) ease both; 
   .profile-chip { padding: 4px; }
   .side { position: static; }
   .main { padding: 20px 16px 40px; }
+  .main.is-loading::after { inset: 40px 16px auto; }
   .dash, .split, .auth { grid-template-columns: minmax(0, 1fr); }
   .pet-stage, .split-side { position: relative; top: 0; }
   .pet-stage { height: auto; grid-template-rows: auto 380px auto; }
@@ -585,4 +616,5 @@ dialog.profile[open]::backdrop { animation: fade-in var(--dur-small) ease both; 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .01ms !important; animation-delay: 0s !important; }
 }

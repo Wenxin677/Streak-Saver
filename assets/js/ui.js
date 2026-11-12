@@ -97,4 +97,6 @@
   document.addEventListener("htmx:responseError", fallback);
   document.addEventListener("htmx:sendError", fallback);
   window.addEventListener("resize", () => moveIndicator(false));
+  // The tab widths change when the font arrives; the pill follows.
+  if (document.fonts) document.fonts.ready.then(() => moveIndicator(false));
 })();

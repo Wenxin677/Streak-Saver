@@ -39,14 +39,8 @@
     if (!link || saveData() || link.getAttribute("aria-current") === "page") return;
     const url = link.href;
     if (new URL(url).origin !== location.origin || fresh(url)) return;
-    // The same headers htmx sends for a tab click, so the server answers alike.
-    const html = fetch(url, {
-      credentials: "same-origin",
-      headers: { "HX-Request": "true", "HX-Boosted": "true", "HX-Target": "main", "HX-Current-URL": location.href },
-    })
-      // A redirect means the session ended (the login page): let htmx handle it.
-      .then((response) => (response.ok && !response.redirected ? response.text() : null))
-      .catch(() => null);
+    // A redirect means the session ended (the login page): let htmx handle it.
+    const html = window.streakNav.fetchPage(url).catch(() => null);
     pages.set(url, { at: performance.now(), generation, html });
   }
 
@@ -77,23 +71,6 @@
     if (event.detail.requestConfig && event.detail.requestConfig.verb !== "get") forget();
   });
 
-  // Puts a preloaded page in place the way htmx does for a tab click: new URL
-  // in the history (Back refetches, as historyCacheSize is 0), #main swapped,
-  // the title taken from the page, the top of #main scrolled into view, and the
-  // usual htmx:afterSettle so every page script sets itself up again.
-  function show(path, html) {
-    // htmx marks the page being left as its own before it pushes; without
-    // this, Back to the first page opened would not be restored.
-    history.replaceState({ htmx: true }, document.title, location.href);
-    history.pushState({ htmx: true }, "", path);
-    window.htmx.swap(
-      "#main",
-      html,
-      { swapStyle: "outerHTML", swapDelay: 0, settleDelay: window.htmx.config.defaultSettleDelay, show: "top" },
-      { select: "#main" },
-    );
-  }
-
   document.addEventListener("htmx:beforeRequest", (event) => {
     const detail = event.detail;
     const config = detail.requestConfig;
@@ -106,14 +83,16 @@
     const page = fresh(url);
     if (!page) return;
     pages.delete(url); // used once
+    const id = window.streakNav.current(); // nav.js has already counted this click
     event.preventDefault(); // htmx sends nothing; the page below is used
     page.html.then((html) => {
+      if (id !== window.streakNav.current()) return; // a newer click took over
       // A write since the preload began, or the preload failed: ask the server
       // the normal way. The entry is gone, so this request is not caught again.
       if (html === null || page.generation !== generation) {
         window.htmx.ajax("GET", config.path, { source: config.elt });
       } else {
-        show(config.path, html);
+        window.streakNav.show(html, { id, path: config.path });
       }
     });
   });
