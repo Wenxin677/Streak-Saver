@@ -47,12 +47,13 @@
         {% if total %}
           <p class="today-main"><b>{{ replied }}</b><span>of {{ total }} sent</span></p>
           <p class="today-left">{% if waiting %}<b>{{ waiting }} left</b>{% elif replied %}<svg class="ic tick" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tick"/></svg>All sent{% else %}Nothing to send{% endif %}{% if paused_waiting %}, {{ paused_waiting }} paused{% endif %}</p>
-          <div class="names">
-            {% if waiting %}<p><span class="names-label">Still to send</span><span class="names-list">{% for chat in faces %}{% if chat.face == "reply" or chat.face == "wait" %}<a href="{% url 'inbox:inbox' %}">{{ chat.name }}{% if chat.face == "reply" %}<span class="sr-only"> (owes you a reply)</span>{% endif %}</a>{% endif %}{% endfor %}</span></p>{% endif %}
-            {% if paused_waiting %}<p><span class="names-label">Paused</span><span class="names-list">{% for chat in faces %}{% if chat.face == "paused" %}<a href="{% url 'inbox:inbox' %}">{{ chat.name }}</a>{% endif %}{% endfor %}</span></p>{% endif %}
-            {% if replied %}<p><span class="names-label">Sent</span><span class="names-list">{% for chat in faces %}{% if chat.face == "sent" %}<a href="{% url 'inbox:inbox' %}">{{ chat.name }}</a>{% endif %}{% endfor %}</span></p>{% endif %}
-            {% if faces_more %}<p class="names-more"><a href="{% url 'inbox:inbox' %}">and {{ faces_more }} more</a></p>{% endif %}
-          </div>
+          <ol class="week" role="list" aria-label="Each day of this week">
+            {% for day in week %}<li class="day{% if day.today %} now{% endif %}{% if day.count %} lit{% endif %}{% if day.future %} later{% endif %}">
+              <span class="day-dot" aria-hidden="true">{% if day.count %}<svg class="ic ic-flame" viewBox="0 0 24 24"><use href="#i-flame"/></svg>{% endif %}</span>
+              <span class="day-name" aria-hidden="true">{{ day.letter }}</span>
+              <span class="sr-only">{{ day.name }}{% if day.today %}, today{% endif %}: {% if day.count %}sent to {{ day.count }} chat{{ day.count|pluralize }}{% elif day.future %}not yet{% else %}nothing sent{% endif %}</span>
+            </li>{% endfor %}
+          </ol>
         {% elif account.linked %}
           <p class="today-empty"><b>No streaks yet</b><span>Pick which chats have one.</span></p>
           <a href="{% url 'inbox:inbox' %}?tab=all" class="btn line">Pick chats</a>
@@ -98,11 +99,6 @@
       <section class="nyro rise" aria-labelledby="nyro-h">
         <h2 id="nyro-h" class="sec">Nyro</h2>
         <p class="nyro-line">Level {{ pet_level.index|add:1 }}, {{ pet_level.name }}.{% if pet_level.next %} <b>{{ pet_level.next.to_go }} day{{ pet_level.next.to_go|pluralize }}</b> to {{ pet_level.next.name }}.{% else %} Top level.{% endif %}</p>
-        {% if total %}
-          <ol class="week" aria-label="Streak chats sent to, last seven days">
-            {% for day in week %}<li{% if day.today %} class="now"{% endif %} title="{{ day.count }} sent"><i class="h{{ day.height }}" aria-hidden="true"></i><span>{{ day.label }}</span><span class="sr-only">{{ day.count }} sent</span></li>{% endfor %}
-          </ol>
-        {% endif %}
       </section>
     </div>
   </div>

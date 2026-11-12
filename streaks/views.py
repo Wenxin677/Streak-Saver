@@ -10,8 +10,6 @@ from streaks import services
 from streaks.forms import SendSettingsForm
 from streaks.models import Send
 
-FACES_SHOWN = 8  # faces in the dashboard's Today card
-
 
 @login_required
 def home(request):
@@ -41,12 +39,6 @@ def home(request):
         (chat for chat in chats if chat.today == "wait"),
         key=lambda c: (not c.awaiting_reply, -c.streak_days),
     )
-    for chat in chats:
-        chat.face = (
-            "reply" if chat.today == "wait" and chat.awaiting_reply else chat.today
-        )
-    rank = {"reply": 0, "wait": 1, "paused": 2, "sent": 3}
-    faces = sorted(chats, key=lambda c: (rank[c.face], -c.streak_days))
     return render(
         request,
         "streaks/dashboard.html",
@@ -58,14 +50,12 @@ def home(request):
             "replied": replied,
             "waiting": waiting,
             "next_up": needs[0] if needs else None,
-            "faces": faces[:FACES_SHOWN],
-            "faces_more": max(total - FACES_SHOWN, 0),
             "paused_waiting": states.count("paused"),
             "pet_mood": mood,
             "pet_heat": f"{heat:.2f}",
             "best_streak": best,
             "pet_level": services.pet_level(best),
-            "week": services.week_sends(chats, today),
+            "week": services.week_tracker(chats, today),
             "top_chats": sorted(chats, key=lambda c: -c.streak_days)[:3],
         },
     )
