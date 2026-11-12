@@ -320,7 +320,7 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 
 /* ---- Dashboard: Nyro's stage, then today's numbers ---- */
 .dash { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 24px; align-items: start; }
-.dash-side { display: grid; gap: 12px; min-width: 0; }
+.dash-side { display: grid; gap: 16px; min-width: 0; }
 
 /* The stage is the darkest, quietest tone on the page, so the flame is the
    light in it. The floor is one flat band; Nyro's own shader does the glow. */
@@ -388,7 +388,7 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .tally i:nth-child(5n) { height: 36px; margin: 0 26px -6px -24px; transform: rotate(-58deg); }
 .tally i.paused:nth-child(5n) { height: 14px; margin-bottom: 5px; }
 /* The smaller figures: set as type on the panel, in columns, with no boxes. */
-.stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 12px; margin-top: 22px; }
+.stats { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 12px; margin-top: 22px; }
 .stats div { display: grid; }
 .stats dt { order: 2; font-size: 13px; color: var(--ink-3); white-space: nowrap; }
 .stats dd { font-size: 20px; line-height: 1.3; font-weight: 650; }
@@ -414,6 +414,11 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .week .h4 { height: 30px; }
 .week .now span:not(.sr-only) { font-weight: 650; color: var(--ink); box-shadow: 0 2px 0 var(--lit); }
 
+.week-cap { margin-top: 22px; font-size: 13px; color: var(--ink-3); }
+.week-cap + .week { margin-top: 10px; }
+.top-links { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px; padding-top: 4px; font-size: 14.5px; }
+.top-links a { font-weight: 600; color: var(--accent-text); }
+.top-links a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .top-list, .shortcuts { padding-bottom: 12px; }
 .top-list .panel-head, .shortcuts .panel-head { margin-bottom: 8px; }
 .top-row { display: grid; grid-template-columns: 14px 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; margin-inline: -12px; padding: 8px 12px; border-radius: var(--r-sm); transition: background var(--dur-micro) ease; }
@@ -437,40 +442,56 @@ a.top-row:hover { background: var(--surface-2); }
 
 /* ---- Streaks: the chat list beside the send panel ---- */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
-.split-main { min-width: 0; }
-.split-side { position: sticky; top: var(--stick); display: grid; gap: 12px; }
+.split-main { grid-column: 1; grid-row: 1; min-width: 0; }
+.split-side { grid-column: 2; grid-row: 1; position: sticky; top: var(--stick); display: grid; gap: 12px; }
 .send-card .muted { font-size: 14.5px; color: var(--ink-2); }
 .send-all-bar { margin-top: 18px; }
 .send-all-bar .btn { width: 100%; height: 46px; font-size: 16px; }
-.side-note { padding: 8px 6px 0; }
+.side-panel { padding: 18px 20px; }
+.side-panel .panel-head { margin-bottom: 10px; }
+.side-hint { margin-top: 10px; }
+.attention { display: grid; gap: 10px; }
+.attention .panel-head { margin-bottom: 0; }
+.attention .alert-new { gap: 10px; padding: 12px 14px; font-size: 14px; }
+.scan-more { padding: 0 6px; font-size: 13px; color: var(--ink-3); }
+.scan-more summary { cursor: pointer; padding: 6px 0; }
+.scan-more summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
+.scan-more .help { padding: 4px 0 8px; }
+.seg.tall { display: flex; width: fit-content; max-width: 100%; margin-bottom: 20px; padding: 4px; overflow-x: auto; }
+.seg.tall > a { flex: none; height: 40px; line-height: 40px; padding: 0 18px; }
 
-.list-card { padding: 10px; }
-.list-head { display: flex; justify-content: space-between; padding: 8px 14px 10px; font-size: 13px; color: var(--ink-3); }
-.convo { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 56px; padding: 8px 14px; border-radius: var(--r-sm); transition: background var(--dur-micro) ease; }
-.convo.pickable { grid-template-columns: 18px 40px minmax(0, 1fr) auto; }
-/* A chat that cannot be ticked (paused) keeps its place in a list of chats that can. */
-.list-card:has(.pickable) .convo:not(.pickable, .undo-bar) { grid-template-columns: 18px 40px minmax(0, 1fr) auto; }
-.list-card:has(.pickable) .convo:not(.pickable, .undo-bar) > .avatar { grid-column: 2; }
-.convo:hover { background: var(--surface-2); }
-.convo:has(.pick-send:checked) { background: var(--accent-soft); }
+/* Chat cards: one flat card per chat, in a grid like the picker tiles. */
+.chat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.chat-grid > .empty { grid-column: 1 / -1; border-radius: var(--r-lg); background: var(--surface); }
+.chat-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; padding: 20px 12px 14px; border-radius: var(--r-lg); background: var(--surface); text-align: center; box-shadow: inset 0 0 0 2px transparent; transition: background var(--dur-micro) ease, box-shadow var(--dur-micro) ease; }
+.chat-card:hover { background: var(--surface-2); }
+.chat-card:has(.pick-send:checked) { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.chat-card > .pick-send { position: absolute; top: 12px; left: 12px; }
+.chat-card > .pick-send::before { content: ""; position: absolute; inset: -4px; }
+.chat-card > .avatar { width: 56px; height: 56px; font-size: 20px; }
+.chat-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; font-weight: 500; }
+.chat-card.unread .chat-name { font-weight: 700; }
+.chat-meta { display: grid; justify-items: center; gap: 4px; max-width: 100%; }
+.chat-days { display: inline-flex; align-items: baseline; gap: 5px; color: var(--lit); }
+.chat-days .flame { align-self: center; }
+.chat-days .ic-flame { width: 22px; height: 22px; }
+.chat-days b { font-size: 20px; font-weight: 700; line-height: 1.2; }
+.chat-days small { font-size: 13px; color: var(--ink-3); }
+.chat-tags { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; }
+/* Sent today: a tick and green. Anything else: a ring and the plain word. */
+.chat-card .state { display: inline-flex; align-items: flex-start; gap: 8px; font-size: 14px; color: var(--ink-2); }
+.chat-card .state::before { content: ""; flex: none; margin-top: 0.4em; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+.chat-card .state.ok { color: var(--ok); font-weight: 600; }
+.chat-card .state.ok::before { width: 10px; height: 6px; margin-top: 0.4em; border-radius: 0; border: solid var(--ok); border-width: 0 0 2px 2px; box-shadow: none; transform: rotate(-45deg); }
+.chat-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: auto; padding-top: 6px; }
 .pick-send, .set-check-box { appearance: none; -webkit-appearance: none; flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin: 0; border-radius: var(--r-xs); background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--ink-3); cursor: pointer; transition: background var(--dur-press) ease; }
 .pick-send:hover, .set-check-box:hover { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .pick-send:checked, .set-check-box:checked { background: var(--accent); box-shadow: none; }
 .pick-send:checked::after, .set-check-box:checked::after { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid var(--on-accent); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
 .convo-text { min-width: 0; line-height: 1.35; }
-.convo-text b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.convo-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--ink-3); }
-.convo.unread .convo-text b { font-weight: 700; }
-.convo.unread .convo-text small { color: var(--ink-2); }
-.convo-meta { display: flex; align-items: center; gap: 8px; }
-.convo .tag, .convo .state { white-space: nowrap; }
-.convo-meta > .tag:first-child { min-width: 62px; justify-content: flex-end; }
-/* Sent today: a tick and green. Anything else: a ring and the plain word. */
-.convo .state { display: inline-flex; align-items: center; gap: 8px; min-width: 164px; padding-left: 10px; font-size: 14.5px; color: var(--ink-2); }
-.convo .state::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
-.convo .state.ok { color: var(--ok); font-weight: 600; }
-.convo .state.ok::before { width: 10px; height: 6px; margin-top: -3px; border-radius: 0; border: solid var(--ok); border-width: 0 0 2px 2px; box-shadow: none; transform: rotate(-45deg); }
-.undo-bar { grid-template-columns: minmax(0, 1fr) auto; background: var(--surface-2); }
+.convo.undo-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 8px 14px; border-radius: var(--r-sm); background: var(--surface-2); }
+.chat-grid .undo-bar { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; margin: 0; padding: 16px 12px; border-radius: var(--r-lg); min-height: 100%; }
+.chat-grid .undo-bar .convo-text { max-width: 100%; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Edit the streak days of one chat from the chat list (a native popover). */
 .days-pop { margin: auto; width: min(340px, calc(100% - 32px)); border: 0; color: var(--ink); box-shadow: var(--float); }
@@ -559,10 +580,9 @@ dialog.profile[open]::backdrop { animation: fade-in var(--dur-small) ease both; 
 
 /* ---- Narrow windows ---- */
 @media (max-width: 1640px) { .pet-cap-more { display: none; } }
-@media (max-width: 1400px) { .stage-warmth { display: none; } .convo .state { min-width: 0; } }
+@media (max-width: 1400px) { .stage-warmth { display: none; } }
 @media (max-width: 1180px) {
   .dash { grid-template-columns: minmax(0, 1fr) 340px; }
-  .stats { grid-template-columns: repeat(2, auto); }
   .split { grid-template-columns: minmax(0, 1fr) 290px; }
 }
 @media (max-width: 900px) {
@@ -575,10 +595,8 @@ dialog.profile[open]::backdrop { animation: fade-in var(--dur-small) ease both; 
   .dash, .split, .auth { grid-template-columns: minmax(0, 1fr); }
   .pet-stage, .split-side { position: relative; top: 0; }
   .pet-stage { height: auto; grid-template-rows: auto 380px auto; }
-  .split-side { grid-row: 1; }
-  .convo, .convo.pickable { grid-template-columns: 40px minmax(0, 1fr); }
-  .convo.pickable { grid-template-columns: 18px 40px minmax(0, 1fr); }
-  .convo-meta { grid-column: 1 / -1; flex-wrap: wrap; }
+  .split-main, .split-side { grid-column: 1; grid-row: auto; }
+  .chat-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .auth-stage { order: -1; min-height: 0; }
 }
 

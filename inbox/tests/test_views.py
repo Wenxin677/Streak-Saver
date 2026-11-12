@@ -44,6 +44,24 @@ class InboxViewTests(TestCase):
         other = self.client.get(reverse("inbox:inbox") + "?tab=other").content.decode()
         self.assertNotIn("data-pick-send", other)
 
+    def test_streak_and_no_streak_tabs_show_cards_the_all_tab_shows_tiles(self):
+        self.client.login(username="ana", password=PASSWORD)
+        base = reverse("inbox:inbox")
+        for url in (base, base + "?tab=other"):
+            body = self.client.get(url).content.decode()
+            self.assertIn('class="chat-grid"', body)
+            self.assertIn("chat-card", body)
+        everything = self.client.get(base + "?tab=all").content.decode()
+        self.assertNotIn("chat-card", everything)
+        self.assertIn("pick-tile", everything)
+
+    def test_the_side_column_has_a_send_panel_and_tips_for_a_linked_account(self):
+        self.client.login(username="ana", password=PASSWORD)
+        body = self.client.get(reverse("inbox:inbox")).content.decode()
+        self.assertIn("Send with Nyro", body)
+        self.assertIn("?tab=all", body)
+        self.assertNotIn("scan-more", body)
+
     def test_an_unknown_tab_shows_the_streaks(self):
         self.client.login(username="ana", password=PASSWORD)
         body = page_text(self.client.get(reverse("inbox:inbox") + "?tab=zzz"))

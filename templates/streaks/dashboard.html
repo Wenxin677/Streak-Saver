@@ -53,11 +53,14 @@
         {% else %}
           <p class="today-empty">{% if account.linked %}No streak chats yet. <a href="{% url 'inbox:inbox' %}?tab=all">Pick them</a> and today's sends show here.{% else %}Nothing to count yet. <a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p>
         {% endif %}
+        <p class="week-cap">Last 7 days</p>
+        <ol class="week" aria-label="Streak chats sent to, last seven days">
+          {% for day in week %}<li{% if day.today %} class="now"{% endif %} title="{{ day.count }} sent"><i class="h{{ day.height }}" aria-hidden="true"></i><span>{{ day.label }}</span><span class="sr-only">{{ day.count }} sent</span></li>{% endfor %}
+        </ol>
         <dl class="stats">
           <div><dt>Waiting</dt><dd>{{ waiting }}</dd></div>
           <div><dt>Paused</dt><dd>{{ paused }}</dd></div>
           <div><dt>No streak</dt><dd>{{ other_chats }}</dd></div>
-          <div><dt>Best</dt><dd>{{ best_streak }}<small>d</small></dd></div>
         </dl>
       </section>
 
@@ -70,9 +73,6 @@
         {% else %}
           <p class="grow-note"><b>Top level.</b> A best streak of a year or more: Nyro burns white-hot.</p>
         {% endif %}
-        <ol class="week" aria-label="Streak chats sent to, last seven days">
-          {% for day in week %}<li{% if day.today %} class="now"{% endif %} title="{{ day.count }} sent"><i class="h{{ day.height }}" aria-hidden="true"></i><span>{{ day.label }}</span><span class="sr-only">{{ day.count }} sent</span></li>{% endfor %}
-        </ol>
       </section>
 
       <section class="panel top-list rise" aria-label="Top streaks">
@@ -90,14 +90,8 @@
         {% empty %}
           <div class="empty"><b>Nothing to save</b><p>{% if account.checked_at %}The last check found no chat with a streak.{% else %}Your chats haven't been read yet. <a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p></div>
         {% endfor %}
+        <div class="top-links"><a href="{% url 'inbox:inbox' %}?tab=all">Pick chats</a><a href="{% url 'inbox:connection' %}">{% if account.linked %}Read chats{% else %}Set up Nyro{% endif %}</a><a href="{% url 'inbox:connection' %}#sending">Message</a></div>
       </section>
-
-      <nav class="panel shortcuts rise" aria-label="Shortcuts">
-        <div class="panel-head"><h2>Shortcuts</h2></div>
-        <a href="{% url 'inbox:inbox' %}?tab=all" class="shortcut"><span class="shortcut-text"><b>Pick streak chats</b><small>Light the chats that have a streak</small></span><span class="shortcut-go" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
-        <a href="{% url 'inbox:connection' %}" class="shortcut"><span class="shortcut-text"><b>{% if account.linked %}Read chats again{% else %}Set up Nyro{% endif %}</b><small>{% if account.checked_at %}Last read {{ account.checked_at|timesince }} ago{% else %}Nyro reads your chats on this laptop{% endif %}</small></span><span class="shortcut-go" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
-        <a href="{% url 'inbox:connection' %}#sending" class="shortcut"><span class="shortcut-text"><b>Change the message</b><small>{% if emoji_only %}Nyro sends the &#128293; emoji{% else %}Nyro sends a sticker{% endif %}</small></span><span class="shortcut-go" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
-      </nav>
     </div>
   </div>
 {% endblock %}
