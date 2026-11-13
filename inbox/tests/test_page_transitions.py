@@ -7,17 +7,40 @@ starts: Playwright runs an event loop in this thread, and Django refuses ORM
 calls from a thread with a running loop.
 """
 
+import threading
 import unittest
 
 from django.conf import settings
+from django.contrib.staticfiles.handlers import StaticFilesHandler
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.urls import reverse
 
 from inbox.tests.helpers import chat, make_account, seed
 from inbox.tests.test_preload_tabs import _launch
 
+_one_at_a_time = threading.Lock()
+
+
+class _OneRequestAtATime(StaticFilesHandler):
+    """The live test server shares one in-memory SQLite connection between its
+    request threads, and SQLite fails ("bad parameter or other API misuse")
+    when quick clicks make requests overlap. Production has a connection per
+    thread, so these tests answer one request at a time and check the page's
+    own logic, not SQLite's thread safety."""
+
+    def __call__(self, environ, start_response):
+        with _one_at_a_time:
+            body = super().__call__(environ, start_response)
+            try:
+                return list(body)
+            finally:
+                if hasattr(body, "close"):
+                    body.close()
+
 
 class PageTransitionTests(StaticLiveServerTestCase):
+    static_handler = _OneRequestAtATime
+
     def setUp(self):
         account = make_account("ana")
         seed(account, [chat(f"@u{i}", streak=i % 9) for i in range(80)])
@@ -54,6 +77,12 @@ class PageTransitionTests(StaticLiveServerTestCase):
                 page = context.new_page()
                 errors = []
                 page.on("pageerror", lambda exc: errors.append(str(exc)))
+                page.on(
+                    "console",
+                    lambda m: (
+                        print("   ", m.text) if m.text.startswith("nav:") else None
+                    ),
+                )
                 page.goto(self.urls["home"])
                 page.wait_for_load_state("load")
                 page.evaluate("window.__notReloaded = true")

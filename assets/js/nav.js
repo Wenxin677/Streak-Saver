@@ -140,7 +140,8 @@
     }
   }
 
-  function fail(url) {
+  function fail(url, why) {
+    console.warn("nav: loading the page plainly:", why);
     hideSkeleton();
     location.assign(url); // signed out, an error, or no network: load it plainly
   }
@@ -162,11 +163,11 @@
       .then((html) => {
         if (id !== current) return;
         fetching = null;
-        if (html === null) fail(url);
+        if (html === null) fail(url, "the server did not return a page");
         else show(html, { id, path: push ? url : null, y });
       })
       .catch((error) => {
-        if (error.name !== "AbortError" && id === current) fail(url);
+        if (error.name !== "AbortError" && id === current) fail(url, error.message);
       });
   }
 
