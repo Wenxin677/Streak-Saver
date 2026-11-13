@@ -74,6 +74,11 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Compresses HTML (a Streaks page is 245 KB raw, about 10 KB gzipped). The
+    # only secret in a page is the CSRF token, which Django masks with a fresh
+    # random pad on every response, so the size leak behind BREACH has nothing
+    # stable to recover.
+    "django.middleware.gzip.GZipMiddleware",
     "config.middleware.request_size_limit",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -175,9 +180,16 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "assets"]
+# In production, file names carry a content hash and are cached for a year, so a
+# revisit asks the server for no static file. Local runs and CI (DEBUG on) skip
+# the hashing: the test runner turns DEBUG off itself and would find no manifest.
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
-    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"
+        if DEBUG
+        else "whitenoise.storage.CompressedManifestStaticFilesStorage"
+    },
 }
 
 # Telegram bot for alerts (chat failing, streak lost). Both must be set; either

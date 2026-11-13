@@ -8,8 +8,8 @@ function startToasts() {
     setTimeout(() => toast.remove(), 6000);
   });
 }
-// Tab links are boosted by htmx: the page body is swapped, not reloaded, so
-// the page setup runs again after each swap.
+// A tab click swaps only #main (nav.js), not the whole page, so the page setup
+// runs again after each swap.
 window.addEventListener("DOMContentLoaded", startToasts);
 // Suggests this device's time zone while the saved one is still the default.
 // Nothing is saved until the owner presses Save.

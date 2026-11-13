@@ -83,18 +83,13 @@
     animateNumbers();
   }
   window.addEventListener("DOMContentLoaded", () => { headerSetup(); init(); });
-  // Tab links are boosted by htmx: only #main is swapped, without a reload.
+  // nav.js swaps only #main for a tab click, without a reload.
   document.addEventListener("htmx:afterSettle", (event) => {
     if (event.target.id !== "main") return;
     syncNav();
     init();
   });
-  // A tab request that fails falls back to a normal page load.
-  const fallback = (event) => {
-    const path = event.detail.pathInfo && event.detail.pathInfo.requestPath;
-    if (event.detail.boosted && path) window.location.assign(path);
-  };
-  document.addEventListener("htmx:responseError", fallback);
-  document.addEventListener("htmx:sendError", fallback);
   window.addEventListener("resize", () => moveIndicator(false));
+  // The tab widths change when the font arrives; the pill follows.
+  if (document.fonts) document.fonts.ready.then(() => moveIndicator(false));
 })();

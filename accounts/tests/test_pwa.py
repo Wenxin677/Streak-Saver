@@ -40,7 +40,7 @@ class ServiceWorkerTests(TestCase):
 
     def test_precache_holds_only_offline_and_static_urls(self):
         body = self.client.get("/sw.js").content.decode()
-        self.assertIn('const CACHE_NAME = "streak-saver-v1";', body)
+        self.assertIn('const CACHE_NAME = "streak-saver-v2";', body)
         block = re.search(r"const PRECACHE = \[(.*?)\];", body, re.S).group(1)
         urls = re.findall(r'"([^"]+)"', block)
         self.assertEqual(len(urls), 5)

@@ -3,11 +3,13 @@
 // finger touches it), its page is fetched in the background. When the click
 // comes, the page that is already here is swapped in instead of waiting for the
 // server. Everything here is optional: without it the tabs load as before.
+// nav.js (loaded first) does the swapping; this only supplies the page.
 //
 // Signed-in pages are never stored by the browser (config/middleware.py), so a
 // preloaded page lives only in this tab's memory, is used at most once, and is
 // thrown away after a few seconds or as soon as anything is saved.
 (() => {
+  if (!window.streakNav) return; // nav.js did not load: the tabs are plain links
   const TABS = ".tabs[data-tabs] a";
   const FRESH_MS = 10000; // a preloaded page older than this is not shown
   const HOVER_MS = 65; // a pointer passing over a tab is not intent yet
@@ -39,14 +41,8 @@
     if (!link || saveData() || link.getAttribute("aria-current") === "page") return;
     const url = link.href;
     if (new URL(url).origin !== location.origin || fresh(url)) return;
-    // The same headers htmx sends for a tab click, so the server answers alike.
-    const html = fetch(url, {
-      credentials: "same-origin",
-      headers: { "HX-Request": "true", "HX-Boosted": "true", "HX-Target": "main", "HX-Current-URL": location.href },
-    })
-      // A redirect means the session ended (the login page): let htmx handle it.
-      .then((response) => (response.ok && !response.redirected ? response.text() : null))
-      .catch(() => null);
+    // A redirect means the session ended (the login page): let htmx handle it.
+    const html = window.streakNav.fetchPage(url).catch(() => null);
     pages.set(url, { at: performance.now(), generation, html });
   }
 
@@ -77,44 +73,19 @@
     if (event.detail.requestConfig && event.detail.requestConfig.verb !== "get") forget();
   });
 
-  // Puts a preloaded page in place the way htmx does for a tab click: new URL
-  // in the history (Back refetches, as historyCacheSize is 0), #main swapped,
-  // the title taken from the page, the top of #main scrolled into view, and the
-  // usual htmx:afterSettle so every page script sets itself up again.
-  function show(path, html) {
-    // htmx marks the page being left as its own before it pushes; without
-    // this, Back to the first page opened would not be restored.
-    history.replaceState({ htmx: true }, document.title, location.href);
-    history.pushState({ htmx: true }, "", path);
-    window.htmx.swap(
-      "#main",
-      html,
-      { swapStyle: "outerHTML", swapDelay: 0, settleDelay: window.htmx.config.defaultSettleDelay, show: "top" },
-      { select: "#main" },
-    );
-  }
-
   document.addEventListener("htmx:beforeRequest", (event) => {
-    const detail = event.detail;
-    const config = detail.requestConfig;
-    if (!config || config.verb !== "get") {
-      forget();
-      return;
-    }
-    if (!detail.boosted || !config.elt || !config.elt.matches(TABS)) return;
-    const url = new URL(config.path, location.href).href;
-    const page = fresh(url);
-    if (!page) return;
-    pages.delete(url); // used once
-    event.preventDefault(); // htmx sends nothing; the page below is used
-    page.html.then((html) => {
-      // A write since the preload began, or the preload failed: ask the server
-      // the normal way. The entry is gone, so this request is not caught again.
-      if (html === null || page.generation !== generation) {
-        window.htmx.ajax("GET", config.path, { source: config.elt });
-      } else {
-        show(config.path, html);
-      }
-    });
+    const config = event.detail.requestConfig;
+    if (!config || config.verb !== "get") forget();
   });
+
+  // nav.js asks for the page of a clicked tab. A preloaded one is handed over
+  // once; it resolves to null when it failed or a write came after it began,
+  // and nav.js then asks the server the normal way.
+  window.streakNav.takePreloaded = (path) => {
+    const url = new URL(path, location.href).href;
+    const page = fresh(url);
+    if (!page) return null;
+    pages.delete(url); // used once
+    return page.html.then((html) => (page.generation === generation ? html : null));
+  };
 })();
