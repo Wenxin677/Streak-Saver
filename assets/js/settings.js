@@ -10,6 +10,7 @@
     root.dataset.section = name;
     root.querySelectorAll("[data-set-section]").forEach(function (link) {
       link.setAttribute("aria-current", String(link.dataset.setSection === name));
+      if (link.dataset.setSection === name && link.parentNode.scrollWidth > link.parentNode.clientWidth) link.scrollIntoView({ inline: "nearest", block: "nearest" });
     });
   }
 

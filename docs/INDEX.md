@@ -45,6 +45,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-12-streak-cards-dashboard-column-settings-nav.md](changes/2026/2026-11-12-streak-cards-dashboard-column-settings-nav.md): Streaks and No streak shown as cards, filter bar moved under the title, organized side panels, a flame on the Streaks tab, a tidier Dashboard column (three panels), a new Settings section list.
 - [changes/2026/2026-11-11-preload-tabs.md](changes/2026/2026-11-11-preload-tabs.md): a tab's page is fetched when the pointer rests on it, it gets focus or a finger touches it, so the click shows a page that is already here; used once, kept 10 s in memory only, dropped on any save.
 - [changes/2026/2026-11-11-night-watch-look.md](changes/2026/2026-11-11-night-watch-look.md): a new look, Night Watch: flat ink-blue surfaces so Nyro is the only warm light, drawn icons instead of emoji, tally marks and rungs for the day's data, no gradients, glows or card borders.
 - [changes/2026/2026-11-11-nyro-flame-moves-settings-tabs.md](changes/2026/2026-11-11-nyro-flame-moves-settings-tabs.md): Nyro gets a noise-shaped flame, new moves, hearts and a level; the dashboard shows its growth and the last seven days; Settings sections are tabs beside a glance column.

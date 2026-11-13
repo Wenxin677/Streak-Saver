@@ -75,7 +75,7 @@ class RemoveChatTests(TestCase):
         response = self.client.post(self.url(self.a))
         self.assertEqual(response.status_code, 200)
         page = self.client.get(reverse("inbox:inbox") + "?tab=all")
-        self.assertNotContains(page, 'aria-label="A has a streak"')
+        self.assertNotContains(page, 'aria-label="Has a streak: A"')
         self.assertEqual(
             len(self.client.get(reverse("inbox:inbox") + "?tab=all").context["chats"]),
             1,
@@ -216,7 +216,7 @@ class MarkStreakTests(TestCase):
         page = self.client.get(reverse("inbox:inbox"), {"tab": "all"})
         self.assertContains(page, 'class="pick-streak"', count=2)
         page = self.client.get(reverse("inbox:inbox"), {"tab": "other"})
-        self.assertContains(page, "Has a streak", count=2)
+        self.assertContains(page, 'aria-label="Has a streak: ', count=2)
 
     def test_marking_a_chat_gives_it_a_streak_and_returns_to_the_tab(self):
         chat = self.account.conversations.get(handle="@a")
