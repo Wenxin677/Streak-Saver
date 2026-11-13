@@ -1,8 +1,12 @@
-// One place for moving between the main tabs: the latest navigation wins, Back
-// and Forward swap only #main (the header, tab pill and dialogs stay put), the
-// scroll position is kept per history entry, the slide goes the way the tabs
-// run, and a skeleton shows only when a page is slow to arrive.
-// Everything here is optional: without it the tabs still load, only plainer.
+// One place for moving between the main tabs. A tab click, Back and Forward all
+// come through here, so the latest one always wins: an older page can neither
+// replace a newer one nor change the address. Only #main is swapped (the bar,
+// the tab pill and the profile card stay put), the scroll position is kept per
+// history entry, the slide goes the way the tabs run, and a skeleton shows only
+// when a page is slow to arrive.
+//
+// Everything here is optional: the tab links are plain links, so without this
+// script (or when anything goes wrong) a click loads the page the usual way.
 (() => {
   const TABS = ".tabs[data-tabs] a";
   const SKELETON_MS = 150; // a page that arrives sooner never shows a skeleton
@@ -11,12 +15,15 @@
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 
   let current = 0; // id of the newest navigation; older ones are dropped
-  let restoring = null; // AbortController of a Back/Forward fetch
-  let requested = null; // link whose htmx request is on its way
+  let fetching = null; // AbortController of the page being fetched
+  let swapping = false; // a swap (and its transition) is under way
+  let queued = null; // the newest page that arrived during a swap
   let scrollTo = null; // where the page goes once swapped (null: leave it)
+  let settledScroll = null; // the position to hold until the page has settled
   let shown = null; // section on screen, to tell which way a slide goes
   let skeletonTimer = 0;
   let saveTimer = 0;
+  let swapGuard = 0;
 
   const main = () => document.getElementById("main");
 
@@ -33,10 +40,9 @@
   // A new navigation replaces any other one still on its way.
   function begin() {
     current += 1;
-    if (restoring) restoring.abort();
-    restoring = null;
-    if (requested && requested.isConnected) window.htmx.trigger(requested, "htmx:abort");
-    requested = null;
+    if (fetching) fetching.abort();
+    fetching = null;
+    queued = null;
     return current;
   }
 
@@ -74,10 +80,18 @@
   // htmx only restores entries it marked; mark the page this tab opened on.
   saveScroll();
 
-  // Puts a page in place of #main the way htmx does for a tab click.
+  // Puts a page in place of #main. One swap at a time: htmx picks its target
+  // when the swap starts, so a second swap begun during a view transition would
+  // land in the page already on its way out. The newest page waits its turn.
   function show(html, { id, path, y }) {
     if (id !== current) return;
-    restoring = null;
+    if (swapping) {
+      queued = { html, opts: { id, path, y } };
+      return;
+    }
+    swapping = true;
+    clearTimeout(swapGuard);
+    swapGuard = setTimeout(done, 2000); // never stay stuck if a swap never settles
     scrollTo = y || 0;
     if (path) {
       clearTimeout(saveTimer);
@@ -92,42 +106,62 @@
     );
   }
 
+  function done() {
+    clearTimeout(swapGuard);
+    swapping = false;
+    if (queued) {
+      const next = queued;
+      queued = null;
+      show(next.html, next.opts);
+    }
+  }
+
+  function fail(url) {
+    hideSkeleton();
+    location.assign(url); // signed out, an error, or no network: load it plainly
+  }
+
+  // Fetches a page (the preloaded one when there is one) and shows it.
+  function go(url, { push, y }) {
+    const id = begin();
+    const control = new AbortController();
+    fetching = control;
+    showSkeleton(id);
+    const preloaded = push && window.streakNav.takePreloaded ? window.streakNav.takePreloaded(url) : null;
+    // One retry: a connection dropped mid-burst is not worth a full reload.
+    const fetchTwice = () =>
+      fetchPage(url, control.signal).catch((error) => {
+        if (error.name === "AbortError") throw error;
+        return fetchPage(url, control.signal);
+      });
+    (preloaded ? preloaded.then((html) => (html === null ? fetchTwice() : html)) : fetchTwice())
+      .then((html) => {
+        if (id !== current) return;
+        fetching = null;
+        if (html === null) fail(url);
+        else show(html, { id, path: push ? url : null, y });
+      })
+      .catch((error) => {
+        if (error.name !== "AbortError" && id === current) fail(url);
+      });
+  }
+
+  // A tab click: the same address and the same page go through here too.
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest(TABS);
+    if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const url = new URL(link.href, location.href);
+    if (url.origin !== location.origin) return;
+    event.preventDefault();
+    const path = url.pathname + url.search;
+    go(path, { push: path !== location.pathname + location.search, y: 0 });
+  });
+
   // Back and Forward: htmx would swap the whole <body>, which leaves the tab
   // pill and the profile card dead. Only #main is swapped instead.
   document.addEventListener("htmx:historyCacheMiss", (event) => {
     event.preventDefault();
-    const id = begin();
-    const path = event.detail.path;
-    const y = (history.state && history.state.y) || 0;
-    const control = new AbortController();
-    restoring = control;
-    showSkeleton(id);
-    fetchPage(path, control.signal)
-      .then((html) => {
-        if (id !== current) return;
-        if (html === null) location.reload(); // signed out or an error: load it plainly
-        else show(html, { id, y });
-      })
-      .catch((error) => {
-        if (error.name !== "AbortError" && id === current) location.reload();
-      });
-  });
-
-  // A tab click answered by htmx (a preloaded one is handled in preload.js).
-  document.addEventListener("htmx:beforeRequest", (event) => {
-    const config = event.detail.requestConfig;
-    if (!event.detail.boosted || !config || config.verb !== "get" || !config.elt.matches(TABS)) return;
-    const id = begin();
-    config.navId = id;
-    requested = config.elt;
-    scrollTo = 0;
-    showSkeleton(id);
-  });
-
-  // A page for an older click must never replace a newer one.
-  document.addEventListener("htmx:beforeSwap", (event) => {
-    const config = event.detail.requestConfig;
-    if (config && config.navId !== undefined && config.navId !== current) event.detail.shouldSwap = false;
+    go(event.detail.path, { push: false, y: (history.state && history.state.y) || 0 });
   });
 
   // Runs inside the swap, so the slide direction and the scroll are in place
@@ -141,10 +175,10 @@
     if (from < 0 || to < 0 || from === to) delete root.dataset.dir;
     else root.dataset.dir = to > from ? "fwd" : "back";
     shown = section;
-    requested = null;
     hideSkeleton();
     if (scrollTo !== null) {
-      window.scrollTo(0, scrollTo);
+      window.scrollTo({ top: scrollTo, behavior: "instant" }); // not the page's smooth scroll
+      settledScroll = scrollTo;
       scrollTo = null;
     }
     // Browsers without view transitions still get the page sliding in.
@@ -154,17 +188,29 @@
     }
   });
 
-  const failed = () => {
-    requested = null;
-    hideSkeleton();
-  };
-  document.addEventListener("htmx:responseError", failed);
-  document.addEventListener("htmx:sendError", failed);
+  // The page may still grow after the swap (scripts fill it in), and a scroll
+  // position beyond its height was cut short: set it again once it has settled.
+  document.addEventListener("htmx:afterSettle", (event) => {
+    if (event.target.id !== "main") return;
+    if (settledScroll !== null) {
+      const y = settledScroll;
+      settledScroll = null;
+      if (y > 0 && Math.abs(window.scrollY - y) > 1) window.scrollTo({ top: y, behavior: "instant" });
+    }
+    done();
+  });
+
+  // A click that comes while the page is still sliding starts a new transition
+  // and the browser rejects the old one. That is expected, not an error.
+  window.addEventListener("unhandledrejection", (event) => {
+    const reason = event.reason;
+    if (reason && reason.name === "AbortError" && /transition/i.test(reason.message)) event.preventDefault();
+  });
 
   window.addEventListener("DOMContentLoaded", () => {
     const el = main();
     shown = el && el.dataset.section;
   });
 
-  window.streakNav = { begin, show, fetchPage, showSkeleton, hideSkeleton, current: () => current };
+  window.streakNav = { fetchPage };
 })();

@@ -62,7 +62,7 @@ class PreloadTabsTests(StaticLiveServerTestCase):
         errors = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         # (kind, url) of every request for the Streaks page: "fetch" is the
-        # preload, "xhr" is htmx asking the server after a click.
+        # preload, or the page asked for after a click when there was none.
         asked = []
         page.on(
             "request",
@@ -134,8 +134,13 @@ class PreloadTabsTests(StaticLiveServerTestCase):
 
     def test_a_failed_preload_falls_back_to_the_normal_tab_request(self):
         def check(page, asked):
+            calls = []
+
             def route(r):
-                if r.request.resource_type == "fetch":
+                # Only the preload (the first request) fails; the click's own
+                # request goes through.
+                calls.append(r.request.resource_type)
+                if len(calls) == 1:
                     r.abort()
                 else:
                     r.continue_()
@@ -147,7 +152,7 @@ class PreloadTabsTests(StaticLiveServerTestCase):
                 self._tab(page, "inbox").click()
             self._wait_for_streaks(page)
             self.assertEqual(page.url, self.streaks)
-            self.assertIn(("xhr", self.streaks), asked)
+            self.assertEqual(len(asked), 2)  # the failed preload, then the click's
             self.assertTrue(page.evaluate("window.__notReloaded"))
 
         self._run(check)

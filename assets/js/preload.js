@@ -3,6 +3,7 @@
 // finger touches it), its page is fetched in the background. When the click
 // comes, the page that is already here is swapped in instead of waiting for the
 // server. Everything here is optional: without it the tabs load as before.
+// nav.js (loaded first) does the swapping; this only supplies the page.
 //
 // Signed-in pages are never stored by the browser (config/middleware.py), so a
 // preloaded page lives only in this tab's memory, is used at most once, and is
@@ -72,28 +73,18 @@
   });
 
   document.addEventListener("htmx:beforeRequest", (event) => {
-    const detail = event.detail;
-    const config = detail.requestConfig;
-    if (!config || config.verb !== "get") {
-      forget();
-      return;
-    }
-    if (!detail.boosted || !config.elt || !config.elt.matches(TABS)) return;
-    const url = new URL(config.path, location.href).href;
-    const page = fresh(url);
-    if (!page) return;
-    pages.delete(url); // used once
-    const id = window.streakNav.current(); // nav.js has already counted this click
-    event.preventDefault(); // htmx sends nothing; the page below is used
-    page.html.then((html) => {
-      if (id !== window.streakNav.current()) return; // a newer click took over
-      // A write since the preload began, or the preload failed: ask the server
-      // the normal way. The entry is gone, so this request is not caught again.
-      if (html === null || page.generation !== generation) {
-        window.htmx.ajax("GET", config.path, { source: config.elt });
-      } else {
-        window.streakNav.show(html, { id, path: config.path });
-      }
-    });
+    const config = event.detail.requestConfig;
+    if (!config || config.verb !== "get") forget();
   });
+
+  // nav.js asks for the page of a clicked tab. A preloaded one is handed over
+  // once; it resolves to null when it failed or a write came after it began,
+  // and nav.js then asks the server the normal way.
+  window.streakNav.takePreloaded = (path) => {
+    const url = new URL(path, location.href).href;
+    const page = fresh(url);
+    if (!page) return null;
+    pages.delete(url); // used once
+    return page.html.then((html) => (page.generation === generation ? html : null));
+  };
 })();

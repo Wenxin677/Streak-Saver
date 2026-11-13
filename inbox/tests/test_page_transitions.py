@@ -27,7 +27,7 @@ class PageTransitionTests(StaticLiveServerTestCase):
         self.urls = {
             "home": base + reverse("home"),
             "inbox": base + reverse("inbox:inbox"),
-            "settings": base + reverse("inbox:connection"),
+            "connection": base + reverse("inbox:connection"),
         }
 
     def _run(self, check, **context_options):
@@ -73,31 +73,32 @@ class PageTransitionTests(StaticLiveServerTestCase):
         self.assertEqual(page.url, self.urls[section])
 
     def _pill_on(self, page, section):
-        """The pill is shown and sits exactly on the current tab."""
-        page.wait_for_timeout(450)  # the pill's own slide
-        box = page.evaluate(
-            """(section) => {
-                const pill = document.querySelector('.tab-ind');
-                const tab = document.querySelector(
-                    `.tabs a[data-section="${section}"]`);
-                const p = pill.getBoundingClientRect();
-                const t = tab.getBoundingClientRect();
-                return {on: pill.classList.contains('on'), dx: Math.abs(p.x - t.x),
-                        dw: Math.abs(p.width - t.width), dy: Math.abs(p.y - t.y)};
-            }""",
-            section,
-        )
-        self.assertTrue(box["on"])
-        self.assertLess(box["dx"], 1.5)
-        self.assertLess(box["dw"], 1.5)
-        self.assertLess(box["dy"], 1.5)
+        """The pill is shown and ends exactly on the current tab (it slides for
+        a moment first, so this waits for it instead of sleeping)."""
+        measure = """(section) => {
+            const pill = document.querySelector('.tab-ind');
+            const tab = document.querySelector(
+                `.tabs a[data-section="${section}"]`);
+            const p = pill.getBoundingClientRect();
+            const t = tab.getBoundingClientRect();
+            return {on: pill.classList.contains('on'),
+                    off: Math.max(Math.abs(p.x - t.x), Math.abs(p.width - t.width),
+                                  Math.abs(p.y - t.y))};
+        }"""
+        box = None
+        for _ in range(30):
+            box = page.evaluate(measure, section)
+            if box["on"] and box["off"] < 1.5:
+                return
+            page.wait_for_timeout(100)
+        self.fail(f"the tab pill did not settle on {section}: {box}")
 
     def test_back_and_forward_swap_only_the_page_and_keep_the_header_working(self):
         def check(page):
             self._tab(page, "inbox").click()
             self._at(page, "inbox")
-            self._tab(page, "settings").click()
-            self._at(page, "settings")
+            self._tab(page, "connection").click()
+            self._at(page, "connection")
             for section, step in (
                 ("inbox", page.go_back),
                 ("home", page.go_back),
@@ -122,8 +123,8 @@ class PageTransitionTests(StaticLiveServerTestCase):
             page.wait_for_timeout(300)  # the position is saved after a pause
             before = page.evaluate("window.scrollY")
             self.assertGreater(before, 100)
-            self._tab(page, "settings").click()
-            self._at(page, "settings")
+            self._tab(page, "connection").click()
+            self._at(page, "connection")
             self.assertEqual(page.evaluate("window.scrollY"), 0)
             page.go_back()
             self._at(page, "inbox")
@@ -150,8 +151,8 @@ class PageTransitionTests(StaticLiveServerTestCase):
 
         def check(page):
             clicks = (
-                ("inbox", "settings", "home"),
-                ("settings", "inbox", "settings"),
+                ("inbox", "connection", "home"),
+                ("connection", "inbox", "connection"),
                 ("inbox", "home", "inbox"),
             )
             for order in clicks:
@@ -163,11 +164,14 @@ class PageTransitionTests(StaticLiveServerTestCase):
                     list(order),
                 )
                 settle(page)
-            for _ in range(3):
-                page.evaluate(
-                    """() => { history.back(); history.back(); history.forward();
-                               setTimeout(() => history.back(), 30); }"""
-                )
+            # Back and Forward in quick bursts that stay inside the history
+            # (the clicks above left several entries behind this one).
+            for burst in (
+                "history.back(); history.back(); history.forward(); history.forward()",
+                "history.back(); setTimeout(() => history.forward(), 30)",
+                "history.back(); history.back(); setTimeout(() => history.go(2), 20)",
+            ):
+                page.evaluate(f"() => {{ {burst} }}")
                 settle(page)
             self.assertTrue(page.evaluate("window.__notReloaded"))
 
@@ -186,7 +190,9 @@ class PageTransitionTests(StaticLiveServerTestCase):
                         attributes: true, subtree: true, attributeFilter: ['class']});
                 }"""
             )
-            # A quick page (nothing delayed): no skeleton.
+            # A quick page (already preloaded by the hover): no skeleton.
+            self._tab(page, "inbox").hover()
+            page.wait_for_timeout(500)
             self._tab(page, "inbox").click()
             self._at(page, "inbox")
             page.wait_for_timeout(300)
@@ -197,11 +203,11 @@ class PageTransitionTests(StaticLiveServerTestCase):
                 page.wait_for_timeout(700)
                 route.continue_()
 
-            page.route(self.urls["settings"], slow)
-            self._tab(page, "settings").click()
+            page.route(self.urls["connection"], slow)
+            self._tab(page, "connection").click()
             page.wait_for_selector("#main.is-loading")
             page.wait_for_selector("#main[aria-busy]")
-            self._at(page, "settings")
+            self._at(page, "connection")
             self.assertEqual(page.locator("#main.is-loading").count(), 0)
             self.assertEqual(page.locator("#main[aria-busy]").count(), 0)
 
@@ -209,8 +215,8 @@ class PageTransitionTests(StaticLiveServerTestCase):
 
     def test_the_slide_goes_the_way_the_tabs_run(self):
         def check(page):
-            self._tab(page, "settings").click()
-            self._at(page, "settings")
+            self._tab(page, "connection").click()
+            self._at(page, "connection")
             self.assertEqual(
                 page.evaluate("document.documentElement.dataset.dir"), "fwd"
             )
@@ -233,7 +239,7 @@ class PageTransitionTests(StaticLiveServerTestCase):
                     }).observe({type: 'layout-shift', buffered: true});
                 }"""
             )
-            for section in ("inbox", "settings", "home"):
+            for section in ("inbox", "connection", "home"):
                 self._tab(page, section).click()
                 self._at(page, section)
                 page.wait_for_timeout(400)
