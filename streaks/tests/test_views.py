@@ -49,7 +49,7 @@ class StreakViewTests(TestCase):
         self.client.login(username="ana", password=PASSWORD)
         response = self.client.get(reverse("home"))
         self.assertEqual(response.context["pet_mood"], "asleep")
-        self.assertEqual([c.face for c in response.context["faces"]], ["wait"])
+        self.assertEqual(len(response.context["week"]), 7)
         body = response.content.decode()
         self.assertIn('data-pet data-heat="0.00"', body)
         self.assertIn("Nyro fell asleep.", body)
@@ -81,21 +81,15 @@ class DashboardNeedsTests(TestCase):
             conversation=chat_obj, day=self.day, status=Send.Status.SENT
         )
 
-    def test_faces_order_reply_owed_waiting_paused_sent(self):
+    def test_next_up_is_the_reply_owed_chat_with_the_longest_streak(self):
         chats = self.seed_chats([(1, 50), (2, 5), (3, 9), (4, 70), (5, 30), (6, 8)])
         chats.filter(handle="@c2").update(awaiting_reply=True)
         chats.filter(handle="@c3").update(awaiting_reply=True)
         self.send(chats.get(handle="@c4"))
         chats.filter(handle="@c5").update(send_paused=True)
         response = self.client.get(reverse("home"))
-        faces = response.context["faces"]
-        self.assertEqual([c.name for c in faces], ["C3", "C2", "C1", "C6", "C5", "C4"])
-        self.assertEqual(
-            [c.face for c in faces],
-            ["reply", "reply", "wait", "wait", "paused", "sent"],
-        )
-        self.assertEqual(response.context["faces_more"], 0)
         self.assertEqual(response.context["next_up"].name, "C3")
+        self.assertIn("3 more waiting", response.content.decode())
 
     def test_next_up_is_the_longest_waiting_when_no_reply_is_owed(self):
         chats = self.seed_chats([(1, 50), (2, 5), (3, 90), (4, 70)])
@@ -113,13 +107,10 @@ class DashboardNeedsTests(TestCase):
         self.assertEqual(response.context["next_up"].name, "C1")
         self.assertNotIn("more waiting", response.content.decode())
 
-    def test_twelve_chats_cap_the_faces_at_eight(self):
+    def test_twelve_waiting_chats_show_one_next_up_and_a_more_link(self):
         self.seed_chats([(n, n) for n in range(1, 13)])
         response = self.client.get(reverse("home"))
-        self.assertEqual(len(response.context["faces"]), 8)
-        self.assertEqual(response.context["faces_more"], 4)
         body = response.content.decode()
-        self.assertIn("and 4 more", body)
         self.assertIn("11 more waiting", body)
         self.assertNotIn("style=", body)
 
@@ -132,7 +123,6 @@ class DashboardNeedsTests(TestCase):
         body = response.content.decode()
         self.assertNotIn('id="next-h"', body)
         self.assertIn("All sent", body)
-        self.assertEqual([c.face for c in response.context["faces"]], ["sent"] * 2)
 
     def test_paused_only_has_nothing_to_send(self):
         chats = self.seed_chats([(1, 3), (2, 4)])
@@ -149,7 +139,6 @@ class DashboardNeedsTests(TestCase):
         response = self.client.get(reverse("home"))
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(response.context["next_up"])
-        self.assertEqual(response.context["faces"], [])
         self.assertIn("No streaks yet", response.content.decode())
 
     def test_not_linked_renders(self):
@@ -200,33 +189,32 @@ class PetLevelTests(TestCase):
         self.assertEqual(services.pet_level(9999)["index"], 4)
 
 
-class WeekSendsTests(TestCase):
+class WeekTrackerTests(TestCase):
     def setUp(self):
         self.account = make_account("ana")
         seed(self.account, [chat("@mia", 9), chat("@sam", 4)])
         self.chats = list(self.account.conversations.all())
-        self.today = datetime.date(2026, 11, 11)
+        self.today = datetime.date(2026, 11, 11)  # a Wednesday
 
     def send(self, who, days_ago, status=Send.Status.SENT):
         day = self.today - datetime.timedelta(days=days_ago)
         Send.objects.create(conversation=self.chats[who], day=day, status=status)
 
-    def test_seven_days_oldest_first_ending_today(self):
-        week = services.week_sends(self.chats, self.today)
-        self.assertEqual(len(week), 7)
-        self.assertEqual([d["today"] for d in week], [False] * 6 + [True])
-        self.assertEqual(week[-1]["label"], "Wed")
+    def test_the_week_runs_monday_to_sunday_around_today(self):
+        week = services.week_tracker(self.chats, self.today)
+        self.assertEqual("".join(d["letter"] for d in week), "MTWTFSS")
+        self.assertEqual([d["today"] for d in week], [False, False, True] + [False] * 4)
+        self.assertEqual([d["future"] for d in week], [False] * 3 + [True] * 4)
+        self.assertEqual(week[0]["name"], "Monday")
 
-    def test_counts_chats_with_a_good_send_and_scales_the_bar(self):
-        self.send(0, 0)
-        self.send(1, 0)
-        self.send(0, 2)
-        self.send(1, 2, Send.Status.FAILED)
-        self.send(0, 9)  # older than the week
-        week = services.week_sends(self.chats, self.today)
-        self.assertEqual([d["count"] for d in week], [0, 0, 0, 0, 1, 0, 2])
-        self.assertEqual([d["height"] for d in week], [0, 0, 0, 0, 2, 0, 4])
+    def test_a_day_has_a_flame_when_any_chat_got_a_good_send(self):
+        self.send(0, 2)  # Monday
+        self.send(1, 2)
+        self.send(1, 1, Send.Status.FAILED)  # Tuesday: a failed send does not count
+        self.send(0, 3)  # last Sunday: another week
+        week = services.week_tracker(self.chats, self.today)
+        self.assertEqual([d["count"] for d in week], [2, 0, 0, 0, 0, 0, 0])
 
     def test_no_chats_gives_an_empty_week(self):
-        week = services.week_sends([], self.today)
-        self.assertEqual([d["height"] for d in week], [0] * 7)
+        week = services.week_tracker([], self.today)
+        self.assertEqual([d["count"] for d in week], [0] * 7)
