@@ -202,7 +202,6 @@ p a:hover, .help a:hover, .lead a:hover, .sub a:hover { text-decoration-thicknes
 @keyframes main-in { from { opacity: 0; transform: translate3d(var(--slide-x), var(--slide-y), 0); } }
 /* Where view transitions do not exist, the new page slides in by itself. */
 .main.enter { animation: main-in 260ms var(--ease-out) both; }
-@keyframes skeleton-pulse { 50% { opacity: .55; } }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: scale(.95); } }
 
@@ -245,16 +244,14 @@ p a:hover, .help a:hover, .lead a:hover, .sub a:hover { text-decoration-thicknes
 .theme-toggle[data-mode="dark"] .icon-sun { display: block; }
 
 .main { position: relative; width: min(1440px, 100%); margin-inline: auto; padding: 8px 36px var(--pad); }
-/* A page that is slow to arrive: the old one dims and grey blocks stand where the
-   new one will be. The blocks sit on top of the page (absolute), so nothing
-   moves. nav.js adds the class only after 150 ms, so a quick page never shows it. */
+/* A page that is slow to arrive: a thin bar runs along the top of the window and
+   the old page dims a little. nav.js sets the class on <html> only after 150 ms,
+   so a quick page never shows it. The bar is fixed and animates transform only,
+   so nothing moves. It never reaches the end: the new page replaces it. */
 .main > * { transition: opacity var(--dur-small) ease; }
-.main.is-loading > * { opacity: .35; pointer-events: none; }
-.main.is-loading::after { content: ""; position: absolute; inset: 56px 36px auto; height: min(70vh, 560px); border-radius: var(--r-lg); background:
-  linear-gradient(var(--surface-2), var(--surface-2)) 0 0 / 38% 28px no-repeat,
-  linear-gradient(var(--surface-2), var(--surface-2)) 0 64px / 100% 120px no-repeat,
-  linear-gradient(var(--surface-2), var(--surface-2)) 0 208px / 100% 120px no-repeat,
-  linear-gradient(var(--surface-2), var(--surface-2)) 0 352px / 100% 120px no-repeat; animation: skeleton-pulse 1.2s ease-in-out infinite; pointer-events: none; }
+:root.is-navigating .main > * { opacity: .7; }
+:root.is-navigating::after { content: ""; position: fixed; z-index: 60; top: 0; left: 0; right: 0; height: 3px; background: var(--accent); transform-origin: 0 50%; animation: nav-progress 10s cubic-bezier(.1, .6, .2, 1) both; pointer-events: none; }
+@keyframes nav-progress { from { transform: scaleX(.04); } to { transform: scaleX(.92); } }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; margin-bottom: 24px; }
 .page-title { display: grid; gap: 6px; min-width: 0; }
 .sub { font-size: 16px; color: var(--ink-2); }
@@ -632,7 +629,6 @@ dialog.profile[open]::backdrop { animation: fade-in var(--dur-small) ease both; 
   .profile-chip { padding: 4px; }
   .side { position: static; }
   .main { padding: 20px 16px 40px; }
-  .main.is-loading::after { inset: 40px 16px auto; }
   .dash, .split, .auth { grid-template-columns: minmax(0, 1fr); }
   .pet-stage, .split-side { position: relative; top: 0; }
   .pet-stage { height: auto; grid-template-rows: auto 380px auto; }
