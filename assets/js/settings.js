@@ -23,6 +23,9 @@
       if (!link) return;
       event.preventDefault();
       pick(root, link.dataset.setSection);
+      // Land on the new content: a screen reader announces the section name.
+      var heading = root.querySelector("#set-" + link.dataset.setSection + " h2");
+      if (heading) heading.focus({ preventScroll: true });
       window.history.replaceState(null, "", "#" + link.dataset.setSection);
     });
     window.addEventListener("hashchange", function () { pick(root, window.location.hash.slice(1)); });

@@ -320,7 +320,7 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 
 /* ---- Dashboard: Nyro's stage, then today's numbers ---- */
 .dash { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 24px; align-items: start; }
-.dash-side { display: grid; gap: 16px; min-width: 0; }
+.dash-side { display: grid; gap: 24px; min-width: 0; }
 
 /* The stage is the darkest, quietest tone on the page, so the flame is the
    light in it. The floor is one flat band; Nyro's own shader does the glow. */
@@ -373,36 +373,70 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .lead b { font-weight: 650; color: var(--ink); }
 .pet-cta { flex: none; display: flex; flex-wrap: wrap; gap: 8px; }
 
-/* Today: one big count, then a tally of the chats, then the smaller figures. */
-.today-count { display: flex; align-items: baseline; gap: 12px; }
-.today-count b { font-size: 64px; line-height: 1; font-weight: 700; letter-spacing: -.03em; }
-.today-count span { color: var(--ink-2); }
-.today-bar { width: 100%; margin-top: 16px; }
-.today-empty { color: var(--ink-2); }
-/* A tally mark per streak chat, struck through in fives. Tall and lit: sent.
-   Tall and dim: waiting. Short: paused. */
-.tally { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 6px; margin-top: 18px; }
-.tally i { width: 3px; height: 24px; border-radius: 2px; background: var(--lit); }
-.tally i.wait { background: var(--line-strong); }
-.tally i.paused { height: 10px; background: var(--line-strong); }
-.tally i:nth-child(5n) { height: 36px; margin: 0 26px -6px -24px; transform: rotate(-58deg); }
-.tally i.paused:nth-child(5n) { height: 14px; margin-bottom: 5px; }
-/* The smaller figures: set as type on the panel, in columns, with no boxes. */
-.stats { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 12px; margin-top: 22px; }
-.stats div { display: grid; }
-.stats dt { order: 2; font-size: 13px; color: var(--ink-3); white-space: nowrap; }
-.stats dd { font-size: 20px; line-height: 1.3; font-weight: 650; }
-.stats small, .top-days small, .profile-grid small { margin-left: 3px; font-size: 13px; font-weight: 400; color: var(--ink-3); }
+/* The dashboard's right column: Today is the one raised card; the rest sit on
+   the page ground as plain lists. */
+.today { padding: 24px; border-radius: var(--r-lg); background: var(--surface); }
+.today h2, .sec { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; line-height: 1.4; font-weight: 650; color: var(--ink-2); }
+.today h2 { justify-content: flex-start; }
+.today-date, .sec span { font-weight: 400; color: var(--ink-3); }
+.today-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin-top: 8px; }
+.today-main b { font-size: 64px; line-height: 1; font-weight: 700; letter-spacing: -.03em; }
+.today-main span { font-size: 16px; line-height: 20px; color: var(--ink-2); }
+.today-left { margin-top: 8px; font-size: 16px; color: var(--ink-2); }
+.today-left b { font-weight: 650; color: var(--ink); }
+.tick { margin-right: 6px; color: var(--ok); stroke-width: 2.25; vertical-align: -4px; }
+.today-empty { display: grid; gap: 4px; margin: 8px 0 16px; }
+.today-empty b { font-size: 20px; line-height: 1.3; font-weight: 700; }
+.today-empty span { font-size: 14.5px; color: var(--ink-2); }
+/* Who is still to send, who is sent: names in plain words, each a link. */
+.names { display: grid; gap: 12px; margin-top: 18px; }
+.names p { display: grid; gap: 2px; font-size: 14.5px; line-height: 1.5; color: var(--ink-2); }
+.names-label { font-size: 13px; font-weight: 650; color: var(--ink-3); }
+.names p a { text-decoration: none; }
+.names p a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.names-list a { font-weight: 500; color: var(--ink); }
+.names-list a:not(:last-child)::after { content: ", "; color: var(--ink-2); }
+.names-more a { font-weight: 600; color: var(--accent-text); }
 
-/* Nyro's growth: five rungs for the five levels, then the way to the next. */
-.rungs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
-.rungs li { display: grid; gap: 6px; font-size: 13px; color: var(--ink-3); }
-.rungs i { height: 6px; border-radius: 3px; background: var(--soft); }
-.rungs .reached i { background: var(--lit); }
-.rungs .current { font-weight: 650; color: var(--ink); }
-.grow .today-bar { height: 3px; margin-top: 18px; }
-.grow-note { margin-top: 8px; font-size: 14.5px; color: var(--ink-2); }
-.grow-note b { font-weight: 650; color: var(--ink); }
+.next, .top, .nyro { display: grid; gap: 8px; align-content: start; }
+.rows { display: grid; }
+.row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 48px; margin-inline: -12px; padding: 8px 12px; border-radius: var(--r-sm); transition: background var(--dur-micro) ease, transform var(--dur-press) var(--ease-out); }
+.row:hover { background: var(--surface-2); }
+.row:focus-visible { outline-offset: -2px; }
+.row:active { transform: scale(.99); }
+.row-text { display: grid; min-width: 0; line-height: 1.35; }
+.row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 600; }
+.row-state { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink-3); }
+.row-group { margin-left: -7px; white-space: pre; }
+.row-days { font-size: 20px; font-weight: 650; color: var(--lit); text-align: right; white-space: nowrap; }
+.row-days small { margin-left: 3px; font-size: 13px; font-weight: 400; color: var(--ink-3); }
+.profile-grid small { margin-left: 3px; font-size: 13px; font-weight: 400; color: var(--ink-3); }
+/* Sent: a filled dot. Waiting: a ring. Paused: two bars. */
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.dot.wait { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+.dot.paused { border-radius: 0; background: none; box-shadow: inset 2px 0 0 var(--ink-3), inset -2px 0 0 var(--ink-3); }
+.more { font-size: 14.5px; font-weight: 600; color: var(--accent-text); }
+.more:hover { text-decoration: underline; text-underline-offset: 3px; }
+.next > .more { justify-self: start; }
+.next-card { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 16px; border-radius: var(--r-lg); background: var(--surface-2); transition: background var(--dur-micro) ease, transform var(--dur-press) var(--ease-out); }
+.next-card:hover { background: var(--soft); }
+.next-card:hover .next-days small { color: var(--ink-2); }
+.next-card:focus-visible { outline-offset: 2px; }
+.next-card:active { transform: scale(.99); }
+.next-card .avatar { width: 56px; height: 56px; font-size: 20px; background: var(--soft); }
+.next-card:hover .avatar { background: var(--surface-2); }
+.next-text { display: grid; min-width: 0; gap: 2px; }
+.next-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; line-height: 1.3; font-weight: 650; }
+.next-state { display: flex; align-items: flex-start; gap: 8px; min-width: 0; font-size: 14.5px; color: var(--ink-2); }
+.next-state .dot { margin-top: 6px; }
+.next-state > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.next-days { flex: none; display: grid; justify-items: end; text-align: right; white-space: nowrap; }
+.next-days b { font-size: 32px; line-height: 1.1; font-weight: 700; color: var(--lit); }
+.next-days small { font-size: 13px; color: var(--ink-3); }
+.top .empty { padding: 24px 0; justify-items: start; text-align: left; }
+.nyro-line { font-size: 16px; color: var(--ink-2); }
+.nyro-line b { font-weight: 650; color: var(--ink); }
+.nyro .week { margin-top: 8px; }
 /* Seven days, each a stack of up to four rungs: how many streak chats were sent to. */
 .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin-top: 20px; }
 .week li { display: grid; grid-template-rows: 30px auto; gap: 8px; justify-items: center; font-size: 13px; color: var(--ink-3); }
@@ -413,25 +447,8 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .week .h3 { height: 22px; }
 .week .h4 { height: 30px; }
 .week .now span:not(.sr-only) { font-weight: 650; color: var(--ink); box-shadow: 0 2px 0 var(--lit); }
-
-.week-cap { margin-top: 22px; font-size: 13px; color: var(--ink-3); }
-.week-cap + .week { margin-top: 10px; }
-.top-links { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px; padding-top: 4px; font-size: 14.5px; }
-.top-links a { font-weight: 600; color: var(--accent-text); }
-.top-links a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.top-list, .shortcuts { padding-bottom: 12px; }
-.top-list .panel-head, .shortcuts .panel-head { margin-bottom: 8px; }
-.top-row { display: grid; grid-template-columns: 14px 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; margin-inline: -12px; padding: 8px 12px; border-radius: var(--r-sm); transition: background var(--dur-micro) ease; }
-a.top-row:hover { background: var(--surface-2); }
-.top-rank { font-size: 13px; color: var(--ink-3); text-align: right; }
-.top-text { display: grid; min-width: 0; line-height: 1.35; }
-.top-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.top-state { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink-3); }
-/* Sent: a filled mark. Waiting: a ring. Paused: two bars. */
-.top-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
-.top-dot.wait { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
-.top-dot.paused { border-radius: 0; background: none; box-shadow: inset 2px 0 0 var(--ink-3), inset -2px 0 0 var(--ink-3); }
-.top-days { font-size: 20px; font-weight: 650; color: var(--lit); text-align: right; white-space: nowrap; }
+.shortcuts { padding-bottom: 12px; }
+.shortcuts .panel-head { margin-bottom: 8px; }
 .shortcut { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-inline: -12px; padding: 8px 12px; border-radius: var(--r-sm); transition: background var(--dur-micro) ease; }
 .shortcut:hover { background: var(--surface-2); }
 .shortcut-text { display: grid; min-width: 0; line-height: 1.35; }
