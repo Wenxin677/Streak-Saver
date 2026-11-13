@@ -49,6 +49,7 @@ def home(request):
             "total": total,
             "replied": replied,
             "waiting": waiting,
+            "pet_locked": waiting > 0,
             "next_up": needs[0] if needs else None,
             "paused_waiting": states.count("paused"),
             "pet_mood": mood,

@@ -1,6 +1,6 @@
 // Settings: the bar on the left picks one section and only it shows. The choice
 // is kept in the address (#sending), so a redirect or a link can open a section.
-// Without this script every section shows. The auto-read switch is saved in this browser.
+// Without this script every section shows. The auto-read and aura switches are saved in this browser.
 (function () {
   "use strict";
   var SECTIONS = ["start", "accounts", "sending", "help", "advanced"];
@@ -34,6 +34,14 @@
       try { toggle.checked = window.localStorage.getItem("autoReadChats") !== "off"; } catch (e) { /* default on */ }
       toggle.addEventListener("change", function () {
         try { window.localStorage.setItem("autoReadChats", toggle.checked ? "on" : "off"); } catch (e) { /* works without storage */ }
+      });
+    }
+    var aura = document.getElementById("aura-toggle");
+    if (aura) {
+      try { aura.checked = window.localStorage.getItem("nyroAura") !== "off"; } catch (e) { /* default on */ }
+      aura.addEventListener("change", function () {
+        try { window.localStorage.setItem("nyroAura", aura.checked ? "on" : "off"); } catch (e) { /* works without storage */ }
+        window.dispatchEvent(new CustomEvent("nyro:aura", { detail: { on: aura.checked } }));
       });
     }
   }

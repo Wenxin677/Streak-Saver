@@ -1,4 +1,5 @@
 import datetime
+from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
@@ -218,3 +219,84 @@ class WeekTrackerTests(TestCase):
     def test_no_chats_gives_an_empty_week(self):
         week = services.week_tracker([], self.today)
         self.assertEqual([d["count"] for d in week], [0] * 7)
+
+
+class PetLockTests(TestCase):
+    def setUp(self):
+        self.account = make_account("ana")
+        self.client.login(username="ana", password=PASSWORD)
+        self.day = services.local_now(services.schedule_for(self.account)).date()
+
+    def seed_chats(self, count):
+        seed(self.account, [chat(f"@c{n}", n + 1, name=f"C{n}") for n in range(count)])
+        return self.account.conversations
+
+    def send(self, chat_obj, status=Send.Status.SENT, day=None):
+        Send.objects.create(conversation=chat_obj, day=day or self.day, status=status)
+
+    def home(self):
+        return self.client.get(reverse("home"))
+
+    def test_locked_when_nothing_is_sent(self):
+        self.seed_chats(2)
+        response = self.home()
+        self.assertTrue(response.context["pet_locked"])
+        self.assertIn('data-locked="1"', response.content.decode())
+
+    def test_locked_when_only_some_are_sent(self):
+        chats = self.seed_chats(2)
+        self.send(chats.get(handle="@c0"))
+        self.assertTrue(self.home().context["pet_locked"])
+
+    def test_unlocked_when_every_required_chat_is_sent(self):
+        for c in self.seed_chats(2).all():
+            self.send(c)
+        response = self.home()
+        self.assertFalse(response.context["pet_locked"])
+        self.assertIn('data-locked="0"', response.content.decode())
+
+    def test_a_failed_send_does_not_unlock(self):
+        chats = self.seed_chats(1)
+        self.send(chats.get(handle="@c0"), status=Send.Status.FAILED)
+        self.assertTrue(self.home().context["pet_locked"])
+
+    def test_a_paused_unsent_chat_does_not_block(self):
+        chats = self.seed_chats(2)
+        self.send(chats.get(handle="@c0"))
+        chats.filter(handle="@c1").update(send_paused=True)
+        self.assertFalse(self.home().context["pet_locked"])
+
+    def test_no_streak_chats_is_not_locked(self):
+        seed(self.account, [chat("@sam")])
+        self.assertFalse(self.home().context["pet_locked"])
+
+    def test_the_next_local_day_locks_again(self):
+        chats = self.seed_chats(1)
+        self.send(chats.get(handle="@c0"))
+        self.assertFalse(self.home().context["pet_locked"])
+        tomorrow = services.local_now(services.schedule_for(self.account)) + (
+            datetime.timedelta(days=1)
+        )
+        real = services.local_now
+        with mock.patch(
+            "streaks.views.services.local_now",
+            side_effect=lambda schedule, now=None: real(schedule, tomorrow),
+        ):
+            self.assertTrue(self.home().context["pet_locked"])
+
+    def test_the_markup_keeps_the_contract_and_the_csp(self):
+        self.seed_chats(1)
+        body = self.home().content.decode()
+        self.assertIn('data-pet data-heat="0.00"', body)
+        self.assertIn("data-room", body)
+        self.assertNotIn("style=", body)
+
+    def test_act_buttons_are_disabled_only_when_locked(self):
+        chats = self.seed_chats(1)
+        locked = self.home().content.decode()
+        for act in ("wave", "spin", "cheer"):
+            self.assertIn(f'data-pet-act="{act}" disabled aria-disabled="true"', locked)
+        self.send(chats.get(handle="@c0"))
+        open_ = self.home().content.decode()
+        self.assertNotIn("aria-disabled", open_)
+        self.assertIn('data-pet-act="wave"', open_)
