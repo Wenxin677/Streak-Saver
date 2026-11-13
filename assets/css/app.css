@@ -388,7 +388,19 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 @keyframes pet-zzz { from { opacity: 0; transform: translate(-8px, 12px) scale(.7); } 40% { opacity: 1; } to { opacity: 0; transform: translate(10px, -22px) scale(1.1); } }
 /* What Nyro says, beside its head. It shows while the pointer is on the stage. */
 .pet-say { position: absolute; z-index: 2; top: 24%; left: calc(50% + 27cqh); max-width: 200px; padding: 9px 14px; border-radius: var(--r) var(--r) var(--r) var(--r-xs); background: var(--surface); font-size: 14.5px; font-weight: 600; line-height: 1.35; color: var(--ink); opacity: 0; transform: translateY(6px); transition: opacity var(--dur-small) var(--ease-out), transform var(--dur-small) var(--ease-out); pointer-events: none; }
-.pet-stage:hover .pet-say, .pet-stage:focus-within .pet-say { opacity: 1; transform: none; }
+.pet-stage:hover .pet-say, .pet-stage:focus-within .pet-say, .pet.shh .pet-say { opacity: 1; transform: none; }
+/* Nyro's home (data-room): the canvas is a framed view into the room, which
+   draws its own floor, shadows and z's. streak-pet.js keeps --nyro-x, --nyro-y
+   and --nyro-r (where Nyro is on the canvas, and its size) up to date, so the
+   speech bubble follows it. */
+.pet-stage:has(.pet[data-room])::after, .pet[data-room]::after { display: none; }
+.pet[data-room] canvas { inset: 10px 8px 8px; width: calc(100% - 16px); height: calc(100% - 18px); border-radius: var(--r); cursor: default; }
+.pet[data-room].over-spot canvas { cursor: pointer; }
+.pet[data-room].over-nyro canvas { cursor: grab; }
+.pet[data-room].over-nyro canvas:active { cursor: grabbing; }
+.pet-stage .pet[data-room] .pet-zzz { display: none; }
+.pet[data-room] .pet-say { top: clamp(18px, calc(var(--nyro-y, 50cqh) - var(--nyro-r, 60px) - 44px), calc(100cqh - 70px)); left: clamp(16px, calc(var(--nyro-x, 50cqw) + var(--nyro-r, 60px) + 8px), calc(100cqw - 284px)); }
+.pet-stage:has(.pet[data-room]) .stage-hint { padding: 3px 10px; border-radius: 999px; background: var(--surface); }
 /* Moves Nyro makes on request. */
 .pet-acts { position: absolute; z-index: 3; top: 50%; right: 16px; display: grid; gap: 4px; padding: 4px; border-radius: var(--r); background: var(--surface); transform: translateY(-50%); }
 .pet-acts button { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; color: var(--ink-2); transition: background var(--dur-micro) ease, color var(--dur-micro) ease, transform var(--dur-press) var(--ease-out); }

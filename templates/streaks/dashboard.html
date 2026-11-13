@@ -10,7 +10,7 @@
       <div class="pet" data-pet data-heat="{{ pet_heat }}" data-room data-locked="{% if pet_locked %}1{% else %}0{% endif %}" data-level="{{ pet_level.index }}">
         <p class="pet-say" aria-hidden="true">{% if pet_locked %}Zzz&hellip; finish today's streaks to wake me.{% elif pet_mood == "happy" %}All safe. I'm on fire!{% elif pet_mood == "asleep" %}Zzz&hellip; Send now wakes me.{% elif pet_mood == "chilly" %}Brr. {{ waiting }} more to go.{% else %}Pick a streak and I'll keep it.{% endif %}</p>
         <span class="pet-zzz" aria-hidden="true">z</span><span class="pet-zzz" aria-hidden="true">z</span>
-        <canvas role="img" aria-label="Nyro, your streak keeper. Drag to turn it, click to make it hop."></canvas>
+        <canvas role="img" aria-label="Nyro, your streak keeper, in its cozy home. When awake, click it to pet it, drag it around, or tap an object."></canvas>
         <span class="pet-fallback" aria-hidden="true"><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg></span>
       </div>
       <div class="pet-acts" role="group" aria-label="Play with Nyro">
@@ -18,7 +18,7 @@
         <button type="button" data-pet-act="spin"{% if pet_locked %} disabled aria-disabled="true"{% endif %} aria-label="Spin Nyro" title="Spin"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-spin"/></svg></button>
         <button type="button" data-pet-act="cheer"{% if pet_locked %} disabled aria-disabled="true"{% endif %} aria-label="Make Nyro cheer" title="Cheer"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cheer"/></svg></button>
       </div>
-      <p class="stage-hint" aria-hidden="true">{% if pet_locked %}Nyro is asleep. Finish today's streaks to play.{% else %}Drag or fling to turn &middot; click to hop &middot; stroke to pet{% endif %}</p>
+      <p class="stage-hint" aria-hidden="true">{% if pet_locked %}Nyro is asleep. Finish today's streaks to play.{% else %}Drag to carry Nyro &middot; tap the room to send it there &middot; stroke to pet{% endif %}</p>
       <div class="stage-foot">
         <div class="pet-copy">
           <h1>{% if pet_mood == "happy" %}Nyro is glowing.{% elif pet_mood == "asleep" %}Nyro fell asleep.{% elif pet_mood == "chilly" %}Nyro is getting cold.{% else %}Nyro is waiting for a streak.{% endif %}</h1>
