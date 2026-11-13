@@ -1,6 +1,6 @@
 {% load static %}// Streak Saver service worker. Caches only public static files and the offline
 // page. Signed-in pages, POSTs and htmx requests are never handled or stored.
-const CACHE_NAME = "streak-saver-v1";
+const CACHE_NAME = "streak-saver-v2";
 const OFFLINE_URL = "/offline/";
 const PRECACHE = [
   "/offline/",

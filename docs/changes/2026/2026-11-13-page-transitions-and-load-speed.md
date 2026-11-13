@@ -45,6 +45,10 @@
   - Core Web Vitals INP (no lab measure here).
   - Whether Render already compresses responses at its edge (then the gzip middleware saves little there).
 
+## Review
+An independent review of the branch found, and this change fixed: a late "settled" event of a swap given up on could clear the busy flag of a newer swap (now only the page the current swap put in place can end it); an answer with no `#main` (a proxy or maintenance page) was swapped in (now such an answer loads the real page plainly; test added); a scroll saved 150 ms late could be filed under the next page (the address is read when the scroll happens); a failed Back or Forward added a history entry (it reloads); links with `target` or `download` are left to the browser; `preload.js` did nothing if `nav.js` was missing; the service worker's cache name is bumped to `streak-saver-v2` because its precached URLs are hashed now. Every page and template was also rendered against the real hashed manifest on a production-mode server (no error). Not changed: the browser's own scroll restoration is off for every history entry (one saved position per tab session is kept for reloads), and the choice of storage class follows `DEBUG` as the comment in `config/settings.py` explains.
+
 ## Follow-ups
+- After a keyboard-started page change nothing tells a screen reader that the page changed (the title changes); moving focus to the page heading or a polite live region would.
 - If the Streaks page grows to many hundreds of chats, paginate or window the card grid; that is where the remaining swap time is.
 - The `unhandledrejection` handler in `nav.js` hides only the browser's "Transition was skipped" rejection, which a quick second click causes on purpose.

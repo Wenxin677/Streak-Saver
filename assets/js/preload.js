@@ -9,6 +9,7 @@
 // preloaded page lives only in this tab's memory, is used at most once, and is
 // thrown away after a few seconds or as soon as anything is saved.
 (() => {
+  if (!window.streakNav) return; // nav.js did not load: the tabs are plain links
   const TABS = ".tabs[data-tabs] a";
   const FRESH_MS = 10000; // a preloaded page older than this is not shown
   const HOVER_MS = 65; // a pointer passing over a tab is not intent yet

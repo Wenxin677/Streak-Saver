@@ -278,6 +278,27 @@ class PageTransitionTests(StaticLiveServerTestCase):
 
         self._run(check)
 
+    def test_an_answer_that_is_not_a_page_of_the_app_is_never_swapped_in(self):
+        def check(page):
+            def maintenance(route):
+                # A proxy or maintenance page: a 200 with no #main in it.
+                if route.request.resource_type == "fetch":
+                    route.fulfill(
+                        status=200, body="<html><body>Back soon</body></html>"
+                    )
+                else:
+                    route.continue_()
+
+            page.route(self.urls["connection"], maintenance)
+            self._tab(page, "connection").click()
+            # nav.js loads the real page plainly; the fake one never shows.
+            page.wait_for_url(self.urls["connection"])
+            page.wait_for_selector('#main[data-section="connection"]')
+            self.assertNotIn("Back soon", page.content())
+            self.assertEqual(page.locator("main#main").count(), 1)
+
+        self._run(check)
+
     def test_the_slide_goes_the_way_the_tabs_run(self):
         def check(page):
             self._tab(page, "connection").click()

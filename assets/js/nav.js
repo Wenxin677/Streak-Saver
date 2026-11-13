@@ -24,6 +24,7 @@
   let skeletonTimer = 0;
   let saveTimer = 0;
   let swapGuard = 0;
+  let swapTarget = null; // the #main the current swap put in place
 
   const main = () => document.getElementById("main");
 
@@ -73,7 +74,9 @@
     "scroll",
     () => {
       clearTimeout(saveTimer);
-      saveTimer = setTimeout(() => scrolls.set(here(), Math.round(window.scrollY)), 150);
+      const path = here(); // the page that was scrolled, not the one shown 150 ms later
+      const y = Math.round(window.scrollY);
+      saveTimer = setTimeout(() => scrolls.set(path, y), 150);
     },
     { passive: true },
   );
@@ -115,7 +118,13 @@
     }
     swapping = true;
     clearTimeout(swapGuard);
-    swapGuard = setTimeout(done, 2000); // never stay stuck if a swap never settles
+    swapGuard = setTimeout(() => {
+      // Never stay stuck if a swap never settles; a late settle is then ignored.
+      scrollTo = null;
+      settledScroll = null;
+      swapTarget = null;
+      done();
+    }, 2000);
     scrollTo = y || 0;
     if (path) {
       clearTimeout(saveTimer);
@@ -140,10 +149,13 @@
     }
   }
 
-  function fail(url, why) {
+  function fail(url, why, push) {
     console.warn("nav: loading the page plainly:", why);
     hideSkeleton();
-    location.assign(url); // signed out, an error, or no network: load it plainly
+    // Signed out, an error, or no network: load it plainly. A Back or Forward
+    // step already moved the address, so it reloads instead of adding an entry.
+    if (push) location.assign(url);
+    else location.reload();
   }
 
   // Fetches a page (the preloaded one when there is one) and shows it.
@@ -163,11 +175,12 @@
       .then((html) => {
         if (id !== current) return;
         fetching = null;
-        if (html === null) fail(url, "the server did not return a page");
+        if (html === null) fail(url, "the server did not return a page", push);
+        else if (!/\bid=["']main["']/.test(html)) fail(url, "the answer is not a page of this app", push);
         else show(html, { id, path: push ? url : null, y });
       })
       .catch((error) => {
-        if (error.name !== "AbortError" && id === current) fail(url, error.message);
+        if (error.name !== "AbortError" && id === current) fail(url, error.message, push);
       });
   }
 
@@ -175,6 +188,7 @@
   document.addEventListener("click", (event) => {
     const link = event.target.closest(TABS);
     if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if ((link.target && link.target !== "_self") || link.hasAttribute("download")) return;
     const url = new URL(link.href, location.href);
     if (url.origin !== location.origin) return;
     event.preventDefault();
@@ -200,6 +214,7 @@
     if (from < 0 || to < 0 || from === to) delete root.dataset.dir;
     else root.dataset.dir = to > from ? "fwd" : "back";
     shown = section;
+    swapTarget = event.target;
     hideSkeleton();
     if (scrollTo !== null) {
       window.scrollTo({ top: scrollTo, behavior: "instant" }); // not the page's smooth scroll
@@ -216,7 +231,8 @@
   // The page may still grow after the swap (scripts fill it in), and a scroll
   // position beyond its height was cut short: set it again once it has settled.
   document.addEventListener("htmx:afterSettle", (event) => {
-    if (event.target.id !== "main") return;
+    if (event.target !== swapTarget) return; // a late settle of a swap given up on
+    swapTarget = null;
     if (settledScroll !== null) {
       const y = settledScroll;
       settledScroll = null;
