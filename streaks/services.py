@@ -99,33 +99,30 @@ def pet_level(best_streak):
     return level
 
 
-def week_sends(chats, today):
-    """The last seven local days, oldest first: how many of these chats got a
-    good send each day, and a height from 0 to 4 for the dashboard's bars."""
-    start = today - datetime.timedelta(days=6)
+def week_tracker(chats, today):
+    """This calendar week, Monday to Sunday: for each day how many of these
+    chats got a good send, and whether it is today or still to come."""
+    monday = today - datetime.timedelta(days=today.weekday())
+    sunday = monday + datetime.timedelta(days=6)
     sent = {}
     rows = (
-        Send.objects.filter(conversation__in=chats, day__gte=start, day__lte=today)
+        Send.objects.filter(conversation__in=chats, day__gte=monday, day__lte=sunday)
         .exclude(status=Send.Status.FAILED)
         .values_list("day", "conversation_id")
         .distinct()
     )
     for day, _ in rows:
         sent[day] = sent.get(day, 0) + 1
-    total = len(chats)
     days = []
     for offset in range(7):
-        day = start + datetime.timedelta(days=offset)
-        count = sent.get(day, 0)
-        height = (
-            0 if not count or not total else max(1, min(4, round(4 * count / total)))
-        )
+        day = monday + datetime.timedelta(days=offset)
         days.append(
             {
-                "label": day.strftime("%a"),
-                "count": count,
-                "height": height,
+                "letter": day.strftime("%a")[0],
+                "name": day.strftime("%A"),
+                "count": sent.get(day, 0),
                 "today": day == today,
+                "future": day > today,
             }
         )
     return days

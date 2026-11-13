@@ -44,6 +44,49 @@ class InboxViewTests(TestCase):
         other = self.client.get(reverse("inbox:inbox") + "?tab=other").content.decode()
         self.assertNotIn("data-pick-send", other)
 
+    def test_streak_and_no_streak_tabs_show_cards_the_all_tab_shows_tiles(self):
+        self.client.login(username="ana", password=PASSWORD)
+        base = reverse("inbox:inbox")
+        for url in (base, base + "?tab=other"):
+            body = self.client.get(url).content.decode()
+            self.assertIn('class="chat-grid"', body)
+            self.assertIn("chat-card", body)
+        everything = self.client.get(base + "?tab=all").content.decode()
+        self.assertNotIn("chat-card", everything)
+        self.assertIn("pick-tile", everything)
+
+    def test_the_side_column_has_a_send_panel_and_tips_for_a_linked_account(self):
+        self.client.login(username="ana", password=PASSWORD)
+        body = self.client.get(reverse("inbox:inbox")).content.decode()
+        self.assertIn("Send with Nyro", body)
+        self.assertIn("?tab=all", body)
+        self.assertNotIn("scan-more", body)
+
+    def test_settings_groups_its_options_in_boxes_and_keeps_the_helper_ids(self):
+        self.client.login(username="ana", password=PASSWORD)
+        body = self.client.get(reverse("inbox:connection")).content.decode()
+        self.assertIn("set-card", body)
+        self.assertIn("set-tile", body)
+        for element_id in (
+            "helper-status",
+            "helper-state",
+            "helper-connect",
+            "helper-check",
+            "helper-setup",
+            "helper-run",
+            "helper-test",
+            "helper-stop",
+            "helper-token",
+            "helper-forget",
+            "helper-quit",
+            "autoread-toggle",
+            "send-handles",
+            "account-label",
+        ):
+            self.assertEqual(body.count(f'id="{element_id}"'), 1, element_id)
+        for section in ("start", "accounts", "sending", "help", "advanced"):
+            self.assertIn(f'id="set-{section}"', body)
+
     def test_an_unknown_tab_shows_the_streaks(self):
         self.client.login(username="ana", password=PASSWORD)
         body = page_text(self.client.get(reverse("inbox:inbox") + "?tab=zzz"))

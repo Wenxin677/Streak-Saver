@@ -34,6 +34,11 @@ def home(request):
     waiting = states.count("wait")
     mood, heat = services.pet_mood(replied, waiting)
     best = max([chat.streak_days for chat in chats] + [0])
+    # Who to look at first: a reply is owed, then the longest streaks.
+    needs = sorted(
+        (chat for chat in chats if chat.today == "wait"),
+        key=lambda c: (not c.awaiting_reply, -c.streak_days),
+    )
     return render(
         request,
         "streaks/dashboard.html",
@@ -44,18 +49,14 @@ def home(request):
             "total": total,
             "replied": replied,
             "waiting": waiting,
-            "paused": sum(1 for chat in chats if chat.send_paused),
+            "next_up": needs[0] if needs else None,
             "paused_waiting": states.count("paused"),
-            "chat_states": sorted(states, key=("sent", "wait", "paused").index),
             "pet_mood": mood,
             "pet_heat": f"{heat:.2f}",
-            "other_chats": account.conversations.filter(
-                streak_days=0, removed=False
-            ).count(),
             "best_streak": best,
             "pet_level": services.pet_level(best),
-            "week": services.week_sends(chats, today),
-            "top_chats": sorted(chats, key=lambda c: -c.streak_days)[:5],
+            "week": services.week_tracker(chats, today),
+            "top_chats": sorted(chats, key=lambda c: -c.streak_days)[:3],
         },
     )
 
