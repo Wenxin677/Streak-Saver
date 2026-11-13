@@ -1,29 +1,59 @@
 // Nyro, the 3D streak keeper on the dashboard and the sign-in page. Plain WebGL 2, no library: one
 // grid mesh is shaped in the vertex shader into the body, its feet and arms,
-// and the two flame shells of the blaze. The face is painted in the fragment
+// and the flame shells of the blaze. The face is painted in the fragment
 // shader. Optional: without WebGL 2 the page shows a flame emoji instead.
 //
-// Markup: <div class="pet" data-pet data-heat="0..1" data-level="0..4"><canvas></canvas>...</div>
-// data-heat is today's progress: 0 asleep, about 0.35-0.75 chilly, 1 all sent.
+// Markup: <div class="pet" data-pet data-heat="0..1" data-room data-locked="1|0" data-level="0..4">
+//           <canvas></canvas>...</div>
+// data-heat is today's progress: 0 nothing sent, about 0.35-0.75 partly, 1 all sent.
 // data-level is how far the best streak has come: one ember circles Nyro per level.
+// data-room draws Nyro's home around it (same canvas, same context). Without it
+// Nyro stands alone, as on the sign-in page.
+// data-locked comes from the server on every render: "1" while a streak is still
+// to be sent today. Locked, Nyro walks to bed and sleeps, and nothing in the
+// browser can wake it. Only a render that says "0" after one that said "1" plays
+// the wake-up.
 // Buttons with data-pet-act="wave|spin|cheer" inside the stage play that move.
+//
+// One state runs at a time, highest first: sleep, wake, celebrate, interact,
+// auto, idle. A state is a generator that says each frame what pose it wants;
+// the pose follows smoothly, so a change of state blends instead of snapping.
 (() => {
   const COMMON = `
-    uniform float u_time, u_aspect, u_yaw, u_pitch, u_lift, u_shake, u_grow;
+    uniform float u_time, u_aspect, u_yaw, u_pitch, u_roll, u_lift, u_shake, u_grow, u_scale;
+    uniform vec3 u_pos, u_view;
+    uniform vec2 u_lens;
     const float TAU = 6.28318530718;
-    const float CAM = 4.0;
-    vec3 place(vec3 p) {
-      p *= u_grow;
-      p.x += u_shake;
-      p.y += u_lift;
+    // A lean to the side, about the feet.
+    vec3 lean(vec3 p) {
+      float c = cos(u_roll), s = sin(u_roll);
+      return vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z);
+    }
+    vec3 swing(vec3 p) {
       float c = cos(u_yaw), s = sin(u_yaw);
       p = vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z);
       c = cos(u_pitch); s = sin(u_pitch);
       return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z);
     }
+    vec3 place(vec3 p) {
+      p *= u_grow;
+      p.y += 0.6;
+      p = lean(p);
+      p.y -= 0.6;
+      p.x += u_shake;
+      p.y += u_lift;
+      return swing(p);
+    }
+    // From Nyro's own space into the room.
+    vec3 world(vec3 p) { return p * u_scale + u_pos; }
+    float lens() { return u_lens.x / max(u_aspect, u_lens.y); }
+    // u_view: the camera's distance, how far it tilts down, and the height it looks at.
     vec4 project(vec3 p) {
-      float f = 3.2, n = 1.0, fa = 10.0, zv = p.z - CAM;
-      float sx = f / max(u_aspect, 0.72);
+      p.y -= u_view.z;
+      float c = cos(u_view.y), s = sin(u_view.y);
+      p = vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z);
+      float n = 1.0, fa = u_view.x + 6.0, zv = p.z - u_view.x;
+      float sx = lens();
       return vec4(p.x * sx, p.y * sx * u_aspect, -(fa + n) / (fa - n) * zv - 2.0 * fa * n / (fa - n), -zv);
     }`;
 
@@ -82,21 +112,20 @@
       vec3 p = shape(a_uv);
       vec3 du = shape(a_uv + vec2(0.004, 0.0)) - p;
       vec3 dt = shape(a_uv + vec2(0.0, 0.004)) - shape(a_uv - vec2(0.0, 0.004));
-      float c = cos(u_yaw), s = sin(u_yaw);
-      vec3 n = normalize(cross(dt, du));
-      n = vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z);
-      c = cos(u_pitch); s = sin(u_pitch);
-      v_nrm = vec3(n.x, c * n.y - s * n.z, s * n.y + c * n.z);
+      v_nrm = swing(lean(normalize(cross(dt, du))));
       v_pos = place(p);
       v_face = rest(a_uv);
       v_uv = a_uv;
-      gl_Position = project(v_pos);
+      gl_Position = project(world(v_pos));
     }`;
 
   const FS = `#version 300 es
     precision highp float;
     in vec3 v_pos; in vec3 v_nrm; in vec3 v_face; in vec2 v_uv;
     uniform float u_time, u_heat, u_layer, u_part, u_open, u_smile, u_joy, u_blaze, u_squint, u_blush, u_level;
+    // u_lid lowers a sleepy eyelid, u_doze closes the eyes into two sleeping curves,
+    // u_lod drops the finest flame noise on a slow device.
+    uniform float u_lid, u_doze, u_lod;
     uniform vec2 u_look;
     out vec4 o;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -105,7 +134,10 @@
       f = f * f * (3.0 - 2.0 * f);
       return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
     }
-    float fbm(vec2 p) { return 0.55 * noise(p) + 0.3 * noise(p * 2.03 + 7.1) + 0.15 * noise(p * 4.01 + 3.3); }
+    float fbm(vec2 p) {
+      float v = 0.55 * noise(p) + 0.3 * noise(p * 2.03 + 7.1);
+      return u_lod > 0.5 ? v / 0.85 : v + 0.15 * noise(p * 4.01 + 3.3);
+    }
     void main() {
       vec3 n = normalize(v_nrm);
       vec3 v = normalize(vec3(0.0, 0.0, 4.0) - v_pos);
@@ -151,11 +183,14 @@
         float side = q.x < 0.0 ? -1.0 : 1.0;
         vec2 e = vec2(q.x - side * 0.17, q.y - 0.44) - u_look * vec2(0.02, 0.012);
         float eye = 1.0 - smoothstep(0.85, 1.1, length(e / vec2(0.055, max(0.078 * u_open, 0.012))));
-        // Delighted: the eyes close into two arches.
-        float arch = (1.0 - smoothstep(0.012, 0.022, abs(length(e / vec2(1.0, 0.85)) - 0.05))) * step(-0.004, e.y);
-        float shut = smoothstep(0.25, 0.55, u_squint);
-        eye = mix(eye, arch, shut);
-        float glint = (1.0 - smoothstep(0.7, 1.1, length((e - vec2(-0.018, 0.03)) / 0.02))) * step(0.6, u_open) * (1.0 - shut);
+        // Sleepy: a lid comes down over the top of the eye.
+        eye *= 1.0 - step(0.001, u_lid) * smoothstep(0.0, 0.014, e.y - 0.078 * u_open * (1.0 - 1.5 * u_lid));
+        // Delighted: the eyes close into two arches. Asleep: into two curves the other way up.
+        float ring = 1.0 - smoothstep(0.012, 0.022, abs(length(e / vec2(1.0, 0.85)) - 0.05));
+        float shut = smoothstep(0.25, 0.55, u_squint), doze = smoothstep(0.25, 0.55, u_doze) * (1.0 - shut);
+        eye = mix(eye, ring * step(-0.004, e.y), shut);
+        eye = mix(eye, ring * step(e.y, -0.012), doze);
+        float glint = (1.0 - smoothstep(0.7, 1.1, length((e - vec2(-0.018, 0.03)) / 0.02))) * step(0.6, u_open) * (1.0 - shut) * (1.0 - doze);
         float cheek = (1.0 - smoothstep(0.3, 1.0, length(vec2(abs(q.x) - 0.31, q.y - 0.335) / vec2(0.08, 0.05)))) * clamp(0.6 * u_heat + u_blush, 0.0, 1.0);
         vec2 m = vec2(q.x, (q.y - 0.345) / mix(0.3, 1.0, u_smile));
         float lower = step(m.y, 0.0);
@@ -168,17 +203,22 @@
       o = vec4(c, 1.0);
     }`;
 
-  // u_mode: 0 sparks rising, 1 a burst thrown out by a jump, 2 hearts, 3 the
-  // embers that circle Nyro (one per level).
+  // u_mode, around Nyro: 0 sparks rising, 1 a burst thrown out by a jump, 2 hearts,
+  // 3 the embers that circle Nyro (one per level), 4 a ring racing over the floor,
+  // 5 a golden rain, 6 one soft glowing disc at u_c, 7 the motes of the aura,
+  // 8 the z's of sleep. In the room itself: 9 fireflies.
   const SPARK_VS = `#version 300 es
     precision highp float;
     in vec3 a_seed;
-    uniform float u_px, u_heat, u_mode, u_age, u_count;
-    out float v_a; out float v_hot;
+    uniform float u_px, u_heat, u_mode, u_age, u_count, u_rad, u_gain;
+    uniform vec3 u_c;
+    out float v_a; out float v_hot; out vec2 v_q;
     ${COMMON}
     void main() {
-      vec3 p; float size, a;
+      vec3 p, off = vec3(0.0); float size, a;
+      float i = float(gl_VertexID);
       v_hot = a_seed.y;
+      v_q = vec2(0.0);
       if (u_mode < 0.5) {
         float life = fract(a_seed.x + u_time * (0.10 + 0.14 * a_seed.y));
         float sway = sin(u_time * 1.3 + a_seed.x * 40.0) + 0.5 * sin(u_time * 3.1 + a_seed.z * 23.0);
@@ -197,22 +237,64 @@
         p = vec3((a_seed.z - 0.5) * 1.2 + 0.1 * sin(u_time * 2.0 + a_seed.x * 30.0), 0.25 + life * (0.6 + 0.5 * a_seed.y), 0.35);
         size = (14.0 + 12.0 * a_seed.y) * (0.5 + 0.5 * sin(life * 3.14159));
         a = sin(life * 3.14159);
-      } else {
-        float i = float(gl_VertexID), ang = u_time * 1.15 + i * TAU / max(u_count, 1.0);
+      } else if (u_mode < 3.5) {
+        float ang = u_time * 1.15 + i * TAU / max(u_count, 1.0);
         p = vec3(cos(ang) * 0.82, 0.02 + 0.2 * sin(u_time * 1.7 + i * 2.1), sin(ang) * 0.82);
         size = 15.0 + 4.0 * sin(u_time * 5.0 + i);
         a = 0.95 * smoothstep(0.05, 0.4, u_heat);
+      } else if (u_mode < 4.5) {
+        float ang = i * TAU / max(u_count, 1.0), far = 0.5 + 2.8 * u_age;
+        p = vec3(cos(ang) * far, -0.55, sin(ang) * far);
+        size = 9.0 * (1.0 - 0.5 * u_age);
+        a = (1.0 - u_age) * step(0.001, u_age);
+      } else if (u_mode < 5.5) {
+        p = vec3((a_seed.x - 0.5) * 3.4, 2.4 - 3.0 * fract(a_seed.y + u_age * 1.4), (a_seed.z - 0.5) * 1.8);
+        size = 4.0 + 5.0 * a_seed.z;
+        a = sin(u_age * 3.14159) * (0.6 + 0.4 * sin(u_time * 11.0 + i));
+      } else if (u_mode < 6.5) {
+        // Four corners of a disc that always faces the camera.
+        v_q = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
+        gl_Position = project(world(place(u_c)));
+        gl_Position.xy += v_q * u_rad * lens() * vec2(1.0, u_aspect);
+        gl_PointSize = 1.0;
+        v_a = u_gain;
+        return;
+      } else if (u_mode < 7.5) {
+        float life = fract(a_seed.x + u_time * (0.11 + 0.08 * a_seed.y));
+        float ang = a_seed.z * TAU + u_time * 0.5 + life * 2.0;
+        float far = 0.62 + 0.25 * sin(life * 3.14159) + 0.35 * u_age;
+        p = vec3(cos(ang) * far, -0.5 + life * 1.5, sin(ang) * far);
+        size = 6.0 + 6.0 * a_seed.y;
+        a = sin(life * 3.14159) * u_gain;
+      } else if (u_mode < 8.5) {
+        float life = fract(u_time * 0.28 + i / 3.0);
+        p = u_c;
+        off = vec3(0.1 + 0.34 * life + 0.04 * sin(life * 9.0), 0.12 + 0.6 * life, 0.0);
+        size = 18.0 + 20.0 * life;
+        a = sin(life * 3.14159) * u_gain;
+      } else {
+        vec3 home = vec3((a_seed.x - 0.5) * 4.2, 0.45 + 1.3 * a_seed.y, (a_seed.z - 0.5) * 2.0);
+        p = home + 0.35 * vec3(sin(u_time * 0.31 + i * 1.7), 0.5 * sin(u_time * 0.43 + i * 2.9), cos(u_time * 0.27 + i));
+        size = 8.0;
+        a = u_gain * (0.5 + 0.5 * sin(u_time * 1.9 + i * 4.1));
       }
-      gl_Position = project(place(p));
+      gl_Position = project(world(place(p)) + off);
       gl_PointSize = u_px * size;
       v_a = a;
     }`;
 
   const SPARK_FS = `#version 300 es
     precision highp float;
-    in float v_a; in float v_hot; out vec4 o;
+    in float v_a; in float v_hot; in vec2 v_q; out vec4 o;
     uniform float u_mode;
+    uniform vec3 u_tint;
     void main() {
+      if (u_mode > 5.5 && u_mode < 6.5) {
+        float g = max(1.0 - length(v_q), 0.0);
+        float a = v_a * g * g;
+        o = vec4(u_tint * a, a * 0.3);
+        return;
+      }
       vec2 q = (gl_PointCoord - 0.5) * 2.0;
       if (u_mode > 1.5 && u_mode < 2.5) {
         // A heart.
@@ -223,40 +305,270 @@
         o = vec4(vec3(1.0, 0.36, 0.45) * a, a);
         return;
       }
+      if (u_mode > 7.5 && u_mode < 8.5) {
+        // A letter z: two bars and the stroke between them.
+        vec2 z = vec2(q.x, -q.y) * 1.35;
+        float bars = step(abs(abs(z.y) - 0.62), 0.17) * step(abs(z.x), 0.72);
+        float stroke = step(abs(z.x - z.y * 0.9), 0.24) * step(abs(z.y), 0.62);
+        float a = v_a * max(bars, stroke);
+        o = vec4(vec3(0.86, 0.9, 1.0) * a, a);
+        return;
+      }
       float d = length(q);
       float a = v_a * (smoothstep(1.0, 0.2, d) * 0.6 + smoothstep(0.45, 0.0, d));
       vec3 col = mix(vec3(1.0, 0.45, 0.08), vec3(1.0, 0.85, 0.4), v_hot);
       col = mix(col, vec3(1.0, 0.98, 0.85), smoothstep(0.4, 0.0, d) * 0.7);
+      if (u_mode > 8.5) col = u_tint;
       o = vec4(col * a, a);
     }`;
 
-  function program(gl, vs, fs, attribute) {
-    const p = gl.createProgram();
-    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
-      const s = gl.createShader(type);
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-      gl.attachShader(p, s);
+  // The room: every piece is one instance of a box or of an ellipsoid. An
+  // instance carries its centre, its radii, its colour with a material number
+  // (i_col.a), and i_fx: how much it glows, its turn about the upright, and
+  // what drives the glow (0 always, 1 the lamps, 2 the fire, 3 today's progress).
+  const ROOM_VS = `#version 300 es
+    precision highp float;
+    in vec3 a_p;
+    in vec3 i_c; in vec3 i_r; in vec4 i_col; in vec4 i_fx;
+    uniform float u_kind;
+    out vec3 v_w; out vec3 v_n; out vec3 v_l; out vec4 v_col; out vec4 v_fx;
+    ${COMMON}
+    void main() {
+      vec3 unit;
+      if (u_kind < 0.5) {
+        float th = a_p.x * TAU, ph = (a_p.y - 0.5) * 3.14159;
+        unit = vec3(cos(ph) * cos(th), sin(ph), cos(ph) * sin(th));
+      } else {
+        unit = a_p * 2.0 - 1.0;
+      }
+      float c = cos(i_fx.y), s = sin(i_fx.y);
+      vec3 q = i_r * unit, n = unit / i_r;
+      v_w = i_c + vec3(c * q.x + s * q.z, q.y, -s * q.x + c * q.z);
+      v_n = vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z);
+      v_l = unit;
+      v_col = i_col;
+      v_fx = i_fx;
+      gl_Position = project(v_w);
+    }`;
+
+  // Materials: 0 plain, 1 the floor (planks and the rug), 2 the walls (window,
+  // lights, picture), 3 the fireplace, 4 the blanket, 5 a lamp shade, 6 the
+  // fireball toy, 7 a soft shadow on the floor.
+  // u_mood: how bright the room is, the lamps, the fire, and how golden.
+  const ROOM_FS = `#version 300 es
+    precision highp float;
+    in vec3 v_w; in vec3 v_n; in vec3 v_l; in vec4 v_col; in vec4 v_fx;
+    uniform float u_time, u_kind, u_level, u_glow;
+    uniform vec4 u_mood, u_nyro;
+    uniform vec3 u_eye;
+    uniform vec2 u_lamps;
+    out vec4 o;
+    const float TAU = 6.28318530718;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
     }
-    gl.bindAttribLocation(p, 0, attribute);
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    const cache = {};
-    const at = (name) => cache[name] || (cache[name] = gl.getUniformLocation(p, name));
-    return {
-      use: () => gl.useProgram(p),
-      f: (name, v) => gl.uniform1f(at(name), v),
-      v: (name, v) => (v.length === 2 ? gl.uniform2fv(at(name), v) : gl.uniform3fv(at(name), v)),
-    };
-  }
+    // Nyro's own flame colours, cold end to hot end.
+    vec3 fire(float h) {
+      vec3 col = mix(vec3(0.86, 0.1, 0.03), vec3(1.0, 0.42, 0.05), smoothstep(0.0, 0.4, h));
+      col = mix(col, vec3(1.0, 0.8, 0.25), smoothstep(0.35, 0.75, h));
+      return mix(col, vec3(1.0, 0.97, 0.8), smoothstep(0.78, 1.0, h) * 0.6);
+    }
+    float reach(vec3 at, vec3 n, float fall) {
+      vec3 d = at - v_w;
+      float f = dot(n, normalize(d)) * 0.5 + 0.5;
+      return f * f / (1.0 + dot(d, d) * fall);
+    }
+    void main() {
+      vec3 n = u_kind < 0.5 ? normalize(v_n) : normalize(cross(dFdx(v_w), dFdy(v_w)));
+      if (dot(n, u_eye - v_w) < 0.0) n = -n;
+      int m = int(v_col.a + 0.5);
+      if (m == 7) {
+        float a = v_fx.x * (1.0 - smoothstep(0.2, 1.0, length(v_l.xz)));
+        o = vec4(0.0, 0.0, 0.0, a);
+        return;
+      }
+      vec3 c = v_col.rgb, glow = vec3(0.0);
+      float drive = v_fx.z < 0.5 ? 1.0 : v_fx.z < 1.5 ? u_mood.y : v_fx.z < 2.5 ? u_mood.z : u_glow;
+      float self = v_fx.x * drive;
+
+      if (m == 1 && n.y > 0.5) {
+        // Planks along the room, each row cut at its own places.
+        vec2 q = v_w.xz;
+        float row = q.y / 0.26, id = floor(row);
+        float along = q.x / 1.3 + hash(vec2(id, 7.0)) * 3.0;
+        c = mix(vec3(0.33, 0.2, 0.12), vec3(0.5, 0.32, 0.19), hash(vec2(id, floor(along))));
+        c *= 0.9 + 0.1 * noise(vec2(q.x * 5.0, q.y * 60.0));
+        float seam = min(min(fract(row), 1.0 - fract(row)) * 0.26, min(fract(along), 1.0 - fract(along)) * 1.3);
+        c *= mix(0.68, 1.0, smoothstep(0.0, 0.012, seam));
+        // The rug: rings around a flame-coloured middle.
+        vec2 r = (q - vec2(0.1, 0.25)) / vec2(0.98, 0.62);
+        float d = length(r);
+        vec3 rug = mix(vec3(0.6, 0.2, 0.19), vec3(0.88, 0.74, 0.55), step(0.5, fract(d * 3.0 - 0.25)));
+        rug = mix(rug, vec3(0.95, 0.6, 0.2), step(d, 0.17));
+        rug *= 0.9 + 0.1 * noise(q * 70.0);
+        c = mix(c, rug, 1.0 - smoothstep(0.97, 1.0, d));
+        if (u_level > 3.5) {
+          float trim = 1.0 - smoothstep(0.0, 0.03, abs(d - 0.93));
+          glow += vec3(1.0, 0.78, 0.3) * trim * 0.35 * (0.6 + 0.4 * sin(u_time * 2.0 + atan(r.y, r.x) * 6.0));
+        }
+      } else if (m == 2) {
+        float back = step(0.5, abs(n.z));
+        vec2 q = mix(vec2(v_w.z, v_w.y), v_w.xy, back);
+        c = v_col.rgb * (0.94 + 0.06 * step(0.5, fract(q.x / 0.24)));
+        // Wood panelling below a rail.
+        vec3 panel = vec3(0.3, 0.19, 0.13) * (0.88 + 0.12 * step(0.03, abs(fract(q.x / 0.5) - 0.5)));
+        c = mix(c, panel, 1.0 - smoothstep(0.5, 0.51, q.y));
+        c = mix(c, vec3(0.2, 0.13, 0.09), 1.0 - smoothstep(0.012, 0.02, abs(q.y - 0.52)));
+        if (back > 0.5) {
+          // The window: night sky, stars, a crescent moon.
+          vec2 w = q - vec2(-0.2, 1.3);
+          vec2 bx = abs(w) - vec2(0.46, 0.44);
+          float sd = length(max(bx, 0.0)) + min(max(bx.x, bx.y), 0.0);
+          if (sd < 0.06) {
+            c = vec3(0.42, 0.26, 0.16);
+            if (sd < 0.0 && abs(w.x) > 0.014 && abs(w.y) > 0.014) {
+              vec3 sky = mix(vec3(0.13, 0.15, 0.36), vec3(0.04, 0.05, 0.16), smoothstep(-0.44, 0.44, w.y));
+              vec2 cell = floor(w * 24.0);
+              float star = step(0.9, hash(cell)) * (1.0 - smoothstep(0.08, 0.2, length(fract(w * 24.0) - 0.5)));
+              sky += vec3(0.9, 0.92, 1.0) * star * (0.55 + 0.45 * sin(u_time * 2.0 + hash(cell + 3.0) * 40.0));
+              vec2 mo = w - vec2(0.2, 0.2);
+              float moon = (1.0 - smoothstep(0.1, 0.11, length(mo))) * smoothstep(0.085, 0.1, length(mo - vec2(0.05, 0.035)));
+              sky += vec3(1.0, 0.96, 0.8) * moon + vec3(0.5, 0.55, 0.8) * 0.3 * exp(-length(mo) * 8.0);
+              if (u_level > 3.5) {
+                float band = noise(vec2(w.x * 4.0 + u_time * 0.2, u_time * 0.1));
+                sky += vec3(0.15, 0.7, 0.5) * 0.5 * smoothstep(0.25, 0.0, abs(w.y + 0.1 - 0.3 * (band - 0.5)));
+              }
+              c = vec3(0.0);
+              glow += sky;
+            }
+          }
+          if (u_level > 0.5) {
+            // A string of lights, from the first level up.
+            float sag = 1.96 + 0.045 * cos(q.x * TAU / 1.1);
+            c = mix(c, vec3(0.1), 0.7 * (1.0 - smoothstep(0.004, 0.009, abs(q.y - sag - 0.025))));
+            float id = floor(q.x / 0.22);
+            vec2 b = vec2((fract(q.x / 0.22) - 0.5) * 0.22, q.y - sag);
+            float bulb = 1.0 - smoothstep(0.018, 0.03, length(b));
+            float on = (0.55 + 0.45 * sin(u_time * 1.6 + id * 2.4)) * (0.3 + 0.7 * u_mood.y);
+            vec3 tint = fire(0.3 + 0.55 * hash(vec2(id, 1.0)));
+            c = mix(c, tint * 0.4, bulb);
+            glow += tint * on * (bulb + 0.25 * exp(-length(b) * 28.0));
+          }
+          if (u_level > 2.5) {
+            // A portrait of a flame, from the fourth level up.
+            vec2 pc = q - vec2(0.56, 1.36);
+            vec2 pb = abs(pc) - vec2(0.14, 0.18);
+            float ps = max(pb.x, pb.y);
+            if (ps < 0.028) {
+              c = vec3(0.72, 0.52, 0.2);
+              if (ps < 0.0) {
+                c = vec3(0.15, 0.12, 0.22);
+                float body = length(vec2(pc.x * (1.0 + 9.0 * smoothstep(-0.06, 0.16, pc.y)), pc.y + 0.04));
+                c = mix(c, vec3(1.0, 0.56, 0.08), 1.0 - smoothstep(0.075, 0.085, body));
+                c = mix(c, vec3(1.0, 0.9, 0.5), 1.0 - smoothstep(0.03, 0.04, length(pc + vec2(0.0, 0.06))));
+              }
+            }
+          }
+        }
+      } else if (m == 3) {
+        // Bricks, and on the front the arch with the fire in it.
+        float front = step(0.5, n.z);
+        vec2 q = mix(vec2(v_w.z, v_w.y), vec2(v_w.x - 1.35, v_w.y), max(front, step(0.5, -n.z)));
+        float row = floor(q.y / 0.09);
+        vec2 bq = vec2(q.x / 0.2 + 0.5 * mod(row, 2.0), q.y / 0.09);
+        vec2 bf = fract(bq);
+        float mortar = min(min(bf.x, 1.0 - bf.x) * 2.2, min(bf.y, 1.0 - bf.y));
+        c = mix(vec3(0.3, 0.27, 0.27), v_col.rgb * (0.82 + 0.36 * hash(floor(bq))), smoothstep(0.03, 0.1, mortar));
+        vec2 a = vec2(abs(q.x), q.y);
+        float arch = a.y < 0.36 ? a.x - 0.3 : length(vec2(a.x, a.y - 0.36)) - 0.3;
+        if (front > 0.5 && arch < 0.035 && q.y < 0.75) {
+          c = vec3(0.22, 0.2, 0.22);
+          if (arch < 0.0) {
+            float lit = u_mood.z;
+            c = vec3(0.05, 0.035, 0.04);
+            glow += vec3(1.0, 0.36, 0.08) * 0.22 * lit * (1.0 - q.y / 0.66);
+            float f = 0.6 * noise(vec2(q.x * 9.0, q.y * 7.0 - u_time * 2.6)) + 0.4 * noise(vec2(q.x * 17.0 + 3.0, q.y * 13.0 - u_time * 4.0));
+            float top = (0.14 + 0.36 * min(lit, 1.3)) * (1.0 - a.x * a.x / 0.075);
+            float y = q.y - 0.05;
+            float flame = smoothstep(0.0, 0.1, top * (0.5 + f) - y) * step(0.0, y);
+            float h = clamp(1.0 - y / max(top, 0.01) + (f - 0.5) * 0.7, 0.0, 1.0);
+            glow += fire(h) * flame * (0.3 + 0.8 * lit);
+            float logs = 1.0 - smoothstep(0.85, 1.0, length(vec2(q.x / 0.21, (q.y - 0.04) / 0.045)));
+            c = mix(c, vec3(0.16, 0.09, 0.05), logs);
+            glow += vec3(1.0, 0.3, 0.05) * logs * 0.3 * lit * (0.5 + 0.5 * noise(vec2(q.x * 30.0, u_time * 3.0)));
+          }
+        }
+      } else if (m == 4) {
+        c *= 0.82 + 0.3 * step(0.5, fract(v_l.x * 2.2 + v_l.z * 2.2 + 0.25));
+      } else if (m == 5) {
+        float on = v_w.x < 0.0 ? u_lamps.x : u_lamps.y;
+        c *= (0.22 + 1.0 * on) * (0.8 + 0.2 * (1.0 - v_l.y));
+        self = 1.0;
+      } else if (m == 6) {
+        c = fire(0.4 + 0.55 * noise(v_l.xy * 3.0 + u_time * 1.5)) * (0.45 + 0.55 * u_glow);
+        self = 1.0;
+      }
+
+      // Light: the night in the room, a golden key light once Nyro is up, the
+      // fire, the two lamps, and Nyro's own glow.
+      vec3 light = mix(vec3(0.27, 0.31, 0.52), vec3(0.6, 0.5, 0.42), u_mood.w) * u_mood.x * (0.7 + 0.3 * n.y);
+      light += vec3(1.0, 0.92, 0.78) * 0.5 * u_mood.w * (dot(n, normalize(vec3(0.2, 0.8, 0.55))) * 0.5 + 0.5);
+      float flick = 0.82 + 0.18 * noise(vec2(u_time * 6.0, 2.0));
+      light += vec3(1.0, 0.5, 0.2) * 1.5 * u_mood.z * flick * reach(vec3(1.35, 0.4, -0.5), n, 0.6);
+      light += vec3(1.0, 0.76, 0.45) * (u_lamps.x * reach(vec3(-1.95, 0.98, 0.5), n, 1.0) + u_lamps.y * reach(vec3(2.0, 0.98, -0.15), n, 1.0));
+      light += vec3(1.0, 0.55, 0.18) * u_nyro.w * reach(u_nyro.xyz, n, 2.4);
+      o = vec4(mix(c * light, c, clamp(self, 0.0, 1.0)) + glow, 1.0);
+    }`;
 
   const clamp01 = (v) => Math.min(1, Math.max(0, v));
+  const within = (v, limit) => Math.max(-limit, Math.min(limit, v));
+  const mix = (a, b, k) => a + (b - a) * k;
+  const ease = (u) => u * u * (3 - 2 * u);
+  const TAU = Math.PI * 2;
+  // The shortest way round from one heading to another.
+  const around = (a) => a - TAU * Math.round(a / TAU);
   const FOOT = [0.13, 0.07, 0.16], ARM = [0.1, 0.075, 0.08];
   const HOP_SECONDS = 0.8, SPARKS = 72, BURST = 40, HEARTS = 9;
-  const TAU = Math.PI * 2;
-  // The moves Nyro makes on its own, and how long each lasts.
-  const ACTS = { wave: 1.6, peek: 2.2, bounce: 1.1, stretch: 1.5, cheer: 1.4 };
+
+  // Alone, the camera is where it always was. In the room it stands further
+  // back with a longer lens and looks down a little, so the floor reads.
+  const SOLO = { view: [4, 0, 0], lens: [3.2, 0.72], scale: 1 };
+  const HOME = { view: [8, 0.3, 0.7], lens: [5.7, 1.68], scale: 0.6 };
+  const SIZE = HOME.scale, GIRTH = 0.24;
+  const BOUNDS = { x: 2.0, back: -0.85, front: 1.1 };
+  // In bed: where the feet go, and how far Nyro leans over onto the pillow.
+  const BED = { x: -1.1, y: 0.4, z: -0.58, side: [-0.42, -0.5], lie: 1.15 };
+  const START = [0.1, 0.35], TOY_HOME = [0.55, 0.66, -0.4];
+  // What can be clicked: where it is, how wide the click may land, where Nyro stands for it.
+  const SPOTS = {
+    bowl: { at: [-0.6, 0.07, 0.9], r: 0.2, stand: [-0.6, 0.58] },
+    cushion: { at: [0.9, 0.08, 0.72], r: 0.27, stand: [0.42, 0.72] },
+    lampL: { at: [-1.95, 0.92, 0.5], r: 0.22, stand: [-1.5, 0.62] },
+    lampR: { at: [2.0, 0.92, -0.15], r: 0.22, stand: [1.55, 0.05] },
+    plant: { at: [1.9, 0.36, 0.8], r: 0.3, stand: [1.42, 0.8] },
+    shelf: { at: [-1.45, 1.38, -1.1], r: 0.42, stand: [-0.42, -0.3] },
+    bed: { at: [-1.4, 0.38, -0.6], r: 0.6, stand: BED.side },
+    fire: { at: [1.35, 0.42, -0.9], r: 0.55, stand: [1.3, -0.3] },
+    window: { at: [-0.2, 1.3, -1.25], r: 0.5, stand: [-0.2, -0.7] },
+  };
+  const RANK = { idle: 0, auto: 1, interact: 2, celebrate: 3, wake: 4, sleep: 5 };
+  // What a pose is made of, and where each part rests. A state asks for other
+  // values frame by frame; the pose moves towards them at the rates below.
+  const REST = {
+    open: 1, lid: 0, doze: 0, smile: 0, joy: 0, squint: 0, blush: 0, squash: 1, roll: 0, pitch: 0, peek: 0,
+    armL: 0, armR: 0, armOut: 0, wave: 0, cheer: 0, sit: 0, lift: 0, energy: 1, sway: 1, gaze: 1, tuck: 0, dim: 0, perch: 0,
+  };
+  const RATE = { dim: 1.1, energy: 2, tuck: 3, lift: 9 };
+  // A slow device steps down: pixel ratio cap, flame shells, particle counts.
+  const TIERS = [
+    { dpr: 2, shells: [3, 2, 1], part: 1, flies: 12, motes: 16 },
+    { dpr: 1.5, shells: [3, 2, 1], part: 0.5, flies: 6, motes: 8 },
+    { dpr: 1, shells: [3, 1], part: 0.5, flies: 0, motes: 0 },
+  ];
+  const STALE_MS = 10 * 60 * 1000;
 
   // One hop, progress 0..1: crouch, leap with a stretch, land with a squash.
   function hopPose(p, height) {
@@ -269,106 +581,743 @@
     return { lift: 0, squash: 1 - 0.12 * (1 - c) * Math.cos(c * Math.PI * 1.5) };
   }
 
+  // The pieces of the room for this level, as instances, and what blocks the way.
+  function furnish(level) {
+    const boxes = [], balls = [], shades = [], blocks = [];
+    const piece = (list) => (c, r, col, o = {}) => {
+      const it = [...c, ...r, ...col, o.mat || 0, o.glow || 0, o.yaw || 0, o.drive || 0, 0];
+      list.push(it);
+      return it;
+    };
+    const box = piece(boxes), ball = piece(balls);
+    const shade = (x, z, rx, rz, dark) => piece(shades)([x, 0.004, z], [rx, 0.004, rz], [0, 0, 0], { mat: 7, glow: dark });
+    const wood = [0.46, 0.28, 0.16], dark = [0.3, 0.19, 0.12], wall = [0.33, 0.25, 0.38];
+
+    box([0, -0.1, 2.3], [9, 0.1, 3.7], wood, { mat: 1 });
+    box([0, 3, -1.4], [9, 3, 0.15], wall, { mat: 2 });
+    box([-5.55, 3, 2.3], [3, 3, 3.7], wall, { mat: 2 });
+    box([5.55, 3, 2.3], [3, 3, 3.7], wall, { mat: 2 });
+
+    // The bed, in the back on the left.
+    box([-1.42, 0.11, -0.6], [0.66, 0.11, 0.44], wood);
+    box([-2.07, 0.36, -0.6], [0.05, 0.36, 0.46], wood);
+    box([-0.77, 0.2, -0.6], [0.04, 0.2, 0.46], wood);
+    ball([-1.42, 0.24, -0.6], [0.64, 0.1, 0.43], [0.86, 0.81, 0.73]);
+    ball([-1.8, 0.37, -0.6], [0.2, 0.08, 0.32], [0.97, 0.94, 0.88]);
+    const blanket = ball([-1.1, 0.3, -0.58], [0.36, 0.09, 0.44], [0.3, 0.6, 0.64], { mat: 4 });
+    shade(-1.42, -0.52, 0.86, 0.62, 0.5);
+    blocks.push({ box: [-2.3, -0.7, -1.4, -0.12] });
+
+    // The fireplace, in the back on the right.
+    box([1.35, 0.5, -1.08], [0.56, 0.5, 0.17], [0.56, 0.3, 0.24], { mat: 3 });
+    box([1.35, 3.5, -1.16], [0.46, 2.5, 0.1], [0.56, 0.3, 0.24], { mat: 3 });
+    box([1.35, 1.035, -1.05], [0.64, 0.035, 0.22], dark);
+    box([1.35, 0.02, -0.78], [0.62, 0.02, 0.16], [0.36, 0.34, 0.38]);
+    ball([1.02, 1.12, -1.03], [0.06, 0.055, 0.06], [0.25, 0.55, 0.32]);
+    box([1.02, 1.085, -1.03], [0.04, 0.02, 0.04], [0.7, 0.38, 0.25]);
+    ball([1.62, 1.15, -1.03], [0.085, 0.085, 0.03], [0.9, 0.86, 0.76]);
+    blocks.push({ box: [0.7, 2.0, -1.4, -0.6] });
+
+    // The shelf over the bed, with books and a vase.
+    box([-1.45, 1.26, -1.14], [0.46, 0.022, 0.11], dark);
+    box([-1.76, 1.385, -1.14], [0.03, 0.1, 0.08], [0.62, 0.2, 0.18]);
+    box([-1.69, 1.37, -1.14], [0.03, 0.085, 0.08], [0.2, 0.32, 0.58]);
+    box([-1.62, 1.38, -1.14], [0.03, 0.095, 0.08], [0.24, 0.5, 0.3]);
+    ball([-1.36, 1.37, -1.14], [0.055, 0.09, 0.055], [0.82, 0.72, 0.52]);
+
+    // Two lamps.
+    for (const [x, z] of [[-1.95, 0.5], [2.0, -0.15]]) {
+      box([x, 0.44, z], [0.016, 0.44, 0.016], [0.2, 0.18, 0.2]);
+      ball([x, 0.02, z], [0.1, 0.025, 0.1], [0.2, 0.18, 0.2]);
+      ball([x, 0.98, z], [0.16, 0.13, 0.16], [1.0, 0.8, 0.5], { mat: 5 });
+      shade(x, z, 0.17, 0.17, 0.4);
+      blocks.push({ at: [x, z], r: 0.1 });
+    }
+
+    // The plant, in a pot.
+    box([1.9, 0.1, 0.8], [0.11, 0.1, 0.11], [0.7, 0.38, 0.25]);
+    const leaves = [
+      ball([1.82, 0.38, 0.8], [0.09, 0.18, 0.06], [0.2, 0.5, 0.28], { yaw: 0.5 }),
+      ball([1.98, 0.4, 0.82], [0.09, 0.2, 0.06], [0.24, 0.56, 0.3], { yaw: -0.6 }),
+      ball([1.9, 0.5, 0.76], [0.07, 0.24, 0.07], [0.18, 0.46, 0.26]),
+      ball([1.88, 0.32, 0.88], [0.1, 0.12, 0.07], [0.28, 0.6, 0.34], { yaw: 1.2 }),
+    ];
+    shade(1.9, 0.8, 0.26, 0.24, 0.45);
+    blocks.push({ at: [1.9, 0.8], r: 0.2 });
+
+    // The cushion, the treat bowl, and the fireball that floats about.
+    ball([0.9, 0.07, 0.72], [0.27, 0.07, 0.23], [0.76, 0.3, 0.36]);
+    shade(0.9, 0.72, 0.33, 0.28, 0.4);
+    ball([-0.6, 0.05, 0.9], [0.15, 0.06, 0.15], [0.26, 0.44, 0.7]);
+    ball([-0.6, 0.085, 0.9], [0.11, 0.04, 0.11], [1.0, 0.62, 0.2], { glow: 0.9, drive: 3 });
+    shade(-0.6, 0.9, 0.2, 0.19, 0.4);
+    blocks.push({ at: [-0.6, 0.9], r: 0.15 });
+    const toy = ball(TOY_HOME, [0.085, 0.085, 0.085], [1, 0.6, 0.2], { mat: 6 });
+    const toyShade = shade(TOY_HOME[0], TOY_HOME[2], 0.12, 0.12, 0.25);
+    const nyroShade = shade(0, 0, 0.3, 0.26, 0.45);
+
+    // What the levels add: a cup on the shelf, then candles on the mantel.
+    // (The string of lights, the portrait and the aurora are painted on the wall.)
+    if (level >= 2) {
+      box([-1.14, 1.3, -1.14], [0.04, 0.018, 0.04], dark);
+      ball([-1.14, 1.39, -1.14], [0.05, 0.07, 0.05], [1.0, 0.78, 0.28], { glow: 0.7, drive: 3 });
+    }
+    if (level >= 3) {
+      for (const x of [1.25, 1.42]) {
+        box([x, 1.12, -0.98], [0.016, 0.05, 0.016], [0.92, 0.88, 0.8]);
+        ball([x, 1.195, -0.98], [0.016, 0.03, 0.016], [1.0, 0.75, 0.3], { glow: 1, drive: 2 });
+      }
+    }
+    return { boxes, balls, shades, blocks, blanket, leaves, toy, toyShade, nyroShade };
+  }
+
+  function program(gl, vs, fs, attributes) {
+    const p = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      gl.attachShader(p, s);
+      gl.deleteShader(s);
+    }
+    attributes.forEach((name, i) => gl.bindAttribLocation(p, i, name));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const cache = {};
+    const at = (name) => cache[name] || (cache[name] = gl.getUniformLocation(p, name));
+    return {
+      use: () => gl.useProgram(p),
+      f: (name, v) => gl.uniform1f(at(name), v),
+      v: (name, v) => gl[`uniform${v.length}fv`](at(name), v),
+      drop: () => gl.deleteProgram(p),
+    };
+  }
+
+  const live = new Set();
+  // Where Nyro stood when the dashboard was last swapped out, so it does not jump back.
+  let lastSpot = null;
+
   function streakPet(host) {
     const canvas = host.querySelector("canvas");
     const gl = canvas.getContext("webgl2", { antialias: true, alpha: true });
     if (!gl) throw new Error("no webgl2");
-    const mesh = program(gl, VS, FS, "a_uv");
-    const sparks = program(gl, SPARK_VS, SPARK_FS, "a_seed");
-
-    const U = 56, V = 48, uv = [], idx = [];
-    for (let j = 0; j <= V; j++) for (let i = 0; i <= U; i++) uv.push(i / U, j / V);
-    for (let j = 0; j < V; j++) for (let i = 0; i < U; i++) {
-      const a = j * (U + 1) + i, b = a + 1, c = a + U + 1, d = c + 1;
-      idx.push(a, c, b, b, c, d);
-    }
-    const meshVao = gl.createVertexArray();
-    gl.bindVertexArray(meshVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uv), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
-
-    const seeds = new Float32Array(SPARKS * 3);
-    for (let i = 0; i < seeds.length; i++) seeds[i] = ((Math.sin(i * 127.1 + 11.7) * 43758.5453) % 1) * 0.5 + 0.5;
-    const sparkVao = gl.createVertexArray();
-    gl.bindVertexArray(sparkVao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, seeds, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-
+    const room = host.hasAttribute("data-room");
+    const locked = host.dataset.locked === "1";
+    const cam = room ? HOME : SOLO;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const heat = clamp01(Number(host.dataset.heat) || 0);
     const level = Math.max(0, Math.min(4, Math.round(Number(host.dataset.level) || 0)));
+    const stage = host.closest(".pet-stage") || host;
+    const home = room ? furnish(level) : null;
+    const listeners = new AbortController();
+    const on = (target, type, fn) => target.addEventListener(type, fn, { signal: listeners.signal });
+
+    // ---- What the browser remembers between renders ----
+    let aura = true, wasLocked = false, leveledUp = false, warmer = false, before = heat;
+    try { aura = localStorage.getItem("nyroAura") !== "off"; } catch (err) { /* on without storage */ }
+    try {
+      if (host.dataset.locked !== undefined) {
+        wasLocked = sessionStorage.getItem("nyroLocked") === "1";
+        sessionStorage.setItem("nyroLocked", locked ? "1" : "0");
+      }
+      if (host.closest("[data-pet-remember]")) {
+        const saved = sessionStorage.getItem("nyroHeat");
+        if (saved !== null) { before = Number(saved) || 0; warmer = heat > before + 0.01; }
+        sessionStorage.setItem("nyroHeat", String(heat));
+      }
+    } catch (err) { /* works without storage */ }
+    try {
+      if (host.dataset.level !== undefined && host.dataset.locked !== undefined) {
+        const seen = localStorage.getItem("nyroLevel");
+        leveledUp = seen !== null && level > Number(seen);
+        localStorage.setItem("nyroLevel", String(level));
+      }
+    } catch (err) { /* works without storage */ }
+    const waking = room && !locked && wasLocked && !still;
+
+    // ---- GL resources, built again after a lost context ----
+    let mesh, sparks, rooms, meshVao, sparkVao, boxVao, ballVao, shadeVao, instances, packed, count = 0;
+    let owned = [];
+    const grid = (U, V) => {
+      const uv = [], idx = [];
+      for (let j = 0; j <= V; j++) for (let i = 0; i <= U; i++) uv.push(i / U, j / V);
+      for (let j = 0; j < V; j++) for (let i = 0; i < U; i++) {
+        const a = j * (U + 1) + i, b = a + 1, c = a + U + 1, d = c + 1;
+        idx.push(a, c, b, b, c, d);
+      }
+      return { points: new Float32Array(uv), size: 2, idx: new Uint16Array(idx) };
+    };
+    const BODY = grid(56, 48), BALL = grid(24, 14);
+    const CUBE = {
+      points: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1]), size: 3,
+      idx: new Uint16Array([0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]),
+    };
+    const buffer = (target, data, usage) => {
+      const b = gl.createBuffer();
+      owned.push(() => gl.deleteBuffer(b));
+      gl.bindBuffer(target, b);
+      gl.bufferData(target, data, usage);
+      return b;
+    };
+    // A vertex array over one shape; `first` points it at its run of instances.
+    const shapeVao = (shape, first) => {
+      const vao = gl.createVertexArray();
+      owned.push(() => gl.deleteVertexArray(vao));
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, shape.vbo || (shape.vbo = buffer(gl.ARRAY_BUFFER, shape.points, gl.STATIC_DRAW)));
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, shape.size, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, shape.ibo || (shape.ibo = buffer(gl.ELEMENT_ARRAY_BUFFER, shape.idx, gl.STATIC_DRAW)));
+      if (first !== undefined) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, instances);
+        [[3, 0], [3, 12], [4, 24], [4, 40]].forEach(([n, at], i) => {
+          gl.enableVertexAttribArray(i + 1);
+          gl.vertexAttribPointer(i + 1, n, gl.FLOAT, false, 56, first * 56 + at);
+          gl.vertexAttribDivisor(i + 1, 1);
+        });
+      }
+      return vao;
+    };
+    function build() {
+      owned = [];
+      for (const shape of [BODY, BALL, CUBE]) { shape.vbo = null; shape.ibo = null; }
+      mesh = program(gl, VS, FS, ["a_uv"]);
+      sparks = program(gl, SPARK_VS, SPARK_FS, ["a_seed"]);
+      owned.push(mesh.drop, sparks.drop);
+      meshVao = shapeVao(BODY);
+      const seeds = new Float32Array(SPARKS * 3);
+      for (let i = 0; i < seeds.length; i++) seeds[i] = ((Math.sin(i * 127.1 + 11.7) * 43758.5453) % 1) * 0.5 + 0.5;
+      sparkVao = gl.createVertexArray();
+      owned.push(() => gl.deleteVertexArray(sparkVao));
+      gl.bindVertexArray(sparkVao);
+      buffer(gl.ARRAY_BUFFER, seeds, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      if (!room) return;
+      rooms = program(gl, ROOM_VS, ROOM_FS, ["a_p", "i_c", "i_r", "i_col", "i_fx"]);
+      owned.push(rooms.drop);
+      count = home.boxes.length + home.balls.length + home.shades.length;
+      packed = new Float32Array(count * 14);
+      instances = buffer(gl.ARRAY_BUFFER, packed, gl.DYNAMIC_DRAW);
+      boxVao = shapeVao(CUBE, 0);
+      ballVao = shapeVao(BALL, home.boxes.length);
+      shadeVao = shapeVao(BALL, home.boxes.length + home.balls.length);
+      gl.bindVertexArray(null);
+    }
+    build();
+
+    // ---- State ----
     const s = {
-      time: 0, age: still ? 1 : 0, heat, visible: true,
+      time: 0, age: still ? 1 : 0, heat, visible: true, wake: 0, hover: false,
+      x: START[0], y: 0, z: START[1], face: 0, speed: 0, stride: 0, walking: false,
       turn: 0, tilt: 0, spinV: 0, lean: 0, look: [0, 0], lookTo: [0, 0],
-      hop: -1, spin: false, high: 1, nextHop: 1.2, drag: null, moved: 0,
-      act: "", actT: 0, nextAct: 3, cheerSoon: false, burst: -1, love: -1, petting: 0, wake: 0, hover: false,
+      press: null, drag: null, moved: 0, carrying: false, carryTo: START, petting: 0,
+      burst: -1, love: -1, ring: -1, rain: -1, pulse: 0, flare: 0, rustle: 0, shh: 0,
+      toy: TOY_HOME.slice(), toyTo: TOY_HOME, lamps: [1, 1], lampNow: [1, 1],
+    };
+    const want = { ...REST }, pose = { ...REST };
+    // What a state sets straight, with no smoothing: a hop's arc.
+    const jolt = { lift: 0, squash: 1, spin: 0, air: 0 };
+    const mood = { amb: 1, lamp: 1, fire: 1, gold: 1, glow: 1 };
+    let now = { name: "idle", run: null };
+    let tier = 0, lost = false, sayTimer = 0;
+
+    // ---- The camera, the same sums as project() in the shaders ----
+    const view = () => {
+      const [dist, tilt, look] = cam.view;
+      const aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1);
+      return { dist, look, c: Math.cos(tilt), s: Math.sin(tilt), aspect, sx: cam.lens[0] / Math.max(aspect, cam.lens[1]) };
+    };
+    // A point in the room, as canvas pixels and the pixels one unit covers there.
+    function toScreen(x, y, z) {
+      const v = view(), yy = y - v.look;
+      const w = v.dist - (v.s * yy + v.c * z);
+      return {
+        x: (x * v.sx / w * 0.5 + 0.5) * canvas.clientWidth,
+        y: (0.5 - (v.c * yy - v.s * z) * v.sx * v.aspect / w * 0.5) * canvas.clientHeight,
+        unit: v.sx / w * 0.5 * canvas.clientWidth,
+      };
+    }
+    // The point on the floor under a canvas pixel.
+    function toFloor(px, py) {
+      const v = view();
+      const nx = (px / canvas.clientWidth) * 2 - 1, ny = 1 - (py / canvas.clientHeight) * 2;
+      const dy = ny / (v.sx * v.aspect);
+      const down = v.c * dy - v.s, deep = -v.s * dy - v.c;
+      if (down > -0.01) return null;
+      const t = -(v.s * v.dist + v.look) / down;
+      return [nx / v.sx * t, v.c * v.dist + deep * t];
+    }
+    const nyroOnScreen = () => toScreen(s.x, s.y + 0.27 + (jolt.lift + pose.lift) * SIZE, s.z);
+
+    // ---- Walking: stay inside the room, and out of the furniture ----
+    function free(x, z) {
+      let hit = null;
+      x = within(x, BOUNDS.x);
+      z = Math.max(BOUNDS.back, Math.min(BOUNDS.front, z));
+      for (const b of home.blocks) {
+        let nx, nz, gap;
+        if (b.box) {
+          const cx = Math.max(b.box[0], Math.min(b.box[1], x)), cz = Math.max(b.box[2], Math.min(b.box[3], z));
+          nx = x - cx; nz = z - cz;
+          if (!nx && !nz) {
+            // Inside: leave by the nearest side that leads back into the room.
+            const right = b.box[1] - x, front = b.box[3] - z;
+            if (right < front && b.box[1] < BOUNDS.x) { x = b.box[1] + GIRTH; hit = [1, 0]; } else { z = b.box[3] + GIRTH; hit = [0, 1]; }
+            continue;
+          }
+          gap = GIRTH;
+        } else {
+          nx = x - b.at[0]; nz = z - b.at[1];
+          gap = GIRTH + b.r;
+        }
+        const d = Math.hypot(nx, nz);
+        if (d < gap) { x += nx / d * (gap - d); z += nz / d * (gap - d); hit = [nx / d, nz / d]; }
+      }
+      return [x, z, hit];
+    }
+    function freeSpot() {
+      for (let i = 0; i < 8; i++) {
+        const x = (Math.random() * 2 - 1) * (BOUNDS.x - 0.2), z = mix(BOUNDS.back + 0.1, BOUNDS.front - 0.1, Math.random());
+        const [fx, fz, hit] = free(x, z);
+        if (!hit) return [fx, fz];
+      }
+      return START;
+    }
+
+    // ---- The parts states are written from ----
+    // Each is a generator: `yield` waits for the next frame and gives its seconds.
+    function* pause(seconds, each) {
+      for (let t = 0; t < seconds; t += yield) if (each) each(t / seconds, t);
+    }
+    // Turn, speed up, slow down on arrival, and slide round what is in the way.
+    function* walkTo(x, z, speed, each) {
+      let stuck = 0, t = 0;
+      for (;;) {
+        const dx = x - s.x, dz = z - s.z, far = Math.hypot(dx, dz);
+        if (far < 0.05 || stuck > 1 || t > 12) break;
+        want.sway = 0; want.gaze = 0.3;
+        if (each) each();
+        const dt = yield;
+        t += dt;
+        const off = around(Math.atan2(dx, dz) - s.face);
+        s.face += within(off, dt * 6);
+        const lined = Math.max(0, Math.cos(off));
+        const top = Math.min(speed, Math.sqrt(4 * far) + 0.1) * lined * lined;
+        s.speed += within(top - s.speed, dt * (top < s.speed ? 5 : 2.2));
+        s.walking = true;
+        const pace = s.speed * dt, px = s.x, pz = s.z;
+        let [nx, nz, hit] = free(s.x + Math.sin(s.face) * pace, s.z + Math.cos(s.face) * pace);
+        if (hit) {
+          // Blocked: step along the edge, on the side the goal is on.
+          const side = (-hit[1] * dx + hit[0] * dz) < 0 ? -1 : 1;
+          [nx, nz] = free(nx - hit[1] * side * pace, nz + hit[0] * side * pace);
+        }
+        s.x = nx; s.z = nz;
+        s.stride += pace * 14;
+        stuck = Math.hypot(s.x - px, s.z - pz) < pace * 0.25 ? stuck + dt : 0;
+      }
+    }
+    function* turnTo(heading, each) {
+      for (let t = 0; t < 2; ) {
+        const off = around(heading - s.face);
+        if (Math.abs(off) < 0.04) break;
+        want.sway = 0;
+        if (each) each();
+        const dt = yield;
+        t += dt;
+        s.face += within(off, dt * 5);
+      }
+    }
+    const facing = (x, z) => Math.atan2(x - s.x, z - s.z);
+    // One leap from here to there, over anything.
+    function* hopTo(x, y, z, seconds, height, each) {
+      const x0 = s.x, y0 = s.y, z0 = s.z;
+      yield* pause(seconds, (u) => {
+        const e = ease(u);
+        s.x = mix(x0, x, e); s.y = mix(y0, y, e); s.z = mix(z0, z, e);
+        jolt.lift = height * 4 * u * (1 - u);
+        jolt.squash = 1 + 0.12 * Math.sin(Math.PI * u);
+        jolt.air = Math.sin(Math.PI * u);
+        want.perch = 1; want.sway = 0;
+        if (each) each(u);
+      });
+      s.x = x; s.y = y; s.z = z;
+    }
+    function* jump(high, spin, each) {
+      if (s.heat > 0.3 || s.wake > 0) s.burst = 0;
+      const height = (0.1 + 0.14 * Math.max(s.heat, 0.4 * clamp01(s.wake / 0.6))) * (high || 1);
+      yield* pause(HOP_SECONDS, (u) => {
+        const j = hopPose(u, height);
+        jolt.lift = j.lift; jolt.squash = j.squash;
+        jolt.air = Math.sin(Math.PI * u);
+        if (spin) jolt.spin = ease(u) * TAU;
+        if (each) each(u);
+      });
+    }
+    function* after(seconds, next) { yield* pause(seconds); yield* next; }
+
+    // ---- Nyro's own small moves ----
+    const moves = {
+      *wave() {
+        yield* pause(1.6, (u) => {
+          const k = Math.sin(Math.PI * u);
+          want.smile = 0.8 * k; want.armR = 0.3 * k; want.armOut = 0.05 * k; want.wave = k;
+        });
+      },
+      *peek() { yield* pause(2.2, (u) => { want.peek = 0.7 * Math.sin(Math.PI * u) * Math.sin(u * TAU); want.open = 1.15; }); },
+      *bounce() {
+        yield* pause(1.1, (u) => {
+          const b = Math.abs(Math.sin(u * TAU)) * (1 - u);
+          jolt.lift = 0.07 * b; jolt.squash = 1 - 0.07 * b;
+        });
+      },
+      *stretch() {
+        yield* pause(1.5, (u) => {
+          const k = Math.sin(Math.PI * u);
+          want.pitch = -0.12 * k; want.squash = 1 + 0.16 * k; want.armL = want.armR = 0.2 * k; want.lid = 0.4 * k;
+        });
+      },
+      *cheer() {
+        s.love = 0;
+        yield* jump(1.5, false, (u) => {
+          const k = Math.sin(Math.PI * u);
+          want.smile = k; want.cheer = k; want.armL = want.armR = 0.24 * k; want.armOut = 0.04 * k; want.joy = k;
+        });
+      },
+      *spin() { s.spinV = 13; s.burst = 0; yield* pause(1.4, () => { want.smile = 1; }); },
+      *tap() { yield* jump(1, true); },
+      // Stroked: it melts, and leans into the hand.
+      *pet() {
+        s.love = 0;
+        yield* pause(2.4, (u, t) => {
+          const k = Math.sin(Math.PI * u);
+          want.smile = k; want.squint = k; want.blush = 0.7 * k; want.squash = 1 + 0.04 * k;
+          want.roll = 0.1 * k * Math.sin(t * 3); want.peek = 0.12 * k * Math.sin(t * 14);
+        });
+      },
+      *tilt() { const side = Math.random() < 0.5 ? -1 : 1; yield* pause(1.8, (u) => { want.roll = 0.14 * side * Math.sin(Math.PI * u); want.open = 1.12; }); },
     };
 
-    function hop(spin, high) {
-      if (s.hop >= 0 || still) return;
-      s.hop = 0;
-      s.spin = spin;
-      s.high = high || 1;
-      if (s.heat > 0.3 || s.wake > 0) s.burst = 0;
+    // ---- Asleep ----
+    function sleepPose() {
+      want.doze = 1; want.open = 0.08; want.energy = 0.1; want.sway = 0; want.gaze = 0; want.smile = 0.3;
+      want.roll = BED.lie; want.tuck = 1; want.dim = 1; want.perch = 1;
     }
-    function act(name) {
-      if (still || !ACTS[name]) return;
-      s.act = name;
-      s.actT = 0;
-      if (name === "cheer") { hop(false, 1.5); s.love = 0; }
+    function inBed() { s.x = BED.x; s.y = BED.y; s.z = BED.z; s.face = 0; }
+    function* sleep(already) {
+      if (!already) {
+        const drowsy = () => { want.lid = 0.5; want.open = 0.85; want.energy = 0.45; want.dim = 0.5; want.gaze = 0; };
+        // A yawn, then off to bed.
+        yield* pause(1.4, (u) => {
+          const k = Math.sin(Math.PI * u);
+          drowsy();
+          want.squash = 1 + 0.1 * k; want.armL = want.armR = 0.2 * k; want.joy = k > 0.5 ? 1 : 0;
+        });
+        yield* walkTo(BED.side[0], BED.side[1], 0.42, drowsy);
+        yield* turnTo(0, drowsy);
+        yield* hopTo(BED.x, BED.y, BED.z, 0.9, 0.3, (u) => { drowsy(); want.roll = BED.lie * u; want.tuck = u; });
+        // Settling: a wriggle while the eyes close.
+        yield* pause(1.6, (u) => {
+          sleepPose();
+          want.doze = u > 0.6 ? 1 : 0; want.lid = 0.6; want.open = mix(0.8, 0.1, u);
+          want.roll = BED.lie + 0.07 * Math.sin(u * TAU * 2) * (1 - u);
+        });
+      }
+      inBed();
+      for (;;) {
+        sleepPose();
+        // Touched: a sleepy shuffle, and it sleeps on.
+        if (s.shh > 0) want.roll = BED.lie + 0.05 * Math.sin(s.time * 9) * s.shh;
+        yield;
+      }
     }
-    // Asleep: a touch wakes Nyro for a few seconds.
-    function rouse() { if (s.heat < 0.12) s.wake = 4; }
 
-    function pose() {
+    // ---- Waking, once, when today's streaks have just been finished ----
+    function* celebrate() {
+      const glee = () => { want.smile = 1; want.cheer = 1; want.joy = 1; want.armL = want.armR = 0.24; want.armOut = 0.04; };
+      s.pulse = 1; s.love = 0;
+      if (level >= 1) s.flare = 1;
+      yield* jump(1.7, true, glee);
+      if (level >= 3) s.ring = 0;
+      s.pulse = 1;
+      yield* jump(1.2, false, glee);
+      if (level >= 2) {
+        if (level >= 4) s.rain = 0;
+        s.flare = 1.4; s.pulse = 1;
+        yield* jump(1.5, level >= 4, glee);
+      }
+      yield* pause(0.9, (u) => { want.smile = 1; want.blush = 0.5 * (1 - u); want.squint = 1 - u; });
+    }
+    function* wakeUp() {
+      inBed();
+      s.heat = Math.min(before, heat);
+      const warmTo = (k) => { s.heat = mix(Math.min(before, heat), heat, k); };
+      // The eyes open, slowly, and close again once.
+      yield* pause(1.8, (u) => {
+        sleepPose();
+        want.doze = u < 0.35 ? 1 : 0; want.lid = 0.6; want.open = 0.1 + 0.6 * ease(u) * (u > 0.7 && u < 0.8 ? 0.2 : 1);
+        want.dim = 1 - 0.25 * u; want.energy = 0.1 + 0.15 * u;
+      });
+      // Sitting up into a long stretch and a yawn.
+      yield* pause(1.6, (u) => {
+        const k = Math.sin(Math.PI * u);
+        want.perch = 1; want.sway = 0; want.gaze = 0;
+        want.roll = BED.lie * (1 - ease(u)); want.tuck = 1 - u;
+        want.squash = 1 + 0.18 * k; want.armL = want.armR = 0.26 * k; want.joy = k > 0.6 ? 1 : 0;
+        want.open = 0.75; want.lid = 0.35 * (1 - u); want.energy = 0.25 + 0.35 * u; want.dim = 0.75 - 0.35 * u;
+        warmTo(0.4 * u);
+      });
+      // It sees you.
+      yield* pause(1.0, (u) => {
+        want.perch = 1; want.roll = 0.16 * Math.sin(Math.PI * u); want.open = 1.25; want.smile = 1; want.blush = 0.6;
+        want.energy = 0.6 + 0.3 * u; want.dim = 0.4 - 0.25 * u;
+        warmTo(0.4 + 0.4 * u);
+      });
+      s.burst = 0;
+      yield* hopTo(BED.side[0], 0, BED.side[1], 0.7, 0.4, (u) => { want.smile = 1; want.dim = 0.15 * (1 - u); warmTo(0.8 + 0.2 * u); });
+      s.heat = heat;
+      s.flare = 1;
+      yield* walkTo(START[0], START[1], 1.4, () => { want.smile = 1; });
+      yield* turnTo(0);
+      yield* celebrate();
+    }
+
+    // ---- Answers to a click on something in the room ----
+    const visits = {
+      *bed() {
+        yield* hopTo(-1.3, 0.36, -0.58, 0.6, 0.4);
+        for (let i = 0; i < 3; i++) yield* jump(1.3, i === 2, () => { want.perch = 1; want.smile = 1; want.joy = 1; });
+        yield* hopTo(BED.side[0], 0, BED.side[1], 0.6, 0.35);
+      },
+      *fire() {
+        yield* turnTo(Math.PI);
+        s.flare = 1;
+        yield* pause(1.5, () => { want.armL = want.armR = 0.12; want.armOut = 0.07; want.sway = 0; want.cheer = 0.6; });
+        yield* turnTo(0);
+        yield* pause(1.1, (u) => { want.squint = 1; want.smile = 1; want.blush = 0.5; want.squash = 1 + 0.05 * Math.sin(Math.PI * u); });
+      },
+      *lamp(which) {
+        const spot = SPOTS[which ? "lampR" : "lampL"];
+        yield* turnTo(facing(spot.at[0], spot.at[2]));
+        yield* pause(0.5, () => { want.open = 1.2; want.roll = 0.1; want.sway = 0; });
+        s.lamps[which] = s.lamps[which] ? 0 : 1;
+        yield* jump(0.6, false, () => { want.open = 1.3; });
+        yield* turnTo(0);
+      },
+      *shelf() {
+        yield* turnTo(facing(-1.45, -1.1));
+        for (let i = 0; i < 2; i++) yield* jump(1.5, false, () => { want.pitch = -0.2; want.armL = want.armR = 0.26; });
+        yield* turnTo(0);
+        yield* moves.tilt();
+      },
+      *bowl() {
+        yield* turnTo(0);
+        yield* pause(1.7, (u, t) => {
+          const k = Math.sin(Math.PI * u);
+          want.pitch = 0.3 * k; want.sway = 0; want.gaze = 0; want.joy = Math.sin(t * 14) > 0 ? 1 : 0; want.smile = 1;
+        });
+        s.burst = 0; s.pulse = 0.6;
+        yield* pause(1.0, () => { want.cheer = 1; want.smile = 1; want.squint = 1; });
+      },
+      *plant() {
+        yield* turnTo(Math.PI / 2);
+        s.rustle = 1;
+        yield* pause(1.3, (u) => { want.sway = 0; want.squash = 1 - 0.05 * Math.abs(Math.sin(u * TAU * 2)); want.lid = 0.3; });
+        yield* turnTo(0);
+        yield* pause(0.7, () => { want.smile = 1; want.blush = 0.4; });
+      },
+      *cushion() {
+        yield* hopTo(0.9, 0.11, 0.72, 0.5, 0.3);
+        yield* turnTo(0, () => { want.perch = 1; });
+        yield* pause(3.2, () => { want.perch = 1; want.sit = 1; want.lid = 0.3; want.smile = 0.7; });
+        yield* hopTo(0.42, 0, 0.72, 0.5, 0.3);
+      },
+      *window() {
+        yield* turnTo(Math.PI);
+        yield* pause(2.2, () => { want.pitch = -0.14; want.sway = 0; });
+        yield* turnTo(0);
+        yield* pause(0.8, () => { want.lid = 0.35; want.smile = 0.8; });
+      },
+    };
+    function* visit(name) {
+      const spot = SPOTS[name];
+      yield* walkTo(spot.stand[0], spot.stand[1], 0.95, () => { want.open = 1.1; });
+      if (name === "lampL" || name === "lampR") yield* visits.lamp(name === "lampR" ? 1 : 0);
+      else yield* visits[name]();
+    }
+    // The fireball darts off; Nyro runs after it and jumps to tag it.
+    function* chase() {
+      for (let i = 0; i < 3; i++) {
+        const [x, z] = freeSpot();
+        s.toyTo = [x, 0.78, z];
+        yield* pause(0.45, () => { want.open = 1.25; want.roll = 0.1; });
+        yield* walkTo(x, z, 1.6, () => { want.smile = 1; want.open = 1.12; });
+        yield* jump(1.9, i === 2, () => { want.joy = 1; want.armL = want.armR = 0.26; });
+      }
+      s.toyTo = TOY_HOME;
+      yield* turnTo(0);
+      yield* pause(0.8, () => { want.smile = 1; want.squint = 1; });
+    }
+    function* comeTo(x, z) {
+      yield* walkTo(x, z, 1.1, () => { want.smile = 0.6; });
+      yield* turnTo(0);
+      yield* moves.tilt();
+    }
+    // Picked up: it dangles under the pointer, and lands with a hop.
+    function* carry() {
+      while (s.carrying) {
+        want.open = 1.3; want.joy = 1; want.armL = want.armR = 0.2; want.lift = 0.5; want.sway = 0; want.gaze = 0;
+        const dt = yield;
+        const [x, z] = free(s.carryTo[0], s.carryTo[1]);
+        const k = Math.min(1, dt * 10), dx = (x - s.x) * k;
+        want.roll = within(-dx * 9, 0.3);
+        s.x += dx; s.z += (z - s.z) * k;
+        s.face += around(0 - s.face) * Math.min(1, dt * 6);
+      }
+      yield* pause(0.25, () => { want.open = 1.2; });
+      yield* jump(0.6, false, () => { want.smile = 1; });
+    }
+
+    // ---- What Nyro does when left alone ----
+    function* idle() {
+      const lean = (Math.random() - 0.5) * 0.14, long = room ? 1.5 + 2.5 * Math.random() : 3 + 2.5 * Math.random();
+      yield* pause(long, (u) => { want.roll = lean * Math.sin(Math.PI * u); });
+    }
+    function* auto() {
+      const r = Math.random();
+      if (!room) {
+        // Alone on the page: a hop of its own when it is happy, or one small move.
+        if (s.heat <= 0.12) return;
+        if (s.heat > 0.9 && r < 0.4) yield* jump();
+        else yield* moves[["wave", "peek", "bounce", "stretch"][Math.floor(Math.random() * 4)]]();
+        return;
+      }
+      if (r < 0.2) { const [x, z] = freeSpot(); yield* walkTo(x, z, 0.8); yield* turnTo(0); }
+      else if (r < 0.28) {
+        for (let i = 0; i < 2; i++) { const [x, z] = freeSpot(); yield* walkTo(x, z, 1.7, () => { want.smile = 1; }); }
+        yield* turnTo(0);
+      }
+      else if (r < 0.38) yield* moves.peek();
+      else if (r < 0.46) yield* pause(3.5, () => { want.sit = 1; want.lid = 0.25; want.smile = 0.6; });
+      else if (r < 0.66) { const names = Object.keys(SPOTS); yield* visit(names[Math.floor(Math.random() * names.length)]); }
+      else if (r < 0.76) yield* chase();
+      else if (r < 0.83) yield* moves.stretch();
+      else if (r < 0.92) { yield* turnTo(0); yield* moves.wave(); }
+      else yield* moves[Math.random() < 0.5 ? "bounce" : "tilt"]();
+    }
+
+    // The one way into a state. A lower state never interrupts a higher one,
+    // and nothing interrupts sleep.
+    function go(name, run) {
+      if (still || RANK[name] < RANK[now.name]) return false;
+      now = { name, run };
+      return true;
+    }
+    const awake = () => now.name !== "sleep" && !(locked && room);
+    const play = (name, run) => { if (awake() && go(name, run)) wake(); };
+
+    function settle(dt) {
+      for (const k in REST) pose[k] = dt < 0 ? want[k] : pose[k] + (want[k] - pose[k]) * (1 - Math.exp(-dt * (RATE[k] || 7)));
+      // The room's light follows how deep the night is, and today's progress.
+      const dim = pose.dim, lampMood = mix(1, 0.3 + 0.5 * heat, dim);
+      mood.amb = mix(1, 0.52 + 0.16 * heat, dim);
+      mood.lamp = lampMood;
+      mood.fire = mix(1, 0.3 + 0.45 * heat, dim) + 0.6 * s.flare;
+      mood.gold = 1 - dim;
+      mood.glow = mix(1, heat > 0 ? 0.25 + 0.75 * heat : 0.06, dim);
+      for (const i of [0, 1]) {
+        const to = s.lamps[i] * lampMood * (1 + 0.5 * s.flare);
+        s.lampNow[i] = dt < 0 ? to : s.lampNow[i] + (to - s.lampNow[i]) * Math.min(1, dt * 8);
+      }
+    }
+
+    function step(dt) {
+      s.time += dt;
+      s.age += dt;
+      Object.assign(want, REST);
+      jolt.lift = 0; jolt.squash = 1; jolt.spin = 0; jolt.air = 0;
+      s.walking = false;
+      if (!now.run) now = { name: "idle", run: idle() };
+      if (now.run.next(dt).done) now = now.name === "idle" ? { name: "auto", run: auto() } : { name: "idle", run: idle() };
+      if (!s.walking) s.speed *= Math.exp(-dt * 8);
+      if (room && !want.perch) {
+        // Back on the floor, and out of the furniture, without a jump.
+        s.y = Math.max(0, s.y - dt * 1.6);
+        if (!s.walking && !s.carrying) {
+          const [x, z] = free(s.x, s.z);
+          s.x += within(x - s.x, dt * 2); s.z += within(z - s.z, dt * 2);
+        }
+      }
+      for (const [key, seconds] of [["burst", 0.9], ["love", 2.4], ["ring", 1.1], ["rain", 3.2]]) {
+        if (s[key] >= 0) { s[key] += dt / seconds; if (s[key] >= 1) s[key] = -1; }
+      }
+      for (const key of ["pulse", "flare", "rustle", "shh"]) s[key] = Math.max(0, s[key] - dt * 0.7);
+      if (s.wake > 0) s.wake = Math.max(0, s.wake - dt);
+      s.petting = Math.max(0, s.petting - dt * 0.6);
+      if (!s.drag) {
+        // A fling keeps Nyro turning, then it settles facing front again.
+        s.turn += s.spinV * dt;
+        s.spinV *= Math.exp(-dt * 2.2);
+        const front = Math.round(s.turn / TAU) * TAU;
+        const back = Math.exp(-dt * (Math.abs(s.spinV) > 1.5 ? 0.4 : 2.5));
+        s.turn = front + (s.turn - front) * back;
+        s.tilt *= Math.exp(-dt * 2.5);
+      }
+      const leanTo = within(s.spinV * 0.12, 1);
+      s.lean += (leanTo - s.lean) * Math.min(1, dt * 8);
+      const follow = Math.min(1, dt * 6);
+      s.look[0] += (s.lookTo[0] - s.look[0]) * follow;
+      s.look[1] += (s.lookTo[1] - s.look[1]) * follow;
+      for (const i of [0, 1, 2]) s.toy[i] += (s.toyTo[i] - s.toy[i]) * Math.min(1, dt * 3.5);
+      settle(first ? -1 : dt);
+      first = false;
+    }
+    let first = true;
+
+    // Everything the shaders need to know about this frame's pose.
+    function figure() {
+      const p = pose;
       const roused = clamp01(s.wake / 0.6);
-      const awake = Math.max(clamp01((s.heat - 0.05) / 0.35), roused);
-      const happy = s.heat > 0.9;
-      const p = s.hop >= 0 ? s.hop : -1;
-      const jump = p >= 0 ? hopPose(p, (0.1 + 0.14 * Math.max(s.heat, 0.4 * roused)) * s.high) : { lift: 0, squash: 1 };
-      const air = p >= 0 ? Math.sin(Math.PI * p) : 0;
+      const up = room ? 1 : Math.max(clamp01((s.heat - 0.05) / 0.35), roused);
+      const lively = room ? p.energy : up;
+      const happy = s.heat > 0.9 && lively > 0.8;
+      const gait = clamp01(s.speed / 0.5);
       // Breathing: slow and deep asleep, quick when awake.
-      const breath = 1 + (0.05 - 0.02 * awake) * Math.sin(s.time * (1.3 + 1.9 * awake));
-      // Chilly: a short shiver every few seconds.
-      const chilly = s.heat > 0.12 && s.heat < 0.78 && s.time % 2.8 < 0.5;
+      const breath = 1 + (0.05 - 0.02 * lively) * Math.sin(s.time * (1.3 + 1.9 * lively));
+      // Chilly, alone on the page: a short shiver every few seconds.
+      const chilly = !room && s.heat > 0.12 && s.heat < 0.78 && s.time % 2.8 < 0.5;
       // The entrance: grow in with a small overshoot.
       const g = clamp01(s.age / 0.6) - 1;
-      const blink = s.time % 3.6 < 0.14 ? Math.abs((s.time % 3.6) - 0.07) / 0.07 : 1;
-      const ease = p >= 0 ? p * p * (3 - 2 * p) : 0;
-      const love = s.love >= 0 ? Math.sin(Math.PI * clamp01(s.love)) : 0;
-      // One of Nyro's own moves, as a 0..1..0 swell over its length.
-      const u = s.act ? s.actT / ACTS[s.act] : 0;
-      const swell = s.act ? Math.sin(Math.PI * u) : 0;
-      const is = (name) => (s.act === name ? swell : 0);
-      const waving = is("wave"), peek = is("peek"), stretch = is("stretch"), cheer = is("cheer");
-      const bounce = s.act === "bounce" ? Math.abs(Math.sin(u * TAU)) * (1 - u) : 0;
+      // A blink every few seconds, and now and then two in a row.
+      const beat = s.time % 3.6, twice = Math.floor(s.time / 3.6) % 3 === 2 ? beat - 0.3 : -1;
+      const blink = beat < 0.14 ? Math.abs(beat - 0.07) / 0.07 : twice >= 0 && twice < 0.14 ? Math.abs(twice - 0.07) / 0.07 : 1;
+      const stride = Math.sin(s.stride);
+      const curious = !locked && s.hover ? 0.15 * p.gaze : 0;
       return {
-        yaw: 0.25 * Math.sin(s.time * 0.7) * awake + s.look[0] * 0.45 + s.turn + (s.spin ? ease * TAU : 0)
-          + 0.7 * peek * Math.sin(u * TAU) + 0.12 * love * Math.sin(s.time * 14),
-        pitch: 0.08 + s.look[1] * 0.2 + s.tilt - 0.12 * stretch + 0.06 * (1 - awake) * Math.sin(s.time * 0.6),
-        lift: jump.lift + 0.07 * bounce,
-        squash: jump.squash * breath * (1 + 0.16 * stretch - 0.07 * bounce + 0.04 * love),
+        yaw: s.face + 0.25 * Math.sin(s.time * 0.7) * up * p.sway + s.look[0] * (room ? 0.22 : 0.45) * p.gaze + s.turn + jolt.spin + p.peek,
+        pitch: 0.08 + s.look[1] * 0.2 * p.gaze + s.tilt + p.pitch + 0.06 * (1 - up) * Math.sin(s.time * 0.6),
+        roll: p.roll + 0.05 * gait * stride,
+        lift: jolt.lift + p.lift + 0.03 * gait * Math.abs(stride),
+        squash: jolt.squash * breath * p.squash * (1 - 0.1 * p.sit),
         shake: chilly ? 0.012 * Math.sin(s.time * 42) : 0,
         grow: 1 + 2.7 * g * g * g + 1.7 * g * g,
-        open: blink * (0.1 + 0.9 * awake) * (1 + 0.15 * (s.hover ? 1 : 0) + 0.25 * clamp01(s.wake - 3.4)),
-        smile: Math.max(clamp01((s.heat - 0.4) / 0.5), love, cheer, waving * 0.8),
-        joy: Math.max(s.heat > 0.5 ? air : 0, cheer * air),
-        squint: Math.max(love, happy ? air * 0.9 : 0),
-        blush: 0.7 * love,
+        open: blink * p.open * (0.1 + 0.9 * up) * (1 + curious + 0.25 * clamp01(s.wake - 3.4)),
+        lid: p.lid, doze: p.doze,
+        smile: Math.max(clamp01((s.heat - 0.4) / 0.5) * (room ? lively : 1), p.smile),
+        joy: Math.max(p.joy * (p.cheer > 0.05 ? jolt.air : 1), s.heat > 0.5 ? jolt.air : 0),
+        squint: Math.max(p.squint, happy ? jolt.air * 0.9 : 0),
+        blush: p.blush,
         // The blaze: a pilot light from chilly upwards, full when every streak is sent.
-        blaze: Math.pow(clamp01((s.heat - 0.3) / 0.7), 1.5) * (1 + 0.3 * air + 0.2 * cheer),
+        blaze: Math.pow(clamp01((s.heat - 0.3) / 0.7), 1.5) * (1 + 0.3 * jolt.air + 0.2 * p.cheer) * lively,
         lean: s.lean,
-        armL: 0.03 * Math.sin(s.time * 6) * s.heat + 0.13 * air + 0.2 * stretch + 0.24 * cheer,
-        armR: -0.03 * Math.sin(s.time * 6) * s.heat + 0.13 * air + 0.2 * stretch + 0.24 * cheer
-          + waving * (0.3 + 0.07 * Math.sin(s.time * 16)),
-        armOut: 0.05 * waving + 0.04 * cheer,
-        happy,
+        armL: 0.03 * Math.sin(s.time * 6) * s.heat * lively + 0.13 * jolt.air + p.armL,
+        armR: -0.03 * Math.sin(s.time * 6) * s.heat * lively + 0.13 * jolt.air + p.armR + 0.07 * p.wave * Math.sin(s.time * 16),
+        armOut: p.armOut,
+        footL: [0.05 * gait * Math.max(0, -stride), -0.1 * gait * stride + 0.07 * p.sit],
+        footR: [0.05 * gait * Math.max(0, stride), 0.1 * gait * stride + 0.07 * p.sit],
+        lively, happy,
       };
     }
 
@@ -376,30 +1325,133 @@
       prog.use();
       prog.f("u_time", s.time);
       prog.f("u_aspect", canvas.width / canvas.height);
+      prog.v("u_view", cam.view);
+      prog.v("u_lens", cam.lens);
       prog.f("u_yaw", a.yaw);
       prog.f("u_pitch", a.pitch);
+      prog.f("u_roll", a.roll);
       prog.f("u_lift", a.lift);
       prog.f("u_shake", a.shake);
       prog.f("u_grow", a.grow);
-      prog.f("u_heat", s.heat);
+      prog.f("u_scale", a.scale);
+      prog.v("u_pos", a.pos);
+    }
+    const FLAT = { yaw: 0, pitch: 0, roll: 0, lift: 0, shake: 0, grow: 1, scale: 1, pos: [0, 0, 0] };
+
+    function drawRoom(a) {
+      const h = home, lit = mood.glow;
+      // The pieces that move: the fireball, the blanket, the leaves, the shadows.
+      const bob = 0.04 * Math.sin(s.time * 2.1);
+      h.toy[0] = s.toy[0]; h.toy[1] = s.toy[1] + bob - 0.2 * pose.dim; h.toy[2] = s.toy[2];
+      h.toyShade[0] = s.toy[0]; h.toyShade[2] = s.toy[2];
+      const tuck = pose.tuck;
+      // Tucked in, the blanket rises into a mound over Nyro's feet and belly.
+      h.blanket[0] = mix(-1.1, -0.98, tuck); h.blanket[1] = mix(0.3, 0.36, tuck);
+      h.blanket[3] = mix(0.36, 0.38, tuck); h.blanket[4] = mix(0.09, 0.34, tuck);
+      h.leaves.forEach((leaf, i) => { leaf[11] = (i - 1.5) * 0.5 + 0.25 * s.rustle * Math.sin(s.time * 17 + i * 2); });
+      const high = clamp01((s.y + a.lift * SIZE) / 0.6);
+      h.nyroShade[0] = s.x; h.nyroShade[2] = s.z;
+      h.nyroShade[3] = 0.3 * (1 - 0.3 * high); h.nyroShade[5] = 0.26 * (1 - 0.3 * high);
+      h.nyroShade[10] = 0.45 * (1 - 0.5 * high) * (1 - clamp01(s.y / 0.25));
+      let at = 0;
+      for (const list of [h.boxes, h.balls, h.shades]) for (const it of list) { packed.set(it, at); at += 14; }
+      gl.bindBuffer(gl.ARRAY_BUFFER, instances);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, packed);
+
+      const [dist, tilt, look] = cam.view;
+      rooms.use();
+      rooms.f("u_time", s.time);
+      rooms.f("u_aspect", canvas.width / canvas.height);
+      rooms.v("u_view", cam.view);
+      rooms.v("u_lens", cam.lens);
+      rooms.f("u_level", level);
+      rooms.f("u_glow", lit);
+      rooms.v("u_mood", [mood.amb, mood.lamp, mood.fire, mood.gold]);
+      rooms.v("u_lamps", s.lampNow);
+      rooms.v("u_eye", [0, look + Math.sin(tilt) * dist, Math.cos(tilt) * dist]);
+      rooms.v("u_nyro", [s.x, s.y + 0.35, s.z, (0.25 * s.heat + 0.5 * Math.min(a.blaze, 1.2)) * a.lively + 0.4 * s.pulse]);
+      rooms.f("u_kind", 1);
+      gl.bindVertexArray(boxVao);
+      gl.drawElementsInstanced(gl.TRIANGLES, CUBE.idx.length, gl.UNSIGNED_SHORT, 0, h.boxes.length);
+      rooms.f("u_kind", 0);
+      gl.bindVertexArray(ballVao);
+      gl.drawElementsInstanced(gl.TRIANGLES, BALL.idx.length, gl.UNSIGNED_SHORT, 0, h.balls.length);
+      gl.enable(gl.BLEND);
+      gl.depthMask(false);
+      gl.bindVertexArray(shadeVao);
+      gl.drawElementsInstanced(gl.TRIANGLES, BALL.idx.length, gl.UNSIGNED_SHORT, 0, h.shades.length);
+    }
+
+    // One soft disc of light at a point, facing the camera.
+    function disc(at, radius, gain, tint) {
+      sparks.f("u_mode", 6);
+      sparks.v("u_c", at);
+      sparks.f("u_rad", radius);
+      sparks.f("u_gain", gain);
+      sparks.v("u_tint", tint);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
 
     function draw() {
-      const dpr = Math.min(devicePixelRatio || 1, 2);
+      if (lost) return;
+      const q = TIERS[tier];
+      const dpr = Math.min(devicePixelRatio || 1, q.dpr);
       const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
       if (!w || !h) return;
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-      const a = pose();
-      const triangles = () => gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
+      const a = figure();
+      a.scale = cam.scale;
+      a.pos = room ? [s.x, s.y + 0.6 * SIZE, s.z] : FLAT.pos;
+      const aspect = w / h;
+      // Point sizes follow the model's size on screen.
+      const px = room ? ((dpr * h) / 520) * SIZE * (cam.lens[0] / Math.max(aspect, cam.lens[1])) * aspect / (2 * cam.view[0] * 0.4) : (dpr * h) / 520;
+      const triangles = () => gl.drawElements(gl.TRIANGLES, BODY.idx.length, gl.UNSIGNED_SHORT, 0);
       gl.viewport(0, 0, w, h);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
+      if (room) {
+        drawRoom(a);
+        // Still blending, depth read only: the glow of the lamps and the toy, then fireflies.
+        frameUniforms(sparks, FLAT);
+        sparks.f("u_px", px / SIZE);
+        gl.bindVertexArray(sparkVao);
+        disc([-1.95, 0.98, 0.5], 0.6, 0.4 * s.lampNow[0], [1, 0.74, 0.42]);
+        disc([2.0, 0.98, -0.15], 0.6, 0.4 * s.lampNow[1], [1, 0.74, 0.42]);
+        disc([home.toy[0], home.toy[1], home.toy[2]], 0.3, 0.5 * (0.3 + 0.7 * mood.glow), [1, 0.58, 0.14]);
+        const flies = Math.round(q.flies * mix(1, 0.25 + 0.4 * heat, pose.dim));
+        if (flies) {
+          sparks.f("u_mode", 9);
+          sparks.f("u_gain", 0.9);
+          sparks.v("u_tint", [0.95, 0.9, 0.45]);
+          gl.drawArrays(gl.POINTS, 0, flies);
+        }
+        if (aura) {
+          // The aura: its own pass, in the flame's colours. Off, none of this runs.
+          const glow = (0.3 + 0.7 * a.lively) * (0.75 + 0.25 * Math.sin(s.time * 1.7)) + 0.9 * s.pulse;
+          frameUniforms(sparks, a);
+          sparks.f("u_px", px);
+          disc([0, -0.12, 0], (1.25 + 0.5 * s.pulse) * SIZE, 0.34 * glow, [1, 0.52, 0.12]);
+          if (q.motes) {
+            sparks.f("u_mode", 7);
+            sparks.f("u_age", s.pulse);
+            sparks.f("u_gain", 0.8 * glow);
+            gl.drawArrays(gl.POINTS, 0, q.motes);
+          }
+        }
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+      }
+
       frameUniforms(mesh, a);
+      mesh.f("u_heat", s.heat);
       mesh.f("u_squash", a.squash);
       mesh.f("u_open", a.open);
+      mesh.f("u_lid", a.lid);
+      mesh.f("u_doze", a.doze);
+      mesh.f("u_lod", tier ? 1 : 0);
       mesh.f("u_smile", a.smile);
       mesh.f("u_joy", a.joy);
       mesh.f("u_blaze", a.blaze);
@@ -407,15 +1459,15 @@
       mesh.f("u_blush", a.blush);
       mesh.f("u_lean", a.lean);
       mesh.f("u_level", level);
-      mesh.v("u_look", s.look);
+      mesh.v("u_look", [s.look[0] * pose.gaze, s.look[1] * pose.gaze]);
       mesh.f("u_part", 0);
       gl.bindVertexArray(meshVao);
 
-      // The blaze burns behind the body: three see-through shells, outer first.
+      // The blaze burns behind the body: see-through shells, outer first.
       if (a.blaze > 0.01) {
         gl.depthMask(false);
         gl.enable(gl.BLEND);
-        for (const layer of [3, 2, 1]) { mesh.f("u_layer", layer); triangles(); }
+        for (const layer of q.shells) { mesh.f("u_layer", layer); triangles(); }
         gl.depthMask(true);
         gl.disable(gl.BLEND);
       }
@@ -424,7 +1476,7 @@
       triangles();
       mesh.f("u_part", 1);
       const limbs = [
-        [[0.2, 0.04, 0.1], FOOT], [[-0.2, 0.04, 0.1], FOOT],
+        [[0.2, 0.04 + a.footR[0], 0.1 + a.footR[1]], FOOT], [[-0.2, 0.04 + a.footL[0], 0.1 + a.footL[1]], FOOT],
         [[0.5 + a.armOut, 0.36 + a.armR, 0.05], ARM], [[-0.5, 0.36 + a.armL, 0.05], ARM],
       ];
       for (const [c, r] of limbs) { mesh.v("u_c", c); mesh.v("u_r", r); triangles(); }
@@ -432,17 +1484,20 @@
       gl.enable(gl.BLEND);
       gl.depthMask(false);
       frameUniforms(sparks, a);
-      sparks.f("u_px", (dpr * h) / 520);
+      sparks.f("u_heat", s.heat * a.lively);
+      sparks.f("u_px", px);
       gl.bindVertexArray(sparkVao);
       // The embers that circle pass behind the body, so they keep the depth test.
-      if (level > 0) {
+      if (level > 0 && a.lively > 0.2) {
         sparks.f("u_mode", 3);
         sparks.f("u_count", level);
         gl.drawArrays(gl.POINTS, 0, level);
       }
-      gl.disable(gl.DEPTH_TEST);
-      sparks.f("u_mode", 0);
-      gl.drawArrays(gl.POINTS, 0, a.happy ? SPARKS : 24);
+      if (!room) gl.disable(gl.DEPTH_TEST);
+      if (a.lively > 0.2) {
+        sparks.f("u_mode", 0);
+        gl.drawArrays(gl.POINTS, 0, Math.round((a.happy ? SPARKS : 24) * q.part));
+      }
       if (s.burst >= 0) {
         sparks.f("u_mode", 1);
         sparks.f("u_age", s.burst);
@@ -453,145 +1508,249 @@
         sparks.f("u_age", s.love);
         gl.drawArrays(gl.POINTS, 0, HEARTS);
       }
+      if (s.ring >= 0) {
+        sparks.f("u_mode", 4);
+        sparks.f("u_age", s.ring);
+        sparks.f("u_count", SPARKS);
+        gl.drawArrays(gl.POINTS, 0, SPARKS);
+      }
+      if (s.rain >= 0) {
+        sparks.f("u_mode", 5);
+        sparks.f("u_age", s.rain);
+        gl.drawArrays(gl.POINTS, 0, SPARKS);
+      }
+      if (room && pose.doze > 0.5) {
+        sparks.f("u_mode", 8);
+        sparks.v("u_c", [0.05, -0.15, 0.45]);
+        sparks.f("u_gain", clamp01(pose.doze * 2 - 1));
+        gl.drawArrays(gl.POINTS, 0, 3);
+      }
       gl.depthMask(true);
       gl.disable(gl.BLEND);
+      if (room) track();
     }
 
-    let last = 0, raf = 0;
+    // The speech bubble follows Nyro about the room.
+    let said = [-99, -99];
+    function track() {
+      const at = nyroOnScreen();
+      if (Math.abs(at.x - said[0]) < 2 && Math.abs(at.y - said[1]) < 2) return;
+      said = [at.x, at.y];
+      host.style.setProperty("--nyro-x", `${Math.round(at.x)}px`);
+      host.style.setProperty("--nyro-y", `${Math.round(at.y)}px`);
+      host.style.setProperty("--nyro-r", `${Math.round(at.unit * 0.45)}px`);
+    }
+
+    // ---- The loop ----
+    let last = 0, raf = 0, slow = 0, frames = 0, resumed = true;
     const watchers = [];
     function stop() {
+      if (!live.delete(pet)) return;
+      cancelAnimationFrame(raf);
+      raf = 0;
+      clearTimeout(sayTimer);
+      listeners.abort();
       watchers.forEach((w) => w.disconnect());
-      document.removeEventListener("visibilitychange", wake);
+      if (room && !locked && now.name !== "wake" && s.y === 0) lastSpot = { x: s.x, z: s.z, face: s.face };
+      owned.forEach((drop) => drop());
+      owned = [];
       const lose = gl.getExtension("WEBGL_lose_context");
       if (lose) lose.loseContext();
     }
-    function frame(now) {
+    // Slow frames, measured over sixty of them, step the quality down. It never steps back up.
+    function tune(seconds) {
+      // The first frame after a pause measures the pause, not the device.
+      if (resumed) { resumed = false; return; }
+      slow += Math.min(seconds, 0.25);
+      if (++frames < 60) return;
+      if (slow / frames > 0.024 && tier < TIERS.length - 1) tier++;
+      slow = 0; frames = 0;
+    }
+    function frame(time) {
       raf = 0;
       // The dashboard was swapped out: free the GL context.
       if (!canvas.isConnected) { stop(); return; }
-      const dt = Math.min((now - last) / 1000 || 0, 0.05);
-      last = now;
-      s.time += dt;
-      s.age += dt;
-      if (s.hop >= 0) {
-        s.hop += dt / HOP_SECONDS;
-        if (s.hop >= 1) { s.hop = -1; s.spin = false; }
-      } else if (s.heat > 0.9) {
-        // Happy: a hop of its own every few seconds.
-        s.nextHop -= dt;
-        if (s.nextHop <= 0) { hop(false); s.nextHop = 3.5 + 2.5 * Math.abs(Math.sin(s.time * 7.3)); }
-      }
-      if (s.burst >= 0) { s.burst += dt / 0.9; if (s.burst >= 1) s.burst = -1; }
-      if (s.love >= 0) { s.love += dt / 2.4; if (s.love >= 1) s.love = -1; }
-      if (s.wake > 0) s.wake = Math.max(0, s.wake - dt);
-      s.petting = Math.max(0, s.petting - dt * 0.6);
-      // A move of its own now and then, while awake and not busy.
-      if (s.act) {
-        s.actT += dt;
-        if (s.actT >= ACTS[s.act]) s.act = "";
-      } else if (s.heat > 0.12 && s.hop < 0 && !s.drag) {
-        s.nextAct -= dt;
-        if (s.nextAct <= 0) {
-          const pick = Math.abs(Math.sin(s.time * 12.9898) * 43758.5453) % 1;
-          act(s.cheerSoon ? "cheer" : ["wave", "peek", "bounce", "stretch"][Math.floor(pick * 4)]);
-          s.cheerSoon = false;
-          s.nextAct = 4.5 + 4 * pick;
-        }
-      }
-      if (!s.drag) {
-        // A fling keeps Nyro turning, then it settles facing front again.
-        s.turn += s.spinV * dt;
-        s.spinV *= Math.exp(-dt * 2.2);
-        const front = Math.round(s.turn / TAU) * TAU;
-        const back = Math.exp(-dt * (Math.abs(s.spinV) > 1.5 ? 0.4 : 2.5));
-        s.turn = front + (s.turn - front) * back;
-        s.tilt *= Math.exp(-dt * 2.5);
-      }
-      const leanTo = Math.max(-1, Math.min(1, s.spinV * 0.12));
-      s.lean += (leanTo - s.lean) * Math.min(1, dt * 8);
-      const follow = Math.min(1, dt * 6);
-      s.look[0] += (s.lookTo[0] - s.look[0]) * follow;
-      s.look[1] += (s.lookTo[1] - s.look[1]) * follow;
+      const seconds = (time - last) / 1000 || 0;
+      last = time;
+      tune(seconds);
+      step(Math.max(0, Math.min(seconds, 0.05)));
       draw();
-      if (s.visible && !document.hidden) raf = requestAnimationFrame(frame);
+      if (s.visible && !document.hidden && !lost) raf = requestAnimationFrame(frame);
     }
     function wake() {
+      if (lost) return;
       if (still) { draw(); return; }
-      if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+      if (!raf && s.visible && !document.hidden) { last = performance.now(); resumed = true; raf = requestAnimationFrame(frame); }
     }
+    const pet = { stop, wake, gone: () => !canvas.isConnected, setAura: (value) => { aura = value; wake(); } };
+    live.add(pet);
 
-    canvas.addEventListener("pointerdown", (e) => {
+    on(canvas, "webglcontextlost", (e) => { e.preventDefault(); lost = true; cancelAnimationFrame(raf); raf = 0; });
+    on(canvas, "webglcontextrestored", () => {
+      try { build(); lost = false; wake(); } catch (err) { host.classList.add("no-gl"); }
+    });
+
+    // ---- Pointer ----
+    const local = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    const overNyro = (x, y) => { const at = nyroOnScreen(); return Math.hypot(x - at.x, y - at.y) < at.unit * 0.42; };
+    function spotAt(x, y) {
+      const toy = toScreen(home.toy[0], home.toy[1], home.toy[2]);
+      if (Math.hypot(x - toy.x, y - toy.y) < toy.unit * 0.17) return "toy";
+      for (const name in SPOTS) {
+        const at = toScreen(...SPOTS[name].at);
+        if (Math.hypot(x - at.x, y - at.y) < at.unit * SPOTS[name].r) return name;
+      }
+      return "";
+    }
+    // Asleep: a touch gets a sleepy shuffle and the line Nyro says, never a wake-up.
+    function shh() {
+      s.shh = 1;
+      host.classList.add("shh");
+      clearTimeout(sayTimer);
+      sayTimer = setTimeout(() => host.classList.remove("shh"), 2400);
+    }
+    // Alone on the page and cold: a touch wakes Nyro for a few seconds.
+    function rouse() { if (!room && s.heat < 0.12) s.wake = 4; }
+
+    on(canvas, "pointerdown", (e) => {
+      if (room) {
+        if (!awake()) { shh(); return; }
+        if (still) return;
+        const [x, y] = local(e);
+        s.press = { x, y, on: overNyro(x, y) ? "nyro" : spotAt(x, y) };
+        s.moved = 0;
+        if (s.press.on === "nyro") canvas.setPointerCapture(e.pointerId);
+        return;
+      }
       s.drag = { x: e.clientX, y: e.clientY, t: performance.now() };
       s.moved = 0;
       s.spinV = 0;
       canvas.setPointerCapture(e.pointerId);
       rouse();
     });
-    canvas.addEventListener("pointermove", (e) => {
+    on(canvas, "pointermove", (e) => {
+      if (room) {
+        if (!awake() || still) return;
+        const [x, y] = local(e);
+        const onNyro = overNyro(x, y);
+        if (!s.press) {
+          // Stroking Nyro (the pointer rubbing over its body) makes it melt.
+          host.classList.toggle("over-nyro", onNyro);
+          host.classList.toggle("over-spot", !onNyro && spotAt(x, y) !== "");
+          if (onNyro) {
+            s.petting += (Math.abs(e.movementX) + Math.abs(e.movementY)) / 500;
+            if (s.petting > 1 && s.love < 0) { s.petting = 0; play("interact", moves.pet()); }
+          }
+          return;
+        }
+        s.moved += Math.abs(x - s.press.x) + Math.abs(y - s.press.y);
+        s.press.x = x; s.press.y = y;
+        if (s.press.on === "nyro" && s.moved > 6 && !s.carrying && go("interact", carry())) s.carrying = true;
+        if (s.carrying) s.carryTo = toFloor(x, y + nyroOnScreen().unit * 0.3) || s.carryTo;
+        return;
+      }
       if (!s.drag) {
-        // Stroking Nyro (the pointer rubbing over its body) makes it melt.
         const r = canvas.getBoundingClientRect();
         const dx = (e.clientX - r.left - r.width / 2) / r.height, dy = (e.clientY - r.top) / r.height - 0.6;
         if (Math.abs(dx) < 0.2 && Math.abs(dy) < 0.24 && s.heat > 0.12) {
           s.petting += (Math.abs(e.movementX) + Math.abs(e.movementY)) / 500;
-          if (s.petting > 1 && s.love < 0 && !still) { s.love = 0; s.petting = 0; }
+          if (s.petting > 1 && s.love < 0) { s.petting = 0; play("interact", moves.pet()); }
         }
         return;
       }
-      const now = performance.now();
+      const t = performance.now();
       const dx = e.clientX - s.drag.x, dy = e.clientY - s.drag.y;
       s.moved += Math.abs(dx) + Math.abs(dy);
       s.turn += dx * 0.012;
-      s.spinV = (dx * 0.012) / Math.max((now - s.drag.t) / 1000, 0.008);
+      s.spinV = (dx * 0.012) / Math.max((t - s.drag.t) / 1000, 0.008);
       s.tilt = Math.max(-0.35, Math.min(0.4, s.tilt + dy * 0.006));
-      s.drag = { x: e.clientX, y: e.clientY, t: now };
+      s.drag = { x: e.clientX, y: e.clientY, t };
       if (still) draw();
     });
-    canvas.addEventListener("pointerup", () => {
+    on(canvas, "pointerup", () => {
+      if (room) {
+        const press = s.press;
+        s.press = null;
+        if (s.carrying) { s.carrying = false; return; }
+        if (!press || s.moved >= 6 || !awake()) return;
+        // A tap: on Nyro a hop with a full turn, on a thing a visit, on the floor "come here".
+        if (press.on === "nyro") play("interact", moves.tap());
+        else if (press.on === "toy") play("interact", chase());
+        else if (press.on) play("interact", visit(press.on));
+        else {
+          const at = toFloor(press.x, press.y);
+          if (at && Math.abs(at[0]) < BOUNDS.x + 0.3 && at[1] > BOUNDS.back - 0.2 && at[1] < BOUNDS.front + 0.6) {
+            const [x, z] = free(at[0], at[1]);
+            play("interact", comeTo(x, z));
+          }
+        }
+        return;
+      }
       // A tap, not a drag: a hop with a full turn.
-      if (s.drag && s.moved < 6) { s.spinV = 0; hop(true); }
+      if (s.drag && s.moved < 6) { s.spinV = 0; play("interact", moves.tap()); }
       else if (s.drag && performance.now() - s.drag.t > 80) s.spinV = 0;
       s.spinV = Math.max(-14, Math.min(14, s.spinV));
       s.drag = null;
     });
-    canvas.addEventListener("pointercancel", () => { s.drag = null; s.spinV = 0; });
-    canvas.addEventListener("dblclick", () => act("cheer"));
-    // The pet looks at the pointer while it is over the stage.
-    const stage = host.closest(".pet-stage") || host;
-    stage.addEventListener("pointermove", (e) => {
-      const r = stage.getBoundingClientRect();
-      s.lookTo = [((e.clientX - r.left) / r.width - 0.5) * 2, (0.5 - (e.clientY - r.top) / r.height) * 2];
+    on(canvas, "pointercancel", () => { s.drag = null; s.press = null; s.carrying = false; s.spinV = 0; });
+    on(canvas, "dblclick", (e) => {
+      if (room && !overNyro(...local(e))) return;
+      play("interact", moves.cheer());
     });
-    stage.addEventListener("pointerenter", () => { s.hover = true; });
-    stage.addEventListener("pointerleave", () => { s.lookTo = [0, 0]; s.hover = false; });
+    // Nyro looks at the pointer while it is over the stage: the eyes and a small turn of the head.
+    on(stage, "pointermove", (e) => {
+      if (!awake()) return;
+      const r = (room ? canvas : stage).getBoundingClientRect();
+      const at = room ? nyroOnScreen() : { x: r.width / 2, y: r.height / 2 };
+      s.lookTo = [within((e.clientX - r.left - at.x) / (r.width / 2), 1), within((at.y - (e.clientY - r.top)) / (r.height / 2), 1)];
+    });
+    on(stage, "pointerenter", () => { s.hover = true; });
+    on(stage, "pointerleave", () => {
+      s.lookTo = [0, 0];
+      s.hover = false;
+      host.classList.remove("over-nyro", "over-spot");
+    });
     // The buttons beside the model.
-    stage.addEventListener("click", (e) => {
+    on(stage, "click", (e) => {
       const button = e.target.closest("[data-pet-act]");
-      if (!button) return;
+      if (!button || !moves[button.dataset.petAct]) return;
+      if (!awake()) { shh(); return; }
       rouse();
-      if (button.dataset.petAct === "spin") { s.spinV = 13; s.burst = 0; }
-      else act(button.dataset.petAct);
-      wake();
+      play("interact", moves[button.dataset.petAct]());
     });
-    // Warmer than the last time this tab drew it (a send went through): celebrate.
-    try {
-      const before = Number(sessionStorage.getItem("nyroHeat"));
-      if (host.closest("[data-pet-remember]")) {
-        if (sessionStorage.getItem("nyroHeat") !== null && heat > before + 0.01) { s.nextAct = 0.9; s.cheerSoon = true; }
-        sessionStorage.setItem("nyroHeat", String(heat));
-      }
-    } catch (err) { /* works without storage */ }
+
+    // ---- Where this render starts ----
+    if (still) {
+      // Reduced motion: one quiet pose, and no walking about.
+      Object.assign(want, REST);
+      if (room && locked) { inBed(); sleepPose(); }
+      settle(-1);
+    } else if (room && locked) {
+      // Still locked since the last render: already in bed. Otherwise the walk there.
+      if (wasLocked) { s.age = 1; inBed(); }
+      go("sleep", sleep(wasLocked));
+    } else if (waking) {
+      s.age = 1;
+      go("wake", wakeUp());
+    } else {
+      if (room && lastSpot) { s.x = lastSpot.x; s.z = lastSpot.z; s.face = lastSpot.face; s.age = 1; }
+      // A new level, or warmer than the last time this tab drew it (a send went through).
+      if (leveledUp && room) go("celebrate", after(0.9, celebrate()));
+      else if (warmer) go("celebrate", after(0.9, moves.cheer()));
+    }
+    if (room) lastSpot = null;
 
     const seen = new IntersectionObserver((entries) => { s.visible = entries[0].isIntersecting; wake(); });
     seen.observe(canvas);
     const sized = new ResizeObserver(wake);
     sized.observe(canvas);
     watchers.push(seen, sized);
-    document.addEventListener("visibilitychange", wake);
     wake();
   }
 
   function init() {
+    // The dashboard arrives by an htmx swap: let go of the pets that left with the old one.
+    live.forEach((pet) => { if (pet.gone()) pet.stop(); });
     document.querySelectorAll("[data-pet]:not([data-pet-on])").forEach((host) => {
       host.dataset.petOn = "1";
       try { streakPet(host); } catch (err) { host.classList.add("no-gl"); }
@@ -600,4 +1759,23 @@
   window.addEventListener("DOMContentLoaded", init);
   // The dashboard arrives by an htmx swap when a tab is clicked or a send ends.
   document.addEventListener("htmx:afterSettle", init);
+
+  // Settings switches the aura on and off.
+  window.addEventListener("nyro:aura", (e) => {
+    const value = !e.detail || e.detail.on !== false;
+    live.forEach((pet) => pet.setAura(value));
+  });
+
+  // One listener for every pet. Back after a long time away, the day may have
+  // turned: ask the server again, which alone decides whether Nyro is locked.
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    const away = hiddenAt ? Date.now() - hiddenAt : 0;
+    hiddenAt = 0;
+    live.forEach((pet) => pet.wake());
+    if (away >= STALE_MS && location.pathname === "/" && window.htmx && document.querySelector("[data-pet][data-locked]")) {
+      window.htmx.ajax("GET", "/", { target: "#main", select: "#main", swap: "outerHTML" });
+    }
+  });
 })();
