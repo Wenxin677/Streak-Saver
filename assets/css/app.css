@@ -14,8 +14,9 @@
      colour alone: a word or a shape goes with it.
    - No style attributes (the CSP blocks them); numbers reach CSS through
      <progress> or classes.
-   - Motion is calm: a press, a change of colour, and what opens and closes.
-     Nothing animates on load. It switches off with prefers-reduced-motion.
+   - Motion is calm: a press, a change of colour, what opens and closes, and a
+     page change (the page fades and slides in by 10 px, about 300 ms). Nothing
+     animates on load. It switches off with prefers-reduced-motion.
 */
 
 @font-face { font-family: "Figtree"; font-style: normal; font-weight: 300 900; font-display: swap; src: url("../fonts/figtree-latin-wght.woff2") format("woff2"); }
