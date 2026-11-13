@@ -65,20 +65,44 @@
     }
   }
 
-  // Remember where this history entry was scrolled to, so Back returns there.
-  function saveScroll() {
-    history.replaceState({ ...history.state, htmx: true, y: Math.round(window.scrollY) }, "");
-  }
+  // Remember where each page was scrolled to, so Back returns there. This is
+  // kept here and not in history.state: htmx rewrites that state on Back.
+  const scrolls = new Map(); // path + query -> scrollY
+  const here = () => location.pathname + location.search;
   window.addEventListener(
     "scroll",
     () => {
       clearTimeout(saveTimer);
-      saveTimer = setTimeout(saveScroll, 150);
+      saveTimer = setTimeout(() => scrolls.set(here(), Math.round(window.scrollY)), 150);
     },
     { passive: true },
   );
-  // htmx only restores entries it marked; mark the page this tab opened on.
-  saveScroll();
+  // htmx only restores history entries it marked; mark the page this tab opened on.
+  history.replaceState({ ...history.state, htmx: true }, "");
+
+  // The browser's own scroll restoration would move the page again after this
+  // script put it back (to a position cut short by the page still growing), so
+  // positions are restored here. A reload, or Back from another document, still
+  // returns to where the page was: the position is kept for the tab's session.
+  history.scrollRestoration = "manual";
+  const KEY = "nav-scroll";
+  window.addEventListener("pagehide", () => {
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify({ path: here(), y: Math.round(window.scrollY) }));
+    } catch (error) {
+      // storage blocked: the page opens at the top, as for a new visit
+    }
+  });
+  window.addEventListener("load", () => {
+    const type = (performance.getEntriesByType("navigation")[0] || {}).type;
+    if (type !== "reload" && type !== "back_forward") return;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(KEY));
+      if (saved && saved.path === here() && saved.y > 0) requestAnimationFrame(() => window.scrollTo({ top: saved.y, behavior: "instant" }));
+    } catch (error) {
+      // nothing saved, or storage blocked
+    }
+  });
 
   // Puts a page in place of #main. One swap at a time: htmx picks its target
   // when the swap starts, so a second swap begun during a view transition would
@@ -95,8 +119,8 @@
     scrollTo = y || 0;
     if (path) {
       clearTimeout(saveTimer);
-      saveScroll();
-      history.pushState({ htmx: true, y: 0 }, "", path);
+      scrolls.set(here(), Math.round(window.scrollY)); // the page being left
+      history.pushState({ htmx: true }, "", path);
     }
     window.htmx.swap(
       "#main",
@@ -161,7 +185,7 @@
   // pill and the profile card dead. Only #main is swapped instead.
   document.addEventListener("htmx:historyCacheMiss", (event) => {
     event.preventDefault();
-    go(event.detail.path, { push: false, y: (history.state && history.state.y) || 0 });
+    go(event.detail.path, { push: false, y: scrolls.get(event.detail.path) || 0 });
   });
 
   // Runs inside the swap, so the slide direction and the scroll are in place

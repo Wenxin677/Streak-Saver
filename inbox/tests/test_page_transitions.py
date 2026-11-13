@@ -72,7 +72,7 @@ class PageTransitionTests(StaticLiveServerTestCase):
         )
         self.assertEqual(page.url, self.urls[section])
 
-    def _pill_on(self, page, section):
+    def _pill_on(self, page, section, label=""):
         """The pill is shown and ends exactly on the current tab (it slides for
         a moment first, so this waits for it instead of sleeping)."""
         measure = """(section) => {
@@ -91,7 +91,7 @@ class PageTransitionTests(StaticLiveServerTestCase):
             if box["on"] and box["off"] < 1.5:
                 return
             page.wait_for_timeout(100)
-        self.fail(f"the tab pill did not settle on {section}: {box}")
+        self.fail(f"the tab pill did not settle on {section} after {label}: {box}")
 
     def test_back_and_forward_swap_only_the_page_and_keep_the_header_working(self):
         def check(page):
@@ -134,20 +134,46 @@ class PageTransitionTests(StaticLiveServerTestCase):
         self._run(check)
 
     def test_quick_clicks_and_history_bursts_end_consistent(self):
-        def settle(page):
-            page.wait_for_timeout(700)
-            state = page.evaluate(
-                """() => ({url: location.href,
-                           section: document.getElementById('main').dataset.section,
-                           current: document.querySelector(
-                               '.tabs a[aria-current]').dataset.section,
-                           mains: document.querySelectorAll('main#main').length})"""
+        def state(page):
+            return page.evaluate(
+                """() => {
+                    const main = document.getElementById('main');
+                    const tab = document.querySelector('.tabs a[aria-current]');
+                    return {url: location.href,
+                            section: main && main.dataset.section,
+                            current: tab && tab.dataset.section,
+                            mains: document.querySelectorAll('main#main').length};
+                }"""
             )
-            wanted = {v: k for k, v in self.urls.items()}[state["url"]]
-            self.assertEqual(state["section"], wanted)
-            self.assertEqual(state["current"], wanted)
-            self.assertEqual(state["mains"], 1)
-            self._pill_on(page, wanted)
+
+        by_url = {v: k for k, v in self.urls.items()}
+
+        def settle(page, label, expected=None):
+            # Wait (up to 6 s) until the page reaches where the last click or
+            # history step leads (for history steps: the entry the browser ends
+            # on, which can differ from the arithmetic when it merges quick
+            # steps) and stays there, then check strictly that the address, the
+            # page and the active tab agree and the pill is on it.
+            steady = 0
+            for _ in range(60):
+                page.wait_for_timeout(100)
+                found = state(page)
+                want = expected or by_url.get(
+                    page.evaluate("navigation.currentEntry.url")
+                )
+                if by_url.get(found["url"]) == want and found["section"] == want:
+                    steady += 1
+                    if steady >= 3:
+                        break
+                else:
+                    steady = 0
+            found = state(page)
+            want = expected or by_url.get(page.evaluate("navigation.currentEntry.url"))
+            self.assertEqual(by_url.get(found["url"]), want, f"{label}: {found}")
+            self.assertEqual(found["section"], want, f"{label}: {found}")
+            self.assertEqual(found["current"], want, f"{label}: {found}")
+            self.assertEqual(found["mains"], 1, f"{label}: {found}")
+            self._pill_on(page, want, label)
 
         def check(page):
             clicks = (
@@ -163,16 +189,26 @@ class PageTransitionTests(StaticLiveServerTestCase):
                         i * 20))""",
                     list(order),
                 )
-                settle(page)
-            # Back and Forward in quick bursts that stay inside the history
-            # (the clicks above left several entries behind this one).
-            for burst in (
-                "history.back(); history.back(); history.forward(); history.forward()",
-                "history.back(); setTimeout(() => history.forward(), 30)",
-                "history.back(); history.back(); setTimeout(() => history.go(2), 20)",
+                settle(page, f"clicks {order}", order[-1])
+            # Back and Forward in quick bursts. Each step is kept inside the
+            # history (a step past the first entry would leave the page).
+            walk = """async (steps) => {
+                let i = navigation.currentEntry.index;
+                const n = navigation.entries().length;
+                for (const d of steps) {
+                    if (i + d >= 0 && i + d < n) { i += d; history.go(d); }
+                    await new Promise((r) => setTimeout(r, 15));
+                }
+            }"""
+            for steps in (
+                [-1, -1, 1, 1],
+                [-1, 1],
+                [-2, 1, -1, 2],
+                [1, -1, -1, -1, 2],
+                [-1, -1, -1, 1, 1, 1],
             ):
-                page.evaluate(f"() => {{ {burst} }}")
-                settle(page)
+                page.evaluate(walk, steps)
+                settle(page, f"history steps {steps}")
             self.assertTrue(page.evaluate("window.__notReloaded"))
 
         self._run(check)
