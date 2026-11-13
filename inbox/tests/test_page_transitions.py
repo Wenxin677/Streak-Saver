@@ -78,7 +78,8 @@ class PageTransitionTests(StaticLiveServerTestCase):
         box = page.evaluate(
             """(section) => {
                 const pill = document.querySelector('.tab-ind');
-                const tab = document.querySelector(`.tabs a[data-section="${section}"]`);
+                const tab = document.querySelector(
+                    `.tabs a[data-section="${section}"]`);
                 const p = pill.getBoundingClientRect();
                 const t = tab.getBoundingClientRect();
                 return {on: pill.classList.contains('on'), dx: Math.abs(p.x - t.x),
@@ -137,7 +138,8 @@ class PageTransitionTests(StaticLiveServerTestCase):
             state = page.evaluate(
                 """() => ({url: location.href,
                            section: document.getElementById('main').dataset.section,
-                           current: document.querySelector('.tabs a[aria-current]').dataset.section,
+                           current: document.querySelector(
+                               '.tabs a[aria-current]').dataset.section,
                            mains: document.querySelectorAll('main#main').length})"""
             )
             wanted = {v: k for k, v in self.urls.items()}[state["url"]]
@@ -155,7 +157,8 @@ class PageTransitionTests(StaticLiveServerTestCase):
             for order in clicks:
                 page.evaluate(
                     """(order) => order.forEach((section, i) => setTimeout(() =>
-                        document.querySelector(`.tabs a[data-section="${section}"]`).click(),
+                        document.querySelector(
+                            `.tabs a[data-section="${section}"]`).click(),
                         i * 20))""",
                     list(order),
                 )
@@ -176,9 +179,11 @@ class PageTransitionTests(StaticLiveServerTestCase):
                 """() => {
                     window.__skeleton = false;
                     new MutationObserver(() => {
-                        if (document.getElementById('main').classList.contains('is-loading'))
+                        const main = document.getElementById('main');
+                        if (main.classList.contains('is-loading'))
                             window.__skeleton = true;
-                    }).observe(document.body, {attributes: true, subtree: true, attributeFilter: ['class']});
+                    }).observe(document.body, {
+                        attributes: true, subtree: true, attributeFilter: ['class']});
                 }"""
             )
             # A quick page (nothing delayed): no skeleton.
