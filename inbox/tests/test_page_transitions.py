@@ -242,38 +242,38 @@ class PageTransitionTests(StaticLiveServerTestCase):
 
         self._run(check)
 
-    def test_a_slow_page_shows_a_skeleton_and_a_quick_one_does_not(self):
+    def test_a_slow_page_shows_a_progress_bar_and_a_quick_one_does_not(self):
         def check(page):
             page.evaluate(
                 """() => {
-                    window.__skeleton = false;
+                    window.__bar = false;
                     new MutationObserver(() => {
-                        const main = document.getElementById('main');
-                        if (main.classList.contains('is-loading'))
-                            window.__skeleton = true;
-                    }).observe(document.body, {
-                        attributes: true, subtree: true, attributeFilter: ['class']});
+                        if (document.documentElement.classList.contains(
+                                'is-navigating'))
+                            window.__bar = true;
+                    }).observe(document.documentElement, {
+                        attributes: true, attributeFilter: ['class']});
                 }"""
             )
-            # A quick page (already preloaded by the hover): no skeleton.
+            # A quick page (already preloaded by the hover): no bar.
             self._tab(page, "inbox").hover()
             page.wait_for_timeout(500)
             self._tab(page, "inbox").click()
             self._at(page, "inbox")
             page.wait_for_timeout(300)
-            self.assertFalse(page.evaluate("window.__skeleton"))
+            self.assertFalse(page.evaluate("window.__bar"))
 
-            # A slow one: the skeleton shows, then goes when the page lands.
+            # A slow one: the bar runs, then goes when the page lands.
             def slow(route):
                 page.wait_for_timeout(700)
                 route.continue_()
 
             page.route(self.urls["connection"], slow)
             self._tab(page, "connection").click()
-            page.wait_for_selector("#main.is-loading")
+            page.wait_for_selector("html.is-navigating")
             page.wait_for_selector("#main[aria-busy]")
             self._at(page, "connection")
-            self.assertEqual(page.locator("#main.is-loading").count(), 0)
+            self.assertEqual(page.locator("html.is-navigating").count(), 0)
             self.assertEqual(page.locator("#main[aria-busy]").count(), 0)
 
         self._run(check)

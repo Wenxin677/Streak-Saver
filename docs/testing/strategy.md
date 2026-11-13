@@ -6,7 +6,7 @@
 - The page script (`selectors.READ_ROWS`) is run in a real Chromium on a page shaped like the inbox (`inbox/tests/test_browser_page.py`); it skips itself where no Chromium exists.
 - Outside services are never called: Telegram is patched (`streaks/tests/test_alerts.py`).
 - The tab preload (`assets/js/preload.js`) is run in a real Chromium against the live test server (`inbox/tests/test_preload_tabs.py`); it skips itself where no Chromium can start.
-- Moving between tabs (`assets/js/nav.js`: Back and Forward, scroll, quick clicks, skeleton, slide direction, layout shift, reduced motion) is run in a real Chromium against the live test server (`inbox/tests/test_page_transitions.py`). That server answers one request at a time, because it shares one in-memory SQLite connection between threads and quick clicks otherwise make SQLite fail; production has a connection per thread.
+- Moving between tabs (`assets/js/nav.js`: Back and Forward, scroll, quick clicks, progress bar, slide direction, layout shift, reduced motion) is run in a real Chromium against the live test server (`inbox/tests/test_page_transitions.py`). That server answers one request at a time, because it shares one in-memory SQLite connection between threads and quick clicks otherwise make SQLite fail; production has a connection per thread.
 - CI (`.github/workflows/ci.yml`) runs ruff, the migration check and the tests on every pull request. It installs Chromium (`playwright install --with-deps chromium`), so the browser tests run there instead of skipping.
 
 ## What cannot be tested without a real account

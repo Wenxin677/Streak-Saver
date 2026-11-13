@@ -2,14 +2,14 @@
 // come through here, so the latest one always wins: an older page can neither
 // replace a newer one nor change the address. Only #main is swapped (the bar,
 // the tab pill and the profile card stay put), the scroll position is kept per
-// history entry, the slide goes the way the tabs run, and a skeleton shows only
-// when a page is slow to arrive.
+// history entry, the slide goes the way the tabs run, and a thin progress bar
+// shows only when a page is slow to arrive.
 //
 // Everything here is optional: the tab links are plain links, so without this
 // script (or when anything goes wrong) a click loads the page the usual way.
 (() => {
   const TABS = ".tabs[data-tabs] a";
-  const SKELETON_MS = 150; // a page that arrives sooner never shows a skeleton
+  const PROGRESS_MS = 150; // a page that arrives sooner never shows the bar
   const root = document.documentElement;
   const hasTransition = typeof document.startViewTransition === "function";
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
@@ -21,7 +21,7 @@
   let scrollTo = null; // where the page goes once swapped (null: leave it)
   let settledScroll = null; // the position to hold until the page has settled
   let shown = null; // section on screen, to tell which way a slide goes
-  let skeletonTimer = 0;
+  let progressTimer = 0;
   let saveTimer = 0;
   let swapGuard = 0;
   let swapTarget = null; // the #main the current swap put in place
@@ -47,23 +47,21 @@
     return current;
   }
 
-  function showSkeleton(id) {
-    clearTimeout(skeletonTimer);
-    skeletonTimer = setTimeout(() => {
+  function showProgress(id) {
+    clearTimeout(progressTimer);
+    progressTimer = setTimeout(() => {
       const el = main();
       if (id !== current || !el) return;
-      el.classList.add("is-loading");
+      root.classList.add("is-navigating");
       el.setAttribute("aria-busy", "true");
-    }, SKELETON_MS);
+    }, PROGRESS_MS);
   }
 
-  function hideSkeleton() {
-    clearTimeout(skeletonTimer);
+  function hideProgress() {
+    clearTimeout(progressTimer);
+    root.classList.remove("is-navigating");
     const el = main();
-    if (el) {
-      el.classList.remove("is-loading");
-      el.removeAttribute("aria-busy");
-    }
+    if (el) el.removeAttribute("aria-busy");
   }
 
   // Remember where each page was scrolled to, so Back returns there. This is
@@ -151,7 +149,7 @@
 
   function fail(url, why, push) {
     console.warn("nav: loading the page plainly:", why);
-    hideSkeleton();
+    hideProgress();
     // Signed out, an error, or no network: load it plainly. A Back or Forward
     // step already moved the address, so it reloads instead of adding an entry.
     if (push) location.assign(url);
@@ -163,7 +161,7 @@
     const id = begin();
     const control = new AbortController();
     fetching = control;
-    showSkeleton(id);
+    showProgress(id);
     const preloaded = push && window.streakNav.takePreloaded ? window.streakNav.takePreloaded(url) : null;
     // One retry: a connection dropped mid-burst is not worth a full reload.
     const fetchTwice = () =>
@@ -215,7 +213,7 @@
     else root.dataset.dir = to > from ? "fwd" : "back";
     shown = section;
     swapTarget = event.target;
-    hideSkeleton();
+    hideProgress();
     if (scrollTo !== null) {
       window.scrollTo({ top: scrollTo, behavior: "instant" }); // not the page's smooth scroll
       settledScroll = scrollTo;
