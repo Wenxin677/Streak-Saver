@@ -406,6 +406,7 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .pet-acts button { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; color: var(--ink-2); transition: background var(--dur-micro) ease, color var(--dur-micro) ease, transform var(--dur-press) var(--ease-out); }
 .pet-acts button:hover { background: var(--surface-2); color: var(--ink); }
 .pet-acts button:active { transform: scale(.95); }
+.pet-acts button:disabled { opacity: .45; cursor: default; pointer-events: none; }
 .stage-hint { position: absolute; z-index: 2; top: 54px; left: 24px; font-size: 13px; color: var(--ink-3); opacity: 0; transition: opacity var(--dur-small) ease; pointer-events: none; }
 .pet-stage:hover .stage-hint { opacity: 1; }
 

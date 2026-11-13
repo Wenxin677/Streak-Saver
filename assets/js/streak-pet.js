@@ -1573,7 +1573,7 @@
       const seconds = (time - last) / 1000 || 0;
       last = time;
       tune(seconds);
-      step(Math.min(seconds, 0.05));
+      step(Math.max(0, Math.min(seconds, 0.05)));
       draw();
       if (s.visible && !document.hidden && !lost) raf = requestAnimationFrame(frame);
     }
