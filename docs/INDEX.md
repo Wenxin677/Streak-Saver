@@ -45,6 +45,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-13-confirm-remove-button.md](changes/2026/2026-11-13-confirm-remove-button.md): the Remove undo bar/tile has a Confirm remove button beside Undo that removes the chat at once.
 - [changes/2026/2026-11-12-dashboard-faces-next-up-settings-boxes.md](changes/2026/2026-11-12-dashboard-faces-next-up-settings-boxes.md): Dashboard column: a weekly tracker (a flame on each day something was sent) and a "Next up" block replace the tally and the "Needs you" list; Settings groups every option in boxes and tiles; Settings accessibility fixes.
 - [changes/2026/2026-11-12-streak-cards-dashboard-column-settings-nav.md](changes/2026/2026-11-12-streak-cards-dashboard-column-settings-nav.md): Streaks and No streak shown as cards, filter bar moved under the title, organized side panels, a flame on the Streaks tab, a tidier Dashboard column (three panels), a new Settings section list.
 - [changes/2026/2026-11-13-page-transitions-and-load-speed.md](changes/2026/2026-11-13-page-transitions-and-load-speed.md): a tab change fades and slides `#main` in about 300 ms; one script (`nav.js`) makes the newest click win and swaps only `#main` on Back and Forward, keeps scroll positions and shows a skeleton only for slow pages; HTML is gzipped and static files are hashed and cached for a year (Streaks page 325 KB to 97 KB cold, layout shift 0.24 to 0).

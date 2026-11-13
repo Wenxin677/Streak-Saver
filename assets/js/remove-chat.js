@@ -1,5 +1,5 @@
 // Remove a chat that has no streak, with 5 seconds to undo. The row is hidden and
-// replaced by an Undo bar; only when the 5 seconds run out is the removal sent to
+// replaced by an Undo bar with a Confirm remove button to skip the wait; only when the 5 seconds run out is the removal sent to
 // the site. Closing the page in that time removes nothing. Text is set with
 // textContent only.
 (function () {
@@ -21,10 +21,15 @@
     var bar = el("div", "convo undo-bar");
     bar.setAttribute("role", "status");
     var label = el("span", "convo-text");
+    var actions = el("span", "undo-actions");
     var undo = el("button", "btn sm line", "Undo");
     undo.type = "button";
+    var confirm = el("button", "btn sm", "Confirm remove");
+    confirm.type = "button";
+    actions.appendChild(undo);
+    actions.appendChild(confirm);
     bar.appendChild(label);
-    bar.appendChild(undo);
+    bar.appendChild(actions);
     row.classList.add("removing");
     row.hidden = true;
     row.parentNode.insertBefore(bar, row.nextSibling);
@@ -46,9 +51,15 @@
       row.classList.remove("removing");
     });
 
+    confirm.addEventListener("click", function () {
+      clearInterval(timer);
+      commit();
+    });
+
     function commit() {
       label.textContent = "Removing " + name + "...";
       undo.disabled = true;
+      confirm.disabled = true;
       fetch(button.dataset.url, {
         method: "POST",
         credentials: "same-origin",
@@ -62,6 +73,7 @@
 
     function fail(text) {
       label.textContent = text;
+      confirm.hidden = true;
       undo.textContent = "Dismiss";
       undo.disabled = false;
       undo.onclick = function () { bar.remove(); row.hidden = false; row.classList.remove("removing"); };

@@ -530,6 +530,7 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .pick-send:checked::after, .set-check-box:checked::after { content: ""; width: 9px; height: 5px; margin-top: -2px; border: solid var(--on-accent); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
 .convo-text { min-width: 0; line-height: 1.35; }
 .convo.undo-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 8px 14px; border-radius: var(--r-sm); background: var(--surface-2); }
+.undo-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .chat-grid .undo-bar { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; margin: 0; padding: 16px 12px; border-radius: var(--r-lg); min-height: 100%; }
 .chat-grid .undo-bar .convo-text { max-width: 100%; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
