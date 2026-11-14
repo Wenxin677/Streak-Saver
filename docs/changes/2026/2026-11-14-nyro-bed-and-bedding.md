@@ -60,3 +60,11 @@ Owner feedback on the committed pass: stepped pillow seams, and a glossy, streak
 - The dent in the small pillow only shows while Nyro is tucked in, when the room is dim; it has not been judged in bright light.
 - Three room programs compile at start instead of one; the start-up cost has not been measured on a real GPU.
 - Material 4 (the old striped blanket) is no longer used by any piece.
+
+## Fix: head on the pillow, bedding clear of Nyro
+Owner report: asleep, Nyro's tip stuck up and out over the pillows, and the pillows and duvet cut through its body.
+- The two pillows are stacked at the head end (a wide flat one, a smaller one on it, the smaller one still the one that is pressed down). Nyro lies nearly flat (`BED.lie` 1.58, was 1.25), lifted (`BED.raise`, through `want.lift`, so it rises as it settles and drops as it wakes) until its face rests on the top pillow, and a little further towards the head (`BED.x` -1.36). The tip ends over the pillow, not past it.
+- The tucked duvet lobes moved about 0.1 towards the head, so the cream edge starts below the chin and covers Nyro's hips; the face, eyes and z stay clear.
+- The wake-up slides Nyro to x -1.15 while it sits up, so it stands on the duvet rather than in the pillows. The sheet's shade under the pillows follows their new place.
+- Looked at on software GL: 2x close-up and 1280x720 stage asleep and awake, the sleep-in (hop onto the bed, settle), the wake-up, the awake hop onto the bed, reduced motion (two captures 3 s apart identical, asleep and awake). Console clean. Same instance count and draw calls. Not measured on a real GPU.
+- Not done: the head's dent in the upper pillow is shallow and dark in the dim room; it has not been judged in bright light.

@@ -642,7 +642,7 @@
             fold += (1.0 - side) * (0.6 * pull + 0.3 * (wr - 0.5)) + side * 0.5 * (wr - 0.5);
             c *= 1.0 - 0.16 * side * smoothstep(-0.2, -0.6, L.y);
             vec2 w = v_w.xz;
-            float under = max(1.0 - length((w - vec2(-1.7, -0.47)) / vec2(0.26, 0.31)), 1.0 - length((w - vec2(-1.865, -0.63)) / vec2(0.23, 0.42)));
+            float under = max(1.0 - length((w - vec2(-1.72, -0.6)) / vec2(0.34, 0.4)), 1.0 - length((w - vec2(-1.7, -0.58)) / vec2(0.24, 0.3)));
             under = max(under, u_tuck * (1.0 - length(from / vec2(0.42, 0.36))));
             ao *= (1.0 - 0.4 * smoothstep(0.0, 0.4, under)) * (1.0 - 0.35 * smoothstep(-1.5, -1.4, w.x));
           }
@@ -701,16 +701,16 @@
   const HOME = { view: [8, 0.3, 0.7], lens: [5.7, 1.68], scale: 0.6 };
   const SIZE = HOME.scale, GIRTH = 0.24;
   const BOUNDS = { x: 2.0, back: -0.85, front: 1.1 };
-  // In bed: where the feet go (on top of the duvet), and how far Nyro leans over onto the pillow.
-  const BED = { x: -1.2, y: 0.46, z: -0.58, side: [-0.42, -0.5], lie: 1.25 };
+  // In bed: where the feet go, how far Nyro leans over (nearly flat, head left), and how far it is lifted so its head rests on the pillows.
+  const BED = { x: -1.36, y: 0.46, z: -0.58, side: [-0.42, -0.5], lie: 1.58, raise: 0.4 };
   // The duvet's lobes, lying flat and then as the mound over Nyro: [where along the bed, half the width],
   // twice, then how much thicker. After them the height of the middle, half the thickness, and how square.
   const QUILT = {
-    lobes: [[-1.345, 0.052, -1.3, 0.06, 0.17], [-1.25, 0.095, -1.215, 0.15, 0.25], [-1.135, 0.095, -1.11, 0.14, 0.2], [-1.02, 0.095, -1.02, 0.095, 0.015]],
+    lobes: [[-1.345, 0.052, -1.4, 0.06, 0.17], [-1.25, 0.095, -1.315, 0.15, 0.25], [-1.135, 0.095, -1.21, 0.14, 0.2], [-1.02, 0.095, -1.07, 0.095, 0.015]],
     y: 0.435, r: 0.05, round: [0.75, 0.9],
   };
-  // The small pillow: the sheet it lies on, half its thickness plump, and pressed down under Nyro's head.
-  const PILLOW = [0.405, 0.064, 0.054];
+  // The upper pillow, under Nyro's head: the top of the pillow below it, half its thickness plump, and pressed down under the head.
+  const PILLOW = [0.5, 0.075, 0.05];
   const START = [0.1, 0.35], TOY_HOME = [0.55, 0.66, -0.4];
   // What can be clicked: where it is, how wide the click may land, where Nyro stands for it.
   const SPOTS = {
@@ -799,9 +799,9 @@
     });
     ball([-0.9, 0.3, -0.156], [0.09, 0.15, 0.03], teal, { mat: 8, round: 0.5, glow: 0.08, drive: 1 });
     ball([-1.1, 0.42, -0.59], [0.29, 0.035, 0.425], teal, { mat: 8, round: 0.5, glow: 0.5 });
-    // Two pillows: a small one askew in front, a big one against the headboard.
-    const pillow = ball([-1.7, PILLOW[0] + 0.35 * PILLOW[1], -0.47], [0.17, PILLOW[1], 0.23], [0.8, 0.86, 0.92], { mat: 9, round: 0.6, yaw: -0.28, glow: 1 });
-    ball([-1.865, 0.445, -0.63], [0.14, 0.1, 0.33], [0.95, 0.92, 0.86], { mat: 9, round: 0.6, yaw: 0.05, glow: 0.4 });
+    // Two pillows, stacked under where Nyro's head rests: a wide flat one, and a smaller one on it.
+    const pillow = ball([-1.7, PILLOW[0] + 0.35 * PILLOW[1], -0.58], [0.24, PILLOW[1], 0.3], [0.8, 0.86, 0.92], { mat: 9, round: 0.6, yaw: -0.1, glow: 1 });
+    ball([-1.72, 0.452, -0.6], [0.3, 0.055, 0.34], [0.95, 0.92, 0.86], { mat: 9, round: 0.6, yaw: 0.04, glow: 0.4 });
     // The sheet over the top of the mattress, and the mattress.
     ball([-1.41, 0.363, -0.6], [0.614, 0.044, 0.417], sheet, { mat: 9, round: 0.35 });
     ball([-1.41, 0.285, -0.6], [0.6, 0.09, 0.4], [0.74, 0.69, 0.63], { mat: 11, round: 0.3 });
@@ -1205,7 +1205,7 @@
     // ---- Asleep ----
     function sleepPose() {
       want.doze = 1; want.open = 0.08; want.energy = 0.1; want.sway = 0; want.gaze = 0; want.smile = 0.3;
-      want.roll = BED.lie; want.tuck = 1; want.dim = 1; want.perch = 1;
+      want.roll = BED.lie; want.lift = BED.raise; want.tuck = 1; want.dim = 1; want.perch = 1;
     }
     function inBed() { s.x = BED.x; s.y = BED.y; s.z = BED.z; s.face = 0; }
     function* sleep(already) {
@@ -1219,7 +1219,7 @@
         });
         yield* walkTo(BED.side[0], BED.side[1], 0.42, drowsy);
         yield* turnTo(0, drowsy);
-        yield* hopTo(BED.x, BED.y, BED.z, 0.9, 0.3, (u) => { drowsy(); want.roll = BED.lie * u; want.tuck = u; });
+        yield* hopTo(BED.x, BED.y, BED.z, 0.9, 0.3, (u) => { drowsy(); want.roll = BED.lie * u; want.lift = BED.raise * u; want.tuck = u; });
         // Settling: a wriggle while the eyes close.
         yield* pause(1.6, (u) => {
           sleepPose();
@@ -1266,7 +1266,8 @@
       yield* pause(1.6, (u) => {
         const k = Math.sin(Math.PI * u);
         want.perch = 1; want.sway = 0; want.gaze = 0;
-        want.roll = BED.lie * (1 - ease(u)); want.tuck = 1 - u;
+        want.roll = BED.lie * (1 - ease(u)); want.lift = BED.raise * (1 - ease(u)); want.tuck = 1 - u;
+        s.x = mix(BED.x, -1.15, ease(u));
         want.squash = 1 + 0.18 * k; want.armL = want.armR = 0.26 * k; want.joy = k > 0.6 ? 1 : 0;
         want.open = 0.75; want.lid = 0.35 * (1 - u); want.energy = 0.25 + 0.35 * u; want.dim = 0.75 - 0.35 * u;
         warmTo(0.4 * u);
