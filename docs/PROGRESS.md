@@ -1,6 +1,6 @@
 # Nyro 3D world upgrade: plan and progress
 
-Status: Phase 0 (inspection and plan) done. No code changed yet. Waiting for approval of the decisions at the end.
+Status: Phases 0 and 1 done. Phase 2 next. Open decisions at the end are proceeding on the stated defaults.
 
 ## 1. Assessment of the current scene
 
@@ -36,7 +36,7 @@ Room: books are thin slabs; vase, cup and plant are plain ellipsoids; walls are 
 | # | Phase | Owner | Status |
 |---|---|---|---|
 | 0 | Inspection, audits, baseline | Sonnet agents | Done |
-| 1 | Bed and bedding: layered bedding, quilt material, bed frame, breathing, blanket and footboard clipping fix, shadow disc | Fable for the material and instance work, Sonnet for tuning and checks | Pending |
+| 1 | Bed and bedding: layered bedding, quilt material, bed frame, breathing, blanket and footboard clipping fix, shadow disc | Fable for the material and instance work, Sonnet for tuning and checks | Done, reviewed APPROVE (not yet checked on a real GPU) |
 | 2 | Time-of-day lighting: tod keyframes, sky, sun and moon, window light patch, smooth transitions | Fable | Pending |
 | 3 | Window and exterior: parallax street, cars, birds, clouds, weather, rain on glass, curtains | Fable | Pending |
 | 4 | Bedroom details: nightstand, clock, books, plants, frames, skirting, wall and floor materials, with `blocks[]` and `SPOTS` entries | Sonnet | Pending |

@@ -45,6 +45,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-14-nyro-bed-and-bedding.md](changes/2026/2026-11-14-nyro-bed-and-bedding.md): Nyro's bed has a frame with posts and rails, a mattress, sheet, two pillows, a quilted duvet and a throw; the duvet no longer goes through the footboard and breathes with Nyro.
 - [changes/2026/2026-11-13-confirm-remove-button.md](changes/2026/2026-11-13-confirm-remove-button.md): the Remove undo bar/tile has a Confirm remove button beside Undo that removes the chat at once.
 - [changes/2026/2026-11-12-dashboard-faces-next-up-settings-boxes.md](changes/2026/2026-11-12-dashboard-faces-next-up-settings-boxes.md): Dashboard column: a weekly tracker (a flame on each day something was sent) and a "Next up" block replace the tally and the "Needs you" list; Settings groups every option in boxes and tiles; Settings accessibility fixes.
 - [changes/2026/2026-11-12-streak-cards-dashboard-column-settings-nav.md](changes/2026/2026-11-12-streak-cards-dashboard-column-settings-nav.md): Streaks and No streak shown as cards, filter bar moved under the title, organized side panels, a flame on the Streaks tab, a tidier Dashboard column (three panels), a new Settings section list.

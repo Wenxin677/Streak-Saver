@@ -343,6 +343,12 @@
       }
       float c = cos(i_fx.y), s = sin(i_fx.y);
       vec3 q = i_r * unit, n = unit / i_r;
+      if (u_kind < 0.5 && i_fx.w > 0.0) {
+        // A ball pressed towards a box: 1 is the ball, lower is squarer.
+        vec3 side = sign(unit), far = abs(unit);
+        q = i_r * side * pow(far, vec3(i_fx.w));
+        n = side * pow(far, vec3(2.0 - i_fx.w)) / i_r;
+      }
       v_w = i_c + vec3(c * q.x + s * q.z, q.y, -s * q.x + c * q.z);
       v_n = vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z);
       v_l = unit;
@@ -352,8 +358,9 @@
     }`;
 
   // Materials: 0 plain, 1 the floor (planks and the rug), 2 the walls (window,
-  // lights, picture), 3 the fireplace, 4 the blanket, 5 a lamp shade, 6 the
-  // fireball toy, 7 a soft shadow on the floor.
+  // lights, picture), 3 the fireplace, 4 a striped blanket, 5 a lamp shade, 6 the
+  // fireball toy, 7 a soft shadow on the floor, 8 the quilted duvet, 9 cotton
+  // (sheet, mattress, pillows), 10 the knitted throw.
   // u_mood: how bright the room is, the lamps, the fire, and how golden.
   const ROOM_FS = `#version 300 es
     precision highp float;
@@ -510,6 +517,47 @@
       } else if (m == 6) {
         c = fire(0.4 + 0.55 * noise(v_l.xy * 3.0 + u_time * 1.5)) * (0.45 + 0.55 * u_glow);
         self = 1.0;
+      } else if (m >= 8) {
+        // Bedding. The patterns are laid out in the room, not on each piece, so
+        // they run on from one fold to the next and never pinch: along the bed,
+        // and across it and on down the side that hangs.
+        vec2 q = vec2(v_w.x, v_w.z - v_w.y);
+        float fine = fwidth(q.x) + fwidth(q.y);
+        // The weave: one grain for every cloth, so it is paid for once.
+        float grain = noise(q * vec2(170.0, 120.0));
+        if (m == 8) {
+          // Quilted: diamonds, each puffed up between its lines of stitches.
+          vec2 d = vec2(q.x + q.y, q.x - q.y) / 0.16;
+          vec2 g = fract(d) - 0.5, f = abs(g);
+          float seam = 0.5 - max(f.x, f.y);
+          float puff = smoothstep(0.0, 0.3, seam);
+          c *= 0.9 + 0.2 * hash(floor(d));
+          c *= mix(0.68, 1.0, puff);
+          // Each puff catches the light on the side that faces the room.
+          c *= 1.0 + 0.9 * (g.y - g.x) * (1.0 - puff) * puff;
+          // The thread, in short stitches along the seam.
+          float line = 1.0 - smoothstep(0.0, max(0.05, fine * 9.0), seam);
+          float dash = step(0.3, fract((f.x > f.y ? d.y : d.x) * 7.0));
+          c = mix(c, v_col.rgb * 0.42, 0.6 * line * mix(1.0, dash, 0.5));
+          c *= 0.95 + 0.1 * grain;
+        } else if (m == 9) {
+          // Cotton: a fine weave, slow creases, and a sheen at grazing angles.
+          c *= 0.95 + 0.05 * grain + 0.025 * sin(q.x * 9.0 + 3.0 * sin(q.y * 7.0));
+          // A pillow: the seam round its edge, and the dent pressed into it.
+          float seam = 1.0 - smoothstep(0.0, 0.07, abs(v_l.y));
+          float dent = 1.0 - smoothstep(0.0, 0.2, abs(v_l.z - 0.35 * v_l.x + 0.1));
+          c *= 1.0 - step(0.01, v_fx.x) * 0.22 * seam - v_fx.x * 0.24 * dent * smoothstep(0.0, 0.5, n.y);
+          float graze = 1.0 - abs(dot(n, normalize(u_eye - v_w)));
+          c *= 1.0 + 0.3 * graze * graze;
+        } else {
+          // Knitted: broad bands of colour, and ribs that zigzag along them.
+          c = mix(c, vec3(0.93, 0.87, 0.74), step(0.72, fract(q.y * 3.1 + 0.2)));
+          float rib = abs(fract(q.x * 26.0 + abs(fract(q.y * 26.0) - 0.5)) - 0.5) * 2.0;
+          c *= mix(1.0, 0.74 + 0.26 * smoothstep(0.1, 0.7, rib), 1.0 - smoothstep(0.02, 0.05, fine));
+        }
+        // Soft edges: what turns away from above sits in its own shade.
+        c *= mix(0.58, 1.0, smoothstep(-0.35, 0.75, n.y));
+        self = 0.0;
       }
 
       // Light: the night in the room, a golden key light once Nyro is up, the
@@ -539,8 +587,12 @@
   const HOME = { view: [8, 0.3, 0.7], lens: [5.7, 1.68], scale: 0.6 };
   const SIZE = HOME.scale, GIRTH = 0.24;
   const BOUNDS = { x: 2.0, back: -0.85, front: 1.1 };
-  // In bed: where the feet go, and how far Nyro leans over onto the pillow.
-  const BED = { x: -1.1, y: 0.4, z: -0.58, side: [-0.42, -0.5], lie: 1.15 };
+  // In bed: where the feet go (on top of the duvet), and how far Nyro leans over onto the pillow.
+  const BED = { x: -1.2, y: 0.46, z: -0.58, side: [-0.42, -0.5], lie: 1.25 };
+  // The duvet's two folds, flat and then as the mound over Nyro: [height of the middle, half the thickness].
+  const FOLDS = [[[0.43, 0.05], [0.45, 0.26]], [[0.42, 0.05], [0.42, 0.16]]];
+  // The small pillow, plump and then pressed down under Nyro's head.
+  const PILLOW = [0.44, 0.052, 0.044];
   const START = [0.1, 0.35], TOY_HOME = [0.55, 0.66, -0.4];
   // What can be clicked: where it is, how wide the click may land, where Nyro stands for it.
   const SPOTS = {
@@ -550,7 +602,7 @@
     lampR: { at: [2.0, 0.92, -0.15], r: 0.22, stand: [1.55, 0.05] },
     plant: { at: [1.9, 0.36, 0.8], r: 0.3, stand: [1.42, 0.8] },
     shelf: { at: [-1.45, 1.38, -1.1], r: 0.42, stand: [-0.42, -0.3] },
-    bed: { at: [-1.4, 0.38, -0.6], r: 0.6, stand: BED.side },
+    bed: { at: [-1.4, 0.42, -0.6], r: 0.6, stand: BED.side },
     fire: { at: [1.35, 0.42, -0.9], r: 0.55, stand: [1.3, -0.3] },
     window: { at: [-0.2, 1.3, -1.25], r: 0.5, stand: [-0.2, -0.7] },
   };
@@ -585,7 +637,7 @@
   function furnish(level) {
     const boxes = [], balls = [], shades = [], blocks = [];
     const piece = (list) => (c, r, col, o = {}) => {
-      const it = [...c, ...r, ...col, o.mat || 0, o.glow || 0, o.yaw || 0, o.drive || 0, 0];
+      const it = [...c, ...r, ...col, o.mat || 0, o.glow || 0, o.yaw || 0, o.drive || 0, o.round || 0];
       list.push(it);
       return it;
     };
@@ -598,15 +650,42 @@
     box([-5.55, 3, 2.3], [3, 3, 3.7], wall, { mat: 2 });
     box([5.55, 3, 2.3], [3, 3, 3.7], wall, { mat: 2 });
 
-    // The bed, in the back on the left.
-    box([-1.42, 0.11, -0.6], [0.66, 0.11, 0.44], wood);
-    box([-2.07, 0.36, -0.6], [0.05, 0.36, 0.46], wood);
-    box([-0.77, 0.2, -0.6], [0.04, 0.2, 0.46], wood);
-    ball([-1.42, 0.24, -0.6], [0.64, 0.1, 0.43], [0.86, 0.81, 0.73]);
-    ball([-1.8, 0.37, -0.6], [0.2, 0.08, 0.32], [0.97, 0.94, 0.88]);
-    const blanket = ball([-1.1, 0.3, -0.58], [0.36, 0.09, 0.44], [0.3, 0.6, 0.64], { mat: 4 });
-    shade(-1.42, -0.52, 0.86, 0.62, 0.5);
-    blocks.push({ box: [-2.3, -0.7, -1.4, -0.12] });
+    // The bed, in the back on the left: the head to the left, the foot to the right.
+    // The frame stands on four posts, with a rail down each side.
+    for (const z of [-1.03, -0.17]) {
+      box([-2.06, 0.43, z], [0.045, 0.43, 0.045], wood);
+      box([-0.76, 0.25, z], [0.045, 0.25, 0.045], wood);
+      box([-1.41, 0.16, z], [0.61, 0.065, 0.03], wood);
+    }
+    box([-1.41, 0.17, -0.6], [0.61, 0.025, 0.4], dark);
+    box([-2.07, 0.47, -0.6], [0.025, 0.29, 0.4], dark);
+    box([-2.07, 0.79, -0.6], [0.04, 0.035, 0.44], wood);
+    box([-0.76, 0.26, -0.6], [0.025, 0.16, 0.4], dark);
+    box([-0.76, 0.45, -0.6], [0.04, 0.03, 0.44], wood);
+    // The bedding, from the top layer down.
+    const sheet = [0.9, 0.87, 0.8], teal = [0.3, 0.6, 0.64], ochre = [0.86, 0.56, 0.24];
+    // A throw across the foot, hanging lower than the duvet.
+    ball([-0.905, 0.464, -0.6], [0.08, 0.016, 0.455], ochre, { mat: 10, round: 0.5 });
+    ball([-0.905, 0.28, -0.142], [0.08, 0.18, 0.03], ochre, { mat: 10, round: 0.5 });
+    // The top sheet, turned down over the edge of the duvet.
+    ball([-1.36, 0.447, -0.6], [0.05, 0.022, 0.447], [0.96, 0.94, 0.89], { mat: 9, round: 0.5 });
+    // The duvet: two folds that rise into a mound when Nyro is tucked in, the
+    // side that hangs to the front, and the flat layer over the foot half.
+    const duvet = [
+      ball([-1.15, 0.43, BED.z], [0.235, 0.05, 0.35], teal, { mat: 8, round: 0.9 }),
+      ball([-1.1, 0.42, -0.31], [0.21, 0.05, 0.18], teal, { mat: 8, round: 0.8, yaw: 0.25 }),
+    ];
+    ball([-1.2, 0.31, -0.155], [0.16, 0.13, 0.03], teal, { mat: 8, round: 0.5 });
+    ball([-0.97, 0.29, -0.15], [0.15, 0.15, 0.032], teal, { mat: 8, round: 0.5, yaw: 0.04 });
+    ball([-1.09, 0.415, -0.6], [0.27, 0.035, 0.44], teal, { mat: 8, round: 0.5 });
+    // Two pillows: a small one askew in front, a big one against the headboard.
+    const pillow = ball([-1.72, PILLOW[0], -0.47], [0.16, PILLOW[1], 0.22], [0.8, 0.86, 0.92], { mat: 9, round: 0.62, yaw: -0.28, glow: 1 });
+    ball([-1.9, 0.49, -0.64], [0.12, 0.1, 0.34], [0.95, 0.92, 0.86], { mat: 9, round: 0.6, yaw: 0.05, glow: 0.4 });
+    // The fitted sheet over the top of the mattress, and the mattress.
+    ball([-1.41, 0.335, -0.6], [0.612, 0.065, 0.418], sheet, { mat: 9, round: 0.35 });
+    ball([-1.41, 0.27, -0.6], [0.6, 0.09, 0.4], [0.66, 0.62, 0.6], { mat: 9, round: 0.3 });
+    shade(-1.41, -0.52, 0.9, 0.64, 0.55);
+    blocks.push({ box: [-2.3, -0.68, -1.4, -0.06] });
 
     // The fireplace, in the back on the right.
     box([1.35, 0.5, -1.08], [0.56, 0.5, 0.17], [0.56, 0.3, 0.24], { mat: 3 });
@@ -668,7 +747,7 @@
         ball([x, 1.195, -0.98], [0.016, 0.03, 0.016], [1.0, 0.75, 0.3], { glow: 1, drive: 2 });
       }
     }
-    return { boxes, balls, shades, blocks, blanket, leaves, toy, toyShade, nyroShade };
+    return { boxes, balls, shades, blocks, duvet, pillow, leaves, toy, toyShade, nyroShade };
   }
 
   function program(gl, vs, fs, attributes) {
@@ -1087,7 +1166,7 @@
     // ---- Answers to a click on something in the room ----
     const visits = {
       *bed() {
-        yield* hopTo(-1.3, 0.36, -0.58, 0.6, 0.4);
+        yield* hopTo(-1.12, BED.y, BED.z, 0.6, 0.4);
         for (let i = 0; i < 3; i++) yield* jump(1.3, i === 2, () => { want.perch = 1; want.smile = 1; want.joy = 1; });
         yield* hopTo(BED.side[0], 0, BED.side[1], 0.6, 0.35);
       },
@@ -1284,8 +1363,9 @@
       const lively = room ? p.energy : up;
       const happy = s.heat > 0.9 && lively > 0.8;
       const gait = clamp01(s.speed / 0.5);
-      // Breathing: slow and deep asleep, quick when awake.
-      const breath = 1 + (0.05 - 0.02 * lively) * Math.sin(s.time * (1.3 + 1.9 * lively));
+      // Breathing: slow and deep asleep, quick when awake. The bedding rises on the same wave.
+      const wave = Math.sin(s.time * (1.3 + 1.9 * lively));
+      const breath = 1 + (0.05 - 0.02 * lively) * wave;
       // Chilly, alone on the page: a short shiver every few seconds.
       const chilly = !room && s.heat > 0.12 && s.heat < 0.78 && s.time % 2.8 < 0.5;
       // The entrance: grow in with a small overshoot.
@@ -1317,7 +1397,7 @@
         armOut: p.armOut,
         footL: [0.05 * gait * Math.max(0, -stride), -0.1 * gait * stride + 0.07 * p.sit],
         footR: [0.05 * gait * Math.max(0, stride), 0.1 * gait * stride + 0.07 * p.sit],
-        lively, happy,
+        lively, happy, wave,
       };
     }
 
@@ -1340,14 +1420,19 @@
 
     function drawRoom(a) {
       const h = home, lit = mood.glow;
-      // The pieces that move: the fireball, the blanket, the leaves, the shadows.
+      // The pieces that move: the fireball, the duvet and the pillow, the leaves, the shadows.
       const bob = 0.04 * Math.sin(s.time * 2.1);
       h.toy[0] = s.toy[0]; h.toy[1] = s.toy[1] + bob - 0.2 * pose.dim; h.toy[2] = s.toy[2];
       h.toyShade[0] = s.toy[0]; h.toyShade[2] = s.toy[2];
-      const tuck = pose.tuck;
-      // Tucked in, the blanket rises into a mound over Nyro's feet and belly.
-      h.blanket[0] = mix(-1.1, -0.98, tuck); h.blanket[1] = mix(0.3, 0.36, tuck);
-      h.blanket[3] = mix(0.36, 0.38, tuck); h.blanket[4] = mix(0.09, 0.34, tuck);
+      const tuck = pose.tuck, swell = 1 + 0.06 * tuck * a.wave;
+      // Tucked in, the duvet's folds rise into a mound over Nyro's feet and belly,
+      // and breathe with it; the pillow gives under its head.
+      for (let i = 0; i < FOLDS.length; i++) {
+        const flat = FOLDS[i][0], mound = FOLDS[i][1];
+        h.duvet[i][1] = mix(flat[0], mound[0], tuck); h.duvet[i][4] = mix(flat[1], mound[1], tuck) * swell;
+      }
+      h.pillow[4] = mix(PILLOW[1], PILLOW[2], tuck) - 0.003 * tuck * a.wave;
+      h.pillow[1] = PILLOW[0] - PILLOW[1] + h.pillow[4];
       h.leaves.forEach((leaf, i) => { leaf[11] = (i - 1.5) * 0.5 + 0.25 * s.rustle * Math.sin(s.time * 17 + i * 2); });
       const high = clamp01((s.y + a.lift * SIZE) / 0.6);
       h.nyroShade[0] = s.x; h.nyroShade[2] = s.z;
