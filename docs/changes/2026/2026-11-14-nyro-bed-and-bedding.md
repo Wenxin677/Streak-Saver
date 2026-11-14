@@ -45,9 +45,18 @@ Playwright Chromium on software GL (SwiftShader), a throwaway database, 1280x720
 - Room instances at level 2: 64 before, 71 now. One `bufferSubData` per frame: 3,584 bytes before, 3,976 now. Uniform calls per frame: about 124 before, 141 now (three programs). JS heap flat (about 2 MB).
 - `DEBUG=1 uv run python manage.py test streaks`: 75 tests pass. `uv run ruff check .`: clean. `node --check assets/js/streak-pet.js`: clean.
 
+### Second pass, fixes: smooth seams and matte cotton
+Owner feedback on the committed pass: stepped pillow seams, and a glossy, streaky sheet and pillows.
+- **Steps.** They came from the screen-space slope of the fold height, not from the mesh: on the pillows it was noisy at the foreshortened edge, and the creases used `abs()`, which has a kink. The slope is now faded out sooner on cotton (it needs to face the eye), and the creases use a smoothed `abs`. A finer ball mesh was not needed, so no ball costs more and there is still one ball draw.
+- **Pillow shape per pixel.** `ROOM_VS` also passes the plain ball position (`v_u`) and the radii (`v_r`). For a pillow only, `ROOM_FS` works out the position on the piece, the piping and the normal from them for every pixel (the seam is a soft crease), so the paint is not tied to the 24x14 mesh.
+- **Matte.** The brightening at grazing angles is removed. A pillow has a lower, flatter diffuse term, so it no longer clips to white when the room is lit. The pillow crease shimmer is gone, and the hem piping on the duvet is less bright.
+- **Streaks.** The noise of the sheet and mattress was laid out on the floor plane, so on a vertical side it smeared into vertical streaks. It now runs through all three directions. The sine stripes on the sheet side and the mattress side are gone; the mattress has small tuft dimples between its two lines of piping.
+- **Pleats.** The pleats on the hanging duvet panels are 1.6 times stronger.
+- Checked on software GL: close-ups at 2x and the full stage at 1280x720, asleep and awake, were looked at. Seams are smooth, the sheet and pillows read as matte. Console clean. Reduced motion: two captures 3 s apart are identical, asleep and awake. Frame time, committed script against this one, two runs each in one session: asleep 166 and 168 ms before, 170 and 174 ms now; awake 208 and 194 ms before, 202 and 208 ms now (relative only; about the same). Still 3 instanced room draws and the same instance count. Not measured on a real GPU.
+- Not done: the pillow normal does not follow the pinched corners (only the shape does); the creases do the work there.
+
 ## Follow-ups
 - Measure on a real GPU and on a low-end phone (phase 7).
-- The seam round a pillow shows small steps at 2x, where the coarse ball mesh meets the painted piping. A finer ball mesh would fix it, at more triangles for every ball in the room.
 - The dent in the small pillow only shows while Nyro is tucked in, when the room is dim; it has not been judged in bright light.
 - Three room programs compile at start instead of one; the start-up cost has not been measured on a real GPU.
 - Material 4 (the old striped blanket) is no longer used by any piece.

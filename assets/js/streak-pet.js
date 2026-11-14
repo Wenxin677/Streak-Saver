@@ -340,7 +340,8 @@
     in vec3 a_p;
     in vec3 i_c; in vec3 i_r; in vec4 i_col; in vec4 i_fx;
     uniform float u_kind;
-    out vec3 v_w; out vec3 v_n; out vec3 v_l; out vec3 v_q; out vec4 v_col; out vec4 v_fx;
+    out vec3 v_w; out vec3 v_n; out vec3 v_l; out vec3 v_q; out vec3 v_u; out vec4 v_col; out vec4 v_fx;
+    flat out vec3 v_r;
     flat out float v_flick;
     ${COMMON}
     ${NOISE}
@@ -373,6 +374,8 @@
         q = i_r * v_l;
       }
       v_q = q;
+      // The plain ball position and the radii, so a cloth can shape itself per pixel.
+      v_u = unit; v_r = i_r;
       v_w = i_c + vec3(c * q.x + s * q.z, q.y, -s * q.x + c * q.z);
       v_n = vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z);
       // The fire's flicker is one value for the whole frame.
@@ -393,7 +396,8 @@
   const ROOM_FS = (shape) => `#version 300 es
     #define SHAPE ${shape}
     precision highp float;
-    in vec3 v_w; in vec3 v_n; in vec3 v_l; in vec3 v_q; in vec4 v_col; in vec4 v_fx;
+    in vec3 v_w; in vec3 v_n; in vec3 v_l; in vec3 v_q; in vec3 v_u; in vec4 v_col; in vec4 v_fx;
+    flat in vec3 v_r;
     flat in float v_flick;
     uniform float u_time, u_level, u_glow, u_tuck;
     uniform vec4 u_mood, u_nyro;
@@ -564,16 +568,35 @@
         // Bedding. Every pattern is laid out on the piece's own shape, so it
         // stays put while the duvet rises: along the piece, and across it (or
         // down it, for a piece that hangs).
+        // The position on the piece is worked out again for every pixel from the
+        // plain ball, so the paint is not tied to the coarse mesh (no steps).
+        vec3 L = v_l, Q = v_q;
+        if (m == 9 && v_fx.x > 0.0) {
+          vec3 u = normalize(v_u), side = sign(u), far = abs(u);
+          vec3 sh = vec3(pow(far.xz, vec2(v_fx.w)), far.y * far.y).xzy;
+          float pinch = 2.0 * far.x * far.z;
+          sh.xz *= 1.0 + 0.14 * pinch * pinch;
+          L = side * sh;
+          Q = v_r * L;
+          // The normal too, so the seam is a soft crease and not a row of steps.
+          vec3 nn = vec3(side.xz * pow(far.xz, vec2(2.0 - v_fx.w)) / v_r.xz, clamp(u.y * 8.0, -1.0, 1.0) * 0.5 * v_fx.w / v_r.y).xzy;
+          float cy = cos(v_fx.y), sy = sin(v_fx.y);
+          n = normalize(vec3(cy * nn.x + sy * nn.z, nn.y, -sy * nn.x + cy * nn.z));
+          if (dot(n, u_eye - v_w) < 0.0) n = -n;
+        }
         float hang = step(0.5, v_fx.z);
-        vec2 q = mix(v_q.xz, vec2(v_q.x, v_fx.x - v_q.y), hang);
-        vec2 e = mix(v_l.xz, vec2(v_l.x, -v_l.y), hang);
+        vec2 q = mix(Q.xz, vec2(Q.x, v_fx.x - Q.y), hang);
+        vec2 e = mix(L.xz, vec2(L.x, -L.y), hang);
         // A lobe of the duvet widens as it rises, and its pattern widens with it.
         if (m == 8) q.x = e.x * 0.1;
         float fine = fwidth(q.x) + fwidth(q.y);
         float close = 1.0 - smoothstep(0.012, 0.03, fine);
         // Two taps for every cloth: slow wrinkles, and the grain of the weave.
-        float wr = noise(q * vec2(8.0, 5.0) + v_fx.x * 17.0);
-        float grain = noise(q * vec2(170.0, 120.0));
+        // (On a sheet or mattress the noise runs through all three directions, so
+        // a vertical side does not smear it into streaks.)
+        vec2 nq = (m == 9 || m == 11) ? vec2(Q.x + Q.z, Q.y * 1.5 + 0.7 * (Q.z - Q.x)) : q;
+        float wr = noise(nq * vec2(8.0, 5.0) + v_fx.x * 17.0);
+        float grain = noise(nq * vec2(170.0, 120.0));
         // fold: the broad folds, from -1 in a hollow to 1 on a ridge. puff: how
         // far the cloth stands off its piece, in metres. ao: how shut in it is.
         float fold = wr - 0.5, puff = 0.0, ao = 1.0;
@@ -582,7 +605,7 @@
         float away = length(from);
         float pull = sin(atan(from.y, from.x) * 9.0 + 5.0 * wr) * smoothstep(0.12, 0.3, away) * (1.0 - smoothstep(0.45, 0.8, away)) * u_tuck;
         // Hanging, cloth falls in pleats that open towards its hem.
-        fold += hang * smoothstep(-0.7, 0.8, e.y) * sin(q.x * 56.0 + 4.0 * wr + v_fx.x * 90.0);
+        fold += hang * (m == 8 ? 1.6 : 1.0) * smoothstep(-0.7, 0.8, e.y) * sin(q.x * 56.0 + 4.0 * wr + v_fx.x * 90.0);
         if (m == 8) {
           // Quilted in long lobes. Stitched across, each lobe is a row of puffs.
           float t = abs(fract(q.y / 0.21) - 0.5) * 2.0, edge = abs(e.x);
@@ -598,34 +621,31 @@
           // The hem of a hanging lobe is rolled over a line of piping.
           float hem = hang * smoothstep(0.7, 0.76, e.y);
           puff += 0.008 * hem;
-          c = mix(c, v_col.rgb * 1.25 + 0.1, 0.85 * hang * (1.0 - smoothstep(0.02, 0.06, abs(e.y - 0.78))));
+          c = mix(c, v_col.rgb * 1.1 + 0.03, 0.7 * hang * (1.0 - smoothstep(0.02, 0.06, abs(e.y - 0.78))));
           c *= (1.0 - 0.1 * hem) * (0.96 + 0.08 * grain);
         } else if (m == 9) {
           c *= 0.95 + 0.07 * grain;
           if (v_fx.x > 0.0) {
             // A pillow: creases run in from its pinched corners, the edge is
             // gathered into a piped seam, and Nyro's head leaves a dent.
-            float rim = abs(v_l.y), pipe = abs(v_q.y);
-            fold += 0.9 * sin((abs(e.x) - abs(e.y)) * 16.0 + 5.0 * wr) * smoothstep(0.1, 0.6, abs(e.x * e.y));
-            c *= 1.0 + 0.06 * close * sin((e.x + e.y) * 34.0 + 6.0 * wr) * (1.0 - smoothstep(0.0, 0.4, rim));
-            vec2 d = (e - vec2(0.2, -0.3)) / vec2(0.6, 0.55);
-            float dent = exp(-2.5 * dot(d, d)) * u_tuck * step(0.9, v_fx.x) * step(0.0, v_l.y);
+            float rim = abs(L.y), pipe = abs(Q.y), pw = max(fwidth(Q.y), 0.0015);
+            fold += 0.6 * sin((sqrt(e.x * e.x + 0.02) - sqrt(e.y * e.y + 0.02)) * 16.0 + 5.0 * wr) * smoothstep(0.1, 0.6, abs(e.x * e.y));
+                        vec2 d = (e - vec2(0.2, -0.3)) / vec2(0.6, 0.55);
+            float dent = exp(-2.5 * dot(d, d)) * u_tuck * step(0.9, v_fx.x) * step(0.0, L.y);
             puff -= 0.024 * dent;
             ao *= (1.0 - 0.25 * dent) * mix(0.74, 1.0, smoothstep(0.0, 0.45, rim));
-            c *= 1.0 + 0.14 * (1.0 - smoothstep(0.004, 0.009, pipe)) - 0.1 * smoothstep(0.006, 0.012, pipe) * (1.0 - smoothstep(0.012, 0.04, pipe));
+            c *= 1.0 + 0.1 * (1.0 - smoothstep(0.004, 0.009 + pw, pipe)) - 0.1 * smoothstep(0.006, 0.012 + pw, pipe) * (1.0 - smoothstep(0.012, 0.04, pipe));
           } else {
             // The sheet: pulled tight over the mattress with a gathered hem down
             // its sides, in the shade of the pillows, the duvet's edge and Nyro.
             float side = 1.0 - smoothstep(0.2, 0.7, n.y);
-            fold += (1.0 - side) * (0.6 * pull + 0.5 * sin(q.x * 30.0 + q.y * 12.0 + 7.0 * wr));
-            c *= 1.0 + 0.1 * side * sin((v_q.x + v_q.z) * 60.0 + 6.0 * wr) - 0.16 * side * smoothstep(-0.2, -0.6, v_l.y);
+            fold += (1.0 - side) * (0.6 * pull + 0.3 * (wr - 0.5)) + side * 0.5 * (wr - 0.5);
+            c *= 1.0 - 0.16 * side * smoothstep(-0.2, -0.6, L.y);
             vec2 w = v_w.xz;
             float under = max(1.0 - length((w - vec2(-1.7, -0.47)) / vec2(0.26, 0.31)), 1.0 - length((w - vec2(-1.865, -0.63)) / vec2(0.23, 0.42)));
             under = max(under, u_tuck * (1.0 - length(from / vec2(0.42, 0.36))));
             ao *= (1.0 - 0.4 * smoothstep(0.0, 0.4, under)) * (1.0 - 0.35 * smoothstep(-1.5, -1.4, w.x));
           }
-          float graze = 1.0 - abs(dot(n, normalize(u_eye - v_w)));
-          c *= 1.0 + 0.3 * graze * graze;
         } else if (m == 10) {
           // Knitted: broad bands of colour, and ribs that zigzag along them.
           c = mix(c, vec3(0.93, 0.87, 0.74), step(0.72, fract(q.y * 3.1 + 0.2)));
@@ -635,20 +655,21 @@
         } else {
           // The mattress: a line of piping near the top and the bottom of its
           // side, tufted between them, in the shade of the sheet's edge.
-          float y = v_l.y;
+          float y = L.y;
           c *= 0.95 + 0.07 * grain;
-          c *= 1.0 - 0.1 * smoothstep(0.6, 1.0, sin((v_q.x + v_q.z) * 50.0)) * step(abs(y + 0.15), 0.3);
+          vec2 tuft = vec2((fract((Q.x + Q.z) * 9.0) - 0.5) / 9.0, (y + 0.15) * v_r.y);
+          c *= 1.0 - 0.14 * (1.0 - smoothstep(0.004, 0.009, length(tuft))) * step(abs(y + 0.15), 0.3);
           c = mix(c, v_col.rgb * 0.7, 1.0 - smoothstep(0.03, 0.08, abs(abs(y + 0.15) - 0.35)));
           ao *= (1.0 - 0.3 * smoothstep(-1.5, -1.4, v_w.x)) * mix(0.7, 1.0, smoothstep(0.45, 0.1, y));
         }
         // The shape of the cloth turns the light, and its hollows are in shade.
         // (Seen edge on, the shape is left alone: there it would only break up.)
-        float h = (puff + 0.012 * fold) * smoothstep(0.1, 0.45, dot(n, normalize(u_eye - v_w)));
+        float h = (puff + 0.012 * fold) * (m == 9 ? smoothstep(0.35, 0.8, dot(n, normalize(u_eye - v_w))) : smoothstep(0.1, 0.45, dot(n, normalize(u_eye - v_w))));
         vec3 px = dFdx(v_w), py = dFdy(v_w);
         vec3 r1 = cross(py, n), r2 = cross(n, px);
         float det = dot(px, r1);
         n = normalize((abs(det) + 1e-9) * n - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
-        c *= ao * (1.0 + 0.2 * clamp(fold, -1.0, 1.0)) * mix(0.58, 1.0, smoothstep(-0.35, 0.75, n.y)) * (0.84 + 0.3 * max(dot(n, vec3(0.42, 0.8, 0.42)), 0.0));
+        c *= ao * (1.0 + 0.2 * clamp(fold, -1.0, 1.0)) * mix(0.58, 1.0, smoothstep(-0.35, 0.75, n.y)) * (m == 9 ? 0.8 + 0.1 * max(dot(n, vec3(0.42, 0.8, 0.42)), 0.0) : 0.84 + 0.3 * max(dot(n, vec3(0.42, 0.8, 0.42)), 0.0));
         self = 0.0;
       }
     #endif
