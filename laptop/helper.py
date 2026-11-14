@@ -59,7 +59,7 @@ except ImportError:  # run as `python laptop/helper.py`
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 19
+HELPER_VERSION = 20
 HOST = "127.0.0.1"
 DEFAULT_PORT = 18765
 # The body is {"dry_run": true, "handles": [...]}; anything bigger is refused unread.
@@ -306,6 +306,7 @@ class HelperCore:
         self._scan = {"running": False, "phase": "", "chats": None, "problem": ""}
         self._lock = threading.Lock()
         self._running = False
+        self._progress = None  # while a send by handles runs: (total, the live result)
         self._last = None
         self._thread = None
         self._scan_thread = None
@@ -419,7 +420,7 @@ class HelperCore:
         present = {name: (self.images / name).is_file() for name in streak_bot.NEEDED}
         gui = bool(self.gui_installed())
         with self._lock:
-            running, last = self._running, self._last
+            running, last, progress = self._running, self._last, self._progress
         return Response(
             200,
             {
@@ -433,8 +434,18 @@ class HelperCore:
                 "can_update": bool(self.apply_update) and bool(self.on_restart),
                 "images": present,
                 "last": last,
+                "progress": self._progress_of(progress) if running else None,
             },
         )
+
+    @staticmethod
+    def _progress_of(progress):
+        """{done, total} for a send by chat names that is running, else None."""
+        if not progress:
+            return None
+        total, out = progress
+        done = len(out["sent"]) + len(out["emoji"]) + len(out["failed"])
+        return {"done": min(done, total), "total": total}
 
     def _result(self):
         with self._lock:
@@ -649,6 +660,7 @@ class HelperCore:
         with self._lock:
             self._last = last
             self._running = False
+            self._progress = None
 
     @staticmethod
     def _failed(dry_run, problem):
@@ -666,6 +678,10 @@ class HelperCore:
             extra["emoji_only"] = True
         if profile:
             extra["profile"] = profile
+        live = {"sent": [], "emoji": [], "failed": [], "problem": ""}
+        with self._lock:
+            self._progress = (len(handles), live)
+        extra["out"] = live  # the bot fills it as it goes; /status reads it
         out = self.send_chats(dry_run, self._stop.is_set, handles, **extra)
         return {
             "dry_run": dry_run,
@@ -743,7 +759,7 @@ def make_server(core, port):
 def real_sender():
     # Sending needs no one at the window, so it always runs off the screen; the
     # window closes when the last chat is done.
-    def run(dry_run, should_stop, handles, emoji_only=False, profile=""):
+    def run(dry_run, should_stop, handles, emoji_only=False, profile="", out=None):
         return sender.send_chats(
             profile_dir(profile),
             handles,
@@ -751,6 +767,7 @@ def real_sender():
             should_stop,
             emoji_only=emoji_only,
             background=True,
+            out=out,
         )
 
     return run

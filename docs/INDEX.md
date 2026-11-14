@@ -45,6 +45,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-14-send-now-progress-survives-tab-change.md](changes/2026/2026-11-14-send-now-progress-survives-tab-change.md): Send now keeps showing a busy button and a progress bar with a percentage after a tab change or reload; the helper (version 20) reports how many chats are done.
 - [changes/2026/2026-11-13-confirm-remove-button.md](changes/2026/2026-11-13-confirm-remove-button.md): the Remove undo bar/tile has a Confirm remove button beside Undo that removes the chat at once.
 - [changes/2026/2026-11-12-dashboard-faces-next-up-settings-boxes.md](changes/2026/2026-11-12-dashboard-faces-next-up-settings-boxes.md): Dashboard column: a weekly tracker (a flame on each day something was sent) and a "Next up" block replace the tally and the "Needs you" list; Settings groups every option in boxes and tiles; Settings accessibility fixes.
 - [changes/2026/2026-11-12-streak-cards-dashboard-column-settings-nav.md](changes/2026/2026-11-12-streak-cards-dashboard-column-settings-nav.md): Streaks and No streak shown as cards, filter bar moved under the title, organized side panels, a flame on the Streaks tab, a tidier Dashboard column (three panels), a new Settings section list.

@@ -369,8 +369,12 @@ def send_chats(
     background=False,
     selectors=None,
     launcher=scan.launch,
+    out=None,
 ):
     """Go through `handles`. Returns {sent, emoji, failed: [handle], problem}.
+
+    A caller that passes its own `out` (the same four keys) can read it while the
+    run goes on, to show how many chats are done.
 
     The window closes as soon as every chat in `handles` is done (or the run
     ends early). With `background` it opens off the screen; nobody can sign in
@@ -381,7 +385,8 @@ def send_chats(
     from playwright.sync_api import sync_playwright  # noqa: PLC0415
 
     sel = selectors or scan.load_selectors()
-    out = {"sent": [], "emoji": [], "failed": [], "problem": ""}
+    if out is None:
+        out = {"sent": [], "emoji": [], "failed": [], "problem": ""}
     with sync_playwright() as pw:
         context = launcher(pw, Path(profile), background=background)
 
