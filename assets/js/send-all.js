@@ -7,7 +7,9 @@
 (function () {
   "use strict";
   var KEY = "laptopHelperToken"; // the token Connect on Settings saves
+  var RUN_KEY = "sendRun"; // the run in this tab, so a page change or reload keeps showing it
   var working = false;
+  var run = null; // {total, done, known}: what the progress panel shows
 
   function load() {
     try { return window.localStorage.getItem(KEY) || ""; } catch (e) { return ""; }
@@ -19,13 +21,53 @@
     } catch (e) { /* works without storage */ }
   }
   function buttons() { return document.querySelectorAll("[data-send-all]"); }
+  function saveRun(box) {
+    try {
+      if (box) window.sessionStorage.setItem(RUN_KEY, JSON.stringify(box));
+      else window.sessionStorage.removeItem(RUN_KEY);
+    } catch (e) { /* works without storage */ }
+  }
+  function savedRun() {
+    try {
+      var box = JSON.parse(window.sessionStorage.getItem(RUN_KEY) || "null");
+      if (box && typeof box.base === "string" && typeof box.sends === "string") return box;
+    } catch (e) { /* none */ }
+    return null;
+  }
+  // Draws the busy button and the progress panel on whatever is on the page now.
+  // A tab change swaps the page body for a fresh "Send now", so this runs again
+  // after every swap: the run itself never stopped.
+  function paint() {
+    buttons().forEach(function (b) {
+      if (working) { b.dataset.label = b.dataset.label || b.textContent; b.textContent = "Sending\u2026"; }
+      else if (b.dataset.label) { b.textContent = b.dataset.label; delete b.dataset.label; }
+      b.disabled = working;
+    });
+    document.querySelectorAll("[data-send-progress]").forEach(function (panel) {
+      panel.hidden = !working;
+      if (!working) return;
+      var text = panel.querySelector("[data-send-progress-text]");
+      var pct = panel.querySelector("[data-send-progress-pct]");
+      var bar = panel.querySelector("[data-send-progress-bar]");
+      var label, percent = "";
+      if (run && run.known && run.total) {
+        var done = Math.min(run.done, run.total);
+        var value = Math.round((done / run.total) * 100);
+        label = "Sent " + done + " of " + run.total + " chats";
+        percent = value + "%";
+        bar.value = value;
+      } else {
+        label = run && run.total ? "Sending to " + run.total + " chat" + (run.total === 1 ? "" : "s") + ". Still working\u2026" : "Sending\u2026";
+        bar.removeAttribute("value"); // no count from Nyro yet: a moving bar
+      }
+      if (text.textContent !== label) text.textContent = label;
+      if (pct.textContent !== percent) pct.textContent = percent;
+    });
+  }
   function busy(on) {
     working = on;
-    buttons().forEach(function (b) {
-      if (on) { b.dataset.label = b.dataset.label || b.textContent; b.textContent = "Sending…"; }
-      else if (b.dataset.label) { b.textContent = b.dataset.label; delete b.dataset.label; }
-      b.disabled = on;
-    });
+    if (!on) { run = null; saveRun(null); }
+    paint();
   }
   function say(text, bad) { window.showToast(text, bad); }
   function fail(text) { busy(false); say(text, true); }
@@ -56,7 +98,8 @@
   document.addEventListener("change", function (event) {
     if (event.target.closest && event.target.closest("[data-pick-send]")) relabel();
   });
-  document.body.addEventListener("htmx:afterSettle", relabel);
+  document.body.addEventListener("htmx:afterSwap", paint);
+  document.body.addEventListener("htmx:afterSettle", function () { paint(); relabel(); });
 
   function call(base, method, path, token, body, seconds) {
     var controller = new AbortController();
@@ -126,6 +169,7 @@
       }).catch(function () { /* sent; only the page note is missing */ });
     }
     working = false;
+    saveRun(null); // recorded below; a reload from here on must not record it twice
     recorded.then(refresh).then(function () {
       busy(false);
       relabel();
@@ -141,17 +185,26 @@
   var SECONDS_BASE = 60, SECONDS_PER_CHAT = 20, SECONDS_AFTER_STOP = 60;
 
   function poll(box, tok) {
-    if (!box.deadline) box.deadline = Date.now() + (SECONDS_BASE + SECONDS_PER_CHAT * box.count) * 1000;
+    if (!box.deadline) { box.deadline = Date.now() + (SECONDS_BASE + SECONDS_PER_CHAT * box.count) * 1000; saveRun(box); }
     if (Date.now() > box.deadline) {
       if (box.stopped) { fail("The send is stuck. Close the TikTok window, then press Send now again."); return; }
       box.stopped = true;
       box.deadline = Date.now() + SECONDS_AFTER_STOP * 1000;
+      saveRun(box);
       say("This is taking too long. Stopping.", true);
       call(box.base, "POST", "/stop", tok).catch(function () { /* the next poll reports it */ });
     }
     setTimeout(function () {
       call(box.base, "GET", "/status", tok).then(function (res) {
-        if (res.status === 200 && res.data && res.data.running) { poll(box, tok); return; }
+        if (res.status === 200 && res.data && res.data.running) {
+          var p = res.data.progress; // Nyro version 20 and later reports how far it is
+          if (p && typeof p.done === "number" && typeof p.total === "number" && p.total > 0) {
+            run = { total: p.total, done: p.done, known: true };
+          }
+          paint();
+          poll(box, tok);
+          return;
+        }
         if (res.status === 200 && res.data && res.data.last) { finish(box, res.data.last); return; }
         if (res.status === 403) { save(""); fail("Nyro no longer trusts this browser. Press Read chats on Settings."); return; }
         fail("The send ended without a result. Look at Nyro's window.");
@@ -169,6 +222,7 @@
     var body = { dry_run: false, handles: list };
     if (profile) body.profile = profile; // another account's browser folder on the laptop
     if (button.dataset.emoji === "1") body.emoji = true; // the fire emoji is the default message
+    run = { total: list.length, done: 0, known: false };
     busy(true);
     token(box.base).then(function (tok) {
       if (!tok) return;
@@ -179,7 +233,7 @@
       return safe.then(function (ok) {
         if (!ok) { fail("Nyro on this laptop is out of date for a second account. Open Settings and press Check Nyro, then Update."); return; }
         return call(box.base, "POST", "/run", tok, body).then(function (res) {
-        if (res.status === 202) { say("Sending in the TikTok window. Leave it open."); poll(box, tok); return; }
+        if (res.status === 202) { say("Sending in the TikTok window. Leave it open."); saveRun(box); poll(box, tok); return; }
         if (res.status === 403) { save(""); fail("Nyro no longer trusts this browser. Press Read chats on Settings."); }
         else if (res.status === 409) fail("Nyro is busy with another run. Try again in a minute.");
         else if (res.status === 422 && res.data && res.data.missing) fail("Nyro on this laptop is out of date. Open Settings and press Check Nyro, then Update.");
@@ -191,6 +245,15 @@
         fail("Cannot reach Nyro on this laptop. Open Settings and press Check Nyro.");
       });
     });
+  }
+
+  // A full page load (not a tab change) lost the loop above: pick the run up again.
+  var resumed = savedRun();
+  if (resumed && load()) {
+    working = true;
+    run = { total: resumed.count, done: 0, known: false };
+    paint();
+    poll(resumed, load());
   }
 
   document.addEventListener("click", function (event) {

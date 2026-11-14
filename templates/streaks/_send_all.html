@@ -1,2 +1,6 @@
 {{ send_handles|json_script:"send-all-handles" }}
 <button type="button" class="btn lg" data-send-all data-account="{{ account.pk }}" data-profile="{{ account.profile }}" data-helper="http://127.0.0.1:{{ helper_port }}" data-sends="{% url 'inbox:record_sends' %}" data-csrf="{{ csrf_token }}" data-emoji="{{ emoji_only|yesno:'1,' }}">Send now</button>
+<div class="send-progress" data-send-progress hidden role="status" aria-live="polite">
+  <p class="send-progress-line"><span data-send-progress-text>Starting…</span><b data-send-progress-pct></b></p>
+  <progress max="100" aria-label="Send progress" data-send-progress-bar></progress>
+</div>
