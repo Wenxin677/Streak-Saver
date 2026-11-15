@@ -201,8 +201,9 @@ class FakeSend:
         self.error = error
         self.calls = []
 
-    def __call__(self, dry_run, should_stop, handles, emoji_only=False, profile=""):
+    def __call__(self, dry_run, should_stop, handles, emoji_only=False, profile="", out=None):
         self.calls.append((dry_run, handles))
+        self.live = out
         self.emoji_only = emoji_only
         self.profile = profile
         if self.error:
@@ -232,6 +233,28 @@ class SendByHandlesTests(CoreCase):
         self.assertEqual(last["emoji_handles"], ["@sam"])
         self.assertEqual(last["failed_handles"], ["@zed"])
         self.assertEqual(self.fake.calls, [(False, ["@mia", "@sam", "@zed"])])
+
+    def test_status_reports_how_far_a_send_is_while_it_runs(self):
+        release = threading.Event()
+        filled = threading.Event()
+
+        class Slow(FakeSend):
+            def __call__(inner, dry_run, should_stop, handles, **kw):
+                kw["out"]["sent"].append("@mia")
+                kw["out"]["failed"].append("@zed")
+                filled.set()
+                release.wait(5)
+                return kw["out"]
+
+        self.make_send(Slow())
+        self.run_handles(["@mia", "@sam", "@zed", "@kit"])
+        self.assertTrue(filled.wait(5))
+        status = self.call("GET", "/status").body
+        self.assertTrue(status["running"])
+        self.assertEqual(status["progress"], {"done": 2, "total": 4})
+        release.set()
+        self.core.wait(5)
+        self.assertIsNone(self.call("GET", "/status").body["progress"])
 
     def test_bad_handles_are_refused(self):
         self.make_send()
