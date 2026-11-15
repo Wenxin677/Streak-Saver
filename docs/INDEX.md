@@ -45,6 +45,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-14-nyro-time-of-day.md](changes/2026/2026-11-14-nyro-time-of-day.md): Nyro's room follows the browser's clock: sky, sun, moon and clouds in the window, a patch of light through it, and light that changes from sunrise to night with Nyro's sleep laid on top.
 - [changes/2026/2026-11-14-nyro-bed-and-bedding.md](changes/2026/2026-11-14-nyro-bed-and-bedding.md): Nyro's bed has a frame with posts and rails, a mattress, sheet, two pillows, a quilted duvet and a throw; the duvet no longer goes through the footboard and breathes with Nyro.
 - [changes/2026/2026-11-13-confirm-remove-button.md](changes/2026/2026-11-13-confirm-remove-button.md): the Remove undo bar/tile has a Confirm remove button beside Undo that removes the chat at once.
 - [changes/2026/2026-11-12-dashboard-faces-next-up-settings-boxes.md](changes/2026/2026-11-12-dashboard-faces-next-up-settings-boxes.md): Dashboard column: a weekly tracker (a flame on each day something was sent) and a "Next up" block replace the tally and the "Needs you" list; Settings groups every option in boxes and tiles; Settings accessibility fixes.

@@ -391,6 +391,16 @@
   // (sheet, pillows), 10 the knitted throw, 11 the mattress, 12 wood with a grain.
   // u_mood: how bright the room is, the lamps, the fire, and how golden.
   // u_tuck: how far Nyro is tucked into bed.
+  // The hour of the day comes in as light, worked out once per frame in sunlight().
+  // Reading a uniform is what costs most where there is no graphics card, so
+  // the colours come packed, three to a float (see three() and pack3()):
+  // u_mood.x is the light all round and u_mood.w the light from one side, both
+  // with Nyro's mood already in them. u_beam is the patch of light the sun or
+  // the moon throws through the window: its colour, and the slope of the way
+  // back along the light to the wall with the window (see two() and pack2()).
+  // For the window itself: u_sky is the sky low and high, and where the sun and
+  // the moon stand; u_tod is (the sun's disc, the stars, the string of lights)
+  // packed, how much cloud, how far it has drifted, and 1 for the cheaper clouds.
   // One shader for each of the three draws (0 balls, 1 boxes, 2 the shadows), so
   // that a pixel only pays for the materials its own shape can have.
   const ROOM_FS = (shape) => `#version 300 es
@@ -400,12 +410,31 @@
     flat in vec3 v_r;
     flat in float v_flick;
     uniform float u_time, u_level, u_glow, u_tuck;
-    uniform vec4 u_mood, u_nyro;
+    uniform vec4 u_mood, u_nyro, u_sky, u_tod;
     uniform vec3 u_eye;
-    uniform vec2 u_lamps;
+    uniform vec2 u_lamps, u_beam;
     out vec4 o;
     const float TAU = 6.28318530718;
     ${NOISE}
+    // Three numbers from 0 to 2 that came as one float, eight bits each.
+    vec3 three(float v) {
+      vec3 q = floor(v * vec3(1.0, 1.0 / 256.0, 1.0 / 65536.0));
+      return (q - 256.0 * vec3(q.yz, 0.0)) / 127.0;
+    }
+    // Two numbers from -2 to 2 that came as one float, twelve bits each.
+    vec2 two(float v) {
+      float q = floor(v / 4096.0);
+      return vec2(v - 4096.0 * q, q) / 1024.0 - 2.0;
+    }
+    #if SHAPE == 1
+    // A cheaper noise for the clouds: no sine in it.
+    float puff(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      vec4 h = fract(52.9829189 * fract(dot(i, vec2(0.06711056, 0.00583715)) + vec4(0.0, 0.06711056, 0.00583715, 0.07294771)));
+      return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+    }
+    #endif
     // Nyro's own flame colours, cold end to hot end.
     vec3 fire(float h) {
       vec3 col = mix(vec3(0.86, 0.1, 0.03), vec3(1.0, 0.42, 0.05), smoothstep(0.0, 0.4, h));
@@ -414,8 +443,8 @@
     }
     float reach(vec3 at, vec3 n, float fall) {
       vec3 d = at - v_w;
-      float f = dot(n, normalize(d)) * 0.5 + 0.5;
-      return f * f / (1.0 + dot(d, d) * fall);
+      float dd = dot(d, d), f = dot(n, d) * inversesqrt(dd) * 0.5 + 0.5;
+      return f * f / (1.0 + dd * fall);
     }
     void main() {
     #if SHAPE == 2
@@ -475,24 +504,39 @@
         c = mix(c, panel, 1.0 - smoothstep(0.5, 0.51, q.y));
         c = mix(c, vec3(0.2, 0.13, 0.09), 1.0 - smoothstep(0.012, 0.02, abs(q.y - 0.52)));
         if (back > 0.5) {
-          // The window: night sky, stars, a crescent moon.
+          // The window: the sky of this hour, with the sun and clouds by day,
+          // and stars and a crescent moon by night.
           vec2 w = q - vec2(-0.2, 1.3);
           vec2 bx = abs(w) - vec2(0.46, 0.44);
           float sd = length(max(bx, 0.0)) + min(max(bx.x, bx.y), 0.0);
           if (sd < 0.06) {
             c = vec3(0.42, 0.26, 0.16);
             if (sd < 0.0 && abs(w.x) > 0.014 && abs(w.y) > 0.014) {
-              vec3 sky = mix(vec3(0.13, 0.15, 0.36), vec3(0.04, 0.05, 0.16), smoothstep(-0.44, 0.44, w.y));
-              vec2 cell = floor(w * 24.0);
-              float star = step(0.9, hash(cell)) * (1.0 - smoothstep(0.08, 0.2, length(fract(w * 24.0) - 0.5)));
-              sky += vec3(0.9, 0.92, 1.0) * star * (0.55 + 0.45 * sin(u_time * 2.0 + hash(cell + 3.0) * 40.0));
-              vec2 mo = w - vec2(0.2, 0.2);
-              float moon = (1.0 - smoothstep(0.1, 0.11, length(mo))) * smoothstep(0.085, 0.1, length(mo - vec2(0.05, 0.035)));
-              sky += vec3(1.0, 0.96, 0.8) * moon + vec3(0.5, 0.55, 0.8) * 0.3 * exp(-length(mo) * 8.0);
-              if (u_level > 3.5) {
-                float band = noise(vec2(w.x * 4.0 + u_time * 0.2, u_time * 0.1));
-                sky += vec3(0.15, 0.7, 0.5) * 0.5 * smoothstep(0.25, 0.0, abs(w.y + 0.1 - 0.3 * (band - 0.5)));
+              vec3 low = three(u_sky.x), hour = three(u_tod.x);
+              vec3 sky = mix(low, three(u_sky.y), smoothstep(-0.44, 0.44, w.y));
+              // The sun: a disc, and its glow in the colour of the sky low down.
+              vec2 to = w - two(u_sky.z);
+              float far = dot(to, to);
+              sky += mix(low, vec3(1.0, 0.93, 0.74), 0.6) * ((clamp((0.0036 - far) * 900.0, 0.0, 1.0) + 0.75 / (1.0 + 80.0 * far)) * hour.x);
+              if (u_tod.y > 0.0) {
+                // A few clouds, drifting, lit from the sky.
+                vec2 cp = vec2(w.x * 2.3 + u_tod.z, w.y * 5.6);
+                float cl = puff(cp);
+                if (u_tod.w < 0.5) cl = 0.68 * cl + 0.32 * puff(cp * 2.7 + 4.0);
+                sky = mix(sky, mix(low, vec3(1.0), 0.62) * (0.62 + 0.5 * cl), 0.9 * u_tod.y * smoothstep(0.5, 0.74, cl));
               }
+              if (hour.y > 0.0) {
+                vec2 cell = floor(w * 24.0);
+                float star = step(0.9, hash(cell)) * (1.0 - smoothstep(0.08, 0.2, length(fract(w * 24.0) - 0.5)));
+                sky += vec3(0.9, 0.92, 1.0) * star * (0.55 + 0.45 * sin(u_time * 2.0 + hash(cell + 3.0) * 40.0)) * hour.y;
+                if (u_level > 3.5) {
+                  float band = noise(vec2(w.x * 4.0 + u_time * 0.2, u_time * 0.1));
+                  sky += vec3(0.15, 0.7, 0.5) * 0.5 * smoothstep(0.25, 0.0, abs(w.y + 0.1 - 0.3 * (band - 0.5))) * hour.y * hour.y;
+                }
+              }
+              vec2 mo = w - two(u_sky.w);
+              float moon = (1.0 - smoothstep(0.1, 0.11, length(mo))) * smoothstep(0.085, 0.1, length(mo - vec2(0.05, 0.035)));
+              sky += (vec3(1.0, 0.96, 0.8) * moon + vec3(0.5, 0.55, 0.8) * 0.3 * exp(-length(mo) * 8.0)) * (0.35 + 0.65 * hour.y);
               c = vec3(0.0);
               glow += sky;
             }
@@ -504,7 +548,7 @@
             float id = floor(q.x / 0.22);
             vec2 b = vec2((fract(q.x / 0.22) - 0.5) * 0.22, q.y - sag);
             float bulb = 1.0 - smoothstep(0.018, 0.03, length(b));
-            float on = (0.55 + 0.45 * sin(u_time * 1.6 + id * 2.4)) * (0.3 + 0.7 * u_mood.y);
+            float on = (0.55 + 0.45 * sin(u_time * 1.6 + id * 2.4)) * (0.3 + 0.7 * u_mood.y) * three(u_tod.x).z;
             vec3 tint = fire(0.3 + 0.55 * hash(vec2(id, 1.0)));
             c = mix(c, tint * 0.4, bulb);
             glow += tint * on * (bulb + 0.25 * exp(-length(b) * 28.0));
@@ -674,10 +718,16 @@
       }
     #endif
 
-      // Light: the night in the room, a golden key light once Nyro is up, the
-      // fire, the two lamps, and Nyro's own glow.
-      vec3 light = mix(vec3(0.27, 0.31, 0.52), vec3(0.6, 0.5, 0.42), u_mood.w) * u_mood.x * (0.7 + 0.3 * n.y);
-      light += vec3(1.0, 0.92, 0.78) * 0.5 * u_mood.w * (dot(n, normalize(vec3(0.2, 0.8, 0.55))) * 0.5 + 0.5);
+      // Light: the hour's light all round and from one side (by night that is the
+      // golden light once Nyro is up), the sun or the moon through the window,
+      // the fire, the two lamps, and Nyro's own glow.
+      vec3 light = three(u_mood.x) * (0.7 + 0.3 * n.y);
+      light += three(u_mood.w) * (dot(n, normalize(vec3(0.2, 0.8, 0.55))) * 0.5 + 0.5);
+      // Back along the sun's light to the wall with the window in it: the shape
+      // of the window, with its two bars, lies on whatever faces up.
+      vec2 pane = abs(v_w.xy + two(u_beam.y) * (v_w.z + 1.25) + vec2(0.2, -1.3));
+      pane = clamp(min((vec2(0.47, 0.45) - pane) * 14.0, pane * 30.0 - 0.3), 0.0, 1.0);
+      light += three(u_beam.x) * (pane.x * pane.y * max(n.y, 0.0));
       light += vec3(1.0, 0.5, 0.2) * 1.5 * u_mood.z * v_flick * reach(vec3(1.35, 0.4, -0.5), n, 0.6);
       light += vec3(1.0, 0.76, 0.45) * (u_lamps.x * reach(vec3(-1.95, 0.98, 0.5), n, 1.0) + u_lamps.y * reach(vec3(2.0, 0.98, -0.15), n, 1.0));
       light += vec3(1.0, 0.55, 0.18) * u_nyro.w * reach(u_nyro.xyz, n, 2.4);
@@ -711,7 +761,7 @@
   };
   // The upper pillow, under Nyro's head: the top of the pillow below it, half its thickness plump, and pressed down under the head.
   const PILLOW = [0.5, 0.075, 0.05];
-  const START = [0.1, 0.35], TOY_HOME = [0.55, 0.66, -0.4];
+  const START = [0.1, 0.35], TOY_HOME = [0.55, 0.66, -0.4], LAMP = [1.0, 0.8, 0.5];
   // What can be clicked: where it is, how wide the click may land, where Nyro stands for it.
   const SPOTS = {
     bowl: { at: [-0.6, 0.07, 0.9], r: 0.2, stand: [-0.6, 0.58] },
@@ -740,6 +790,82 @@
   ];
   const STALE_MS = 10 * 60 * 1000;
 
+  // The room through the day. One row per hour that has a look of its own; the
+  // hours between are blended. After the hour, a row holds what TOD names: the
+  // sky high and low in the window, the light from one side (its colour, how
+  // strong, and how much of it is left while Nyro sleeps), the light all round
+  // asleep and awake, how far the lamps and the fire are up, the stars, the
+  // string of lights, the clouds, how far it is day (an unlit lamp shade then shows its cloth), the patch
+  // of light through the window and its colour, Nyro's glow on the room, and
+  // the fireflies.
+  // The row for midnight is the room as it was before it knew the hour.
+  const TOD = { high: 0, low: 3, key: 6, gain: 9, asleep: 10, dusk: 11, lit: 14, lamps: 17, fire: 18, stars: 19, string: 20, clouds: 21, day: 22, patch: 23, beam: 24, glow: 27, flies: 28, size: 29 };
+  const NIGHT = [0.04, 0.05, 0.16, 0.13, 0.15, 0.36, 1, 0.92, 0.78, 0.5, 0, 0.27, 0.31, 0.52, 0.6, 0.5, 0.42, 1, 1, 1, 1, 0, 0, 0.3, 0.5, 0.62, 1, 1, 1];
+  const HOURS = [
+    [0, ...NIGHT],
+    [4.3, ...NIGHT],
+    [5.5, 0.3, 0.3, 0.55, 1, 0.55, 0.35, 1, 0.74, 0.66, 0.55, 0.45, 0.5, 0.43, 0.56, 0.74, 0.6, 0.56, 0.6, 0.8, 0.15, 0.7, 0.5, 0.4, 1, 1, 0.62, 0.42, 0.9, 0.4],
+    [9, 0.45, 0.65, 0.95, 0.8, 0.88, 1, 1, 0.95, 0.85, 0.6, 0.6, 1.2, 1.24, 1.36, 0.72, 0.69, 0.66, 0.12, 0.5, 0, 0.3, 0.9, 1, 2, 1, 0.93, 0.78, 0.6, 0],
+    [13, 0.35, 0.6, 0.95, 0.75, 0.88, 1, 1, 0.97, 0.9, 0.62, 0.6, 1.24, 1.28, 1.36, 0.74, 0.72, 0.7, 0.08, 0.4, 0, 0.25, 1, 1, 2.2, 1, 0.96, 0.85, 0.55, 0],
+    [17, 0.4, 0.58, 0.88, 0.95, 0.85, 0.7, 1, 0.84, 0.6, 0.58, 0.6, 1.2, 1.1, 1.04, 0.74, 0.66, 0.57, 0.2, 0.55, 0, 0.35, 0.8, 1, 2, 1, 0.8, 0.55, 0.7, 0],
+    [19, 0.25, 0.2, 0.45, 1, 0.4, 0.2, 1, 0.6, 0.35, 0.5, 0.4, 0.5, 0.39, 0.5, 0.76, 0.56, 0.5, 0.7, 0.85, 0.1, 0.8, 0.6, 0.4, 1.2, 1, 0.5, 0.25, 0.95, 0.7],
+    [21, 0.1, 0.12, 0.3, 0.35, 0.25, 0.4, 1, 0.9, 0.76, 0.5, 0.05, 0.3, 0.31, 0.5, 0.6, 0.5, 0.44, 1, 1, 0.7, 1, 0.15, 0, 0.3, 0.5, 0.62, 1, 1, 1],
+    [22.5, ...NIGHT],
+  ];
+  const PHASES = [[4.5, "sunrise"], [7.25, "morning"], [11, "day"], [15, "afternoon"], [18, "sunset"], [20, "evening"], [22.5, "night"]];
+  // An hour from "HH:MM" (or "HH"), or -1.
+  function hourOf(text) {
+    const m = /^(\d{1,2})(?::(\d{2}))?$/.exec(String(text || "").trim());
+    const hour = m ? Number(m[1]) + Number(m[2] || 0) / 60 : -1;
+    return m && Number(m[1]) <= 24 && Number(m[2] || 0) < 60 ? hour % 24 : -1;
+  }
+  function clockHour() {
+    const d = new Date();
+    return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+  }
+  // Three numbers from 0 to 2 as one float, eight bits each, and two from -2 to
+  // 2, twelve bits each: three() and two() in the room's shader take them apart.
+  const bits = (v, top) => Math.round(Math.min(top, Math.max(0, v)));
+  const pack3 = (a, b, c) => bits(a * 127, 255) + 256 * bits(b * 127, 255) + 65536 * bits(c * 127, 255);
+  const pack2 = (a, b) => bits((a + 2) * 1024, 4095) + 4096 * bits((b + 2) * 1024, 4095);
+  const phaseOf = (hour) => {
+    let name = "night";
+    for (const [from, phase] of PHASES) if (hour >= from) name = phase;
+    return name;
+  };
+  // Fills sky.v for sky.hour from the rows on either side of it, then places
+  // the sun and the moon: each on an arc across the window, and as the way the
+  // light comes into the room.
+  function daylight(sky) {
+    const hour = sky.hour, v = sky.v;
+    let i = HOURS.length - 1;
+    while (i > 0 && HOURS[i][0] > hour) i--;
+    const a = HOURS[i], b = HOURS[(i + 1) % HOURS.length];
+    const u = ease(clamp01((hour - a[0]) / ((b[0] - a[0] + 24) % 24 || 24)));
+    for (let j = 0; j < TOD.size; j++) v[j] = mix(a[j + 1], b[j + 1], u);
+    // The sun is up from half past five to about twenty past seven in the evening,
+    // the moon from seven in the evening to five, highest at midnight.
+    // (Down, the moon goes back under the window to where it rises.)
+    const day = (hour - 5.5) / 13.8 * Math.PI, gone = Math.max((hour + 5) % 24 / 10 - 1, 0), night = gone ? Math.PI : (hour + 5) % 24 / 10 * Math.PI;
+    const sun = Math.sin(day), moon = Math.sin(night);
+    sky.shine = clamp01(1 + 5 * sun);
+    // Where they stand in the window, the sky low and high, and what else the window shows.
+    sky.window[0] = pack3(v[TOD.low], v[TOD.low + 1], v[TOD.low + 2]);
+    sky.window[1] = pack3(v[TOD.high], v[TOD.high + 1], v[TOD.high + 2]);
+    sky.window[2] = pack2(-0.36 * Math.cos(day), -0.5 + 0.8 * sun);
+    sky.window[3] = pack2(0.2 - 0.45 * Math.cos(night) - 0.9 * gone / 1.4, -0.55 + 0.75 * moon - 2 * gone * (1.4 - gone));
+    sky.tod[0] = pack3(sky.shine, v[TOD.stars], v[TOD.string]);
+    sky.tod[1] = v[TOD.clouds];
+    const up = sun > 0;
+    const x = up ? -0.6 * Math.cos(day) : -0.25 - 0.5 * Math.cos(night), y = up ? 0.12 + 0.95 * sun : 0.1 + 0.8 * Math.max(moon, 0), z = -0.75;
+    // The slope of the way from a point in the room back along the light to the wall with the window.
+    sky.beam[1] = pack2(-x / z, -y / z);
+    // How strong the patch is on a level surface. It fades out as the sun goes down, before the moon's fades in.
+    sky.patch = v[TOD.patch] * ease(clamp01(up ? sun / 0.15 : Math.min(moon / 0.3, -sun / 0.15))) * y / Math.hypot(x, y, z);
+    const phase = phaseOf(hour);
+    if (phase !== sky.phase) { sky.phase = phase; sky.host.dataset.todPhase = phase; }
+  }
+
   // One hop, progress 0..1: crouch, leap with a stretch, land with a squash.
   function hopPose(p, height) {
     if (p < 0.18) return { lift: 0, squash: 1 - 0.14 * (p / 0.18) };
@@ -753,7 +879,7 @@
 
   // The pieces of the room for this level, as instances, and what blocks the way.
   function furnish(level) {
-    const boxes = [], balls = [], shades = [], blocks = [];
+    const boxes = [], balls = [], shades = [], blocks = [], lamps = [];
     const piece = (list) => (c, r, col, o = {}) => {
       const it = [...c, ...r, ...col, o.mat || 0, o.glow || 0, o.yaw || 0, o.drive || 0, o.round || 0];
       list.push(it);
@@ -830,7 +956,7 @@
     for (const [x, z] of [[-1.95, 0.5], [2.0, -0.15]]) {
       box([x, 0.44, z], [0.016, 0.44, 0.016], [0.2, 0.18, 0.2]);
       ball([x, 0.02, z], [0.1, 0.025, 0.1], [0.2, 0.18, 0.2]);
-      ball([x, 0.98, z], [0.16, 0.13, 0.16], [1.0, 0.8, 0.5], { mat: 5 });
+      lamps.push(ball([x, 0.98, z], [0.16, 0.13, 0.16], LAMP, { mat: 5 }));
       shade(x, z, 0.17, 0.17, 0.4);
       blocks.push({ at: [x, z], r: 0.1 });
     }
@@ -869,7 +995,7 @@
         ball([x, 1.195, -0.98], [0.016, 0.03, 0.016], [1.0, 0.75, 0.3], { glow: 1, drive: 2 });
       }
     }
-    return { boxes, balls, shades, blocks, duvet, pillow, leaves, toy, toyShade, nyroShade };
+    return { boxes, balls, shades, blocks, lamps, duvet, pillow, leaves, toy, toyShade, nyroShade };
   }
 
   function program(gl, vs, fs, attributes) {
@@ -1024,6 +1150,25 @@
     const mood = { amb: 1, lamp: 1, fire: 1, gold: 1, glow: 1 };
     let now = { name: "idle", run: null };
     let tier = 0, lost = false, sayTimer = 0;
+
+    // ---- The hour of the day, in the room only ----
+    // From the browser's clock, read again about once a minute while the room is
+    // drawn; `hour` follows `to` smoothly. For a look at another hour: ?tod=HH:MM
+    // in the address, a data-tod attribute, or "nyroTime" in localStorage, in
+    // that order. Then the hour stands still.
+    let sky = null;
+    if (room) {
+      let fixed = hourOf(new URLSearchParams(location.search).get("tod"));
+      if (fixed < 0) fixed = hourOf(host.dataset.tod);
+      try { if (fixed < 0) fixed = hourOf(localStorage.getItem("nyroTime")); } catch (err) { /* the clock without storage */ }
+      const v = new Float32Array(TOD.size);
+      sky = {
+        host, fixed: fixed >= 0, hour: fixed >= 0 ? fixed : clockHour(), to: 0, readAt: 0, phase: "", shine: 0, patch: 0, v,
+        window: new Float32Array(4), tod: new Float32Array(4), beam: new Float32Array(2), mood: new Float32Array(4),
+      };
+      sky.to = sky.hour;
+      daylight(sky);
+    }
 
     // ---- The camera, the same sums as project() in the shaders ----
     const view = () => {
@@ -1427,11 +1572,14 @@
       const dim = pose.dim, lampMood = mix(1, 0.3 + 0.5 * heat, dim);
       mood.amb = mix(1, 0.52 + 0.16 * heat, dim);
       mood.lamp = lampMood;
-      mood.fire = mix(1, 0.3 + 0.45 * heat, dim) + 0.6 * s.flare;
+      // The hour says how far the lamps and the fire are up; how deep Nyro sleeps
+      // is laid over that, so waking lights the room at any hour.
+      const lampHour = sky ? sky.v[TOD.lamps] : 1;
+      mood.fire = mix(1, 0.3 + 0.45 * heat, dim) * (sky ? sky.v[TOD.fire] : 1) + 0.6 * s.flare;
       mood.gold = 1 - dim;
       mood.glow = mix(1, heat > 0 ? 0.25 + 0.75 * heat : 0.06, dim);
       for (const i of [0, 1]) {
-        const to = s.lamps[i] * lampMood * (1 + 0.5 * s.flare);
+        const to = s.lamps[i] * lampMood * lampHour * (1 + 0.5 * s.flare);
         s.lampNow[i] = dt < 0 ? to : s.lampNow[i] + (to - s.lampNow[i]) * Math.min(1, dt * 8);
       }
     }
@@ -1474,6 +1622,14 @@
       s.look[0] += (s.lookTo[0] - s.look[0]) * follow;
       s.look[1] += (s.lookTo[1] - s.look[1]) * follow;
       for (const i of [0, 1, 2]) s.toy[i] += (s.toyTo[i] - s.toy[i]) * Math.min(1, dt * 3.5);
+      if (sky) {
+        // The shorter way round the clock to the hour it is now.
+        const off = (sky.to - sky.hour + 36) % 24 - 12;
+        if (Math.abs(off) > 1e-4) {
+          sky.hour = (sky.hour + off * (1 - Math.exp(-dt * 0.6)) + 24) % 24;
+          daylight(sky);
+        }
+      }
       settle(first ? -1 : dt);
       first = false;
     }
@@ -1542,8 +1698,23 @@
     }
     const FLAT = { yaw: 0, pitch: 0, roll: 0, lift: 0, shake: 0, grow: 1, scale: 1, pos: [0, 0, 0] };
 
+    // The hour's light with Nyro's mood laid over it, into the arrays the room's
+    // three shaders share. Asleep, the room keeps the hour's colours and is dimmer.
+    function sunlight() {
+      const v = sky.v, gold = mood.gold, all = mood.amb, side = v[TOD.gain] * mix(v[TOD.asleep], 1, gold), sun = sky.patch * mix(0.75, 1, gold);
+      sky.mood[0] = pack3(mix(v[TOD.dusk], v[TOD.lit], gold) * all, mix(v[TOD.dusk + 1], v[TOD.lit + 1], gold) * all, mix(v[TOD.dusk + 2], v[TOD.lit + 2], gold) * all);
+      sky.mood[1] = mood.lamp; sky.mood[2] = mood.fire;
+      sky.mood[3] = pack3(v[TOD.key] * side, v[TOD.key + 1] * side, v[TOD.key + 2] * side);
+      sky.beam[0] = pack3(v[TOD.beam] * sun, v[TOD.beam + 1] * sun, v[TOD.beam + 2] * sun);
+      // The clouds stand still on a slow device, and are simpler on a slower one.
+      sky.tod[2] = (tier > 1 ? 0 : s.time * 0.012) + sky.hour * 0.8; sky.tod[3] = tier ? 1 : 0;
+      // An unlit lamp shade shows its cloth by daylight.
+      for (const shade of home.lamps) for (let i = 0; i < 3; i++) shade[6 + i] = LAMP[i] * (1 + 1.2 * v[TOD.day]);
+    }
+
     function drawRoom(a) {
       const h = home, lit = mood.glow;
+      sunlight();
       // The pieces that move: the fireball, the duvet and the pillow, the leaves, the shadows.
       const bob = 0.04 * Math.sin(s.time * 2.1);
       h.toy[0] = s.toy[0]; h.toy[1] = s.toy[1] + bob - 0.2 * pose.dim; h.toy[2] = s.toy[2];
@@ -1570,8 +1741,8 @@
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, packed);
 
       const [dist, tilt, look] = cam.view;
-      const tone = [mood.amb, mood.lamp, mood.fire, mood.gold], eye = [0, look + Math.sin(tilt) * dist, Math.cos(tilt) * dist];
-      const nyro = [s.x, s.y + 0.35, s.z, (0.25 * s.heat + 0.5 * Math.min(a.blaze, 1.2)) * a.lively + 0.4 * s.pulse];
+      const eye = [0, look + Math.sin(tilt) * dist, Math.cos(tilt) * dist];
+      const nyro = [s.x, s.y + 0.35, s.z, ((0.25 * s.heat + 0.5 * Math.min(a.blaze, 1.2)) * a.lively + 0.4 * s.pulse) * sky.v[TOD.glow]];
       // Three draws: the boxes, the balls, then the shadows blended over the floor.
       for (let i = 0; i < 3; i++) {
         const p = rooms[i];
@@ -1585,10 +1756,16 @@
           p.f("u_level", level);
           p.f("u_glow", lit);
           p.f("u_tuck", tuck);
-          p.v("u_mood", tone);
+          p.v("u_mood", sky.mood);
           p.v("u_lamps", s.lampNow);
           p.v("u_eye", eye);
           p.v("u_nyro", nyro);
+          p.v("u_beam", sky.beam);
+          if (i === 0) {
+            // The window is on a wall, and the walls are boxes.
+            p.v("u_sky", sky.window);
+            p.v("u_tod", sky.tod);
+          }
         } else {
           gl.enable(gl.BLEND);
           gl.depthMask(false);
@@ -1636,11 +1813,13 @@
         gl.bindVertexArray(sparkVao);
         disc([-1.95, 0.98, 0.5], 0.6, 0.4 * s.lampNow[0], [1, 0.74, 0.42]);
         disc([2.0, 0.98, -0.15], 0.6, 0.4 * s.lampNow[1], [1, 0.74, 0.42]);
-        disc([home.toy[0], home.toy[1], home.toy[2]], 0.3, 0.5 * (0.3 + 0.7 * mood.glow), [1, 0.58, 0.14]);
-        const flies = Math.round(q.flies * mix(1, 0.25 + 0.4 * heat, pose.dim));
+        // By day the glows are fainter, and the fireflies are gone until dusk.
+        const faint = sky.v[TOD.glow], dusk = sky.v[TOD.flies];
+        disc([home.toy[0], home.toy[1], home.toy[2]], 0.3, 0.5 * (0.3 + 0.7 * mood.glow) * faint, [1, 0.58, 0.14]);
+        const flies = Math.round(q.flies * mix(1, 0.25 + 0.4 * heat, pose.dim) * Math.min(1, dusk * 2));
         if (flies) {
           sparks.f("u_mode", 9);
-          sparks.f("u_gain", 0.9);
+          sparks.f("u_gain", 0.9 * dusk);
           sparks.v("u_tint", [0.95, 0.9, 0.45]);
           gl.drawArrays(gl.POINTS, 0, flies);
         }
@@ -1649,11 +1828,11 @@
           const glow = (0.3 + 0.7 * a.lively) * (0.75 + 0.25 * Math.sin(s.time * 1.7)) + 0.9 * s.pulse;
           frameUniforms(sparks, a);
           sparks.f("u_px", px);
-          disc([0, -0.12, 0], (1.25 + 0.5 * s.pulse) * SIZE, 0.34 * glow, [1, 0.52, 0.12]);
+          disc([0, -0.12, 0], (1.25 + 0.5 * s.pulse) * SIZE, 0.34 * glow * faint, [1, 0.52, 0.12]);
           if (q.motes) {
             sparks.f("u_mode", 7);
             sparks.f("u_age", s.pulse);
-            sparks.f("u_gain", 0.8 * glow);
+            sparks.f("u_gain", 0.8 * glow * faint);
             gl.drawArrays(gl.POINTS, 0, q.motes);
           }
         }
@@ -1712,7 +1891,8 @@
       if (!room) gl.disable(gl.DEPTH_TEST);
       if (a.lively > 0.2) {
         sparks.f("u_mode", 0);
-        gl.drawArrays(gl.POINTS, 0, Math.round((a.happy ? SPARKS : 24) * q.part));
+        // In the room the sparks thin out by daylight.
+        gl.drawArrays(gl.POINTS, 0, Math.round((a.happy ? SPARKS : 24) * q.part * (sky ? 0.4 + 0.6 * sky.v[TOD.flies] : 1)));
       }
       if (s.burst >= 0) {
         sparks.f("u_mode", 1);
@@ -1788,6 +1968,8 @@
       if (!canvas.isConnected) { stop(); return; }
       const seconds = (time - last) / 1000 || 0;
       last = time;
+      // The hour, from the clock itself: on coming back, and about once a minute.
+      if (sky && !sky.fixed && (resumed || time - sky.readAt > 60000)) { sky.readAt = time; sky.to = clockHour(); }
       tune(seconds);
       step(Math.max(0, Math.min(seconds, 0.05)));
       draw();
