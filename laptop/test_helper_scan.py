@@ -201,7 +201,9 @@ class FakeSend:
         self.error = error
         self.calls = []
 
-    def __call__(self, dry_run, should_stop, handles, emoji_only=False, profile="", out=None):
+    def __call__(
+        self, dry_run, should_stop, handles, emoji_only=False, profile="", out=None
+    ):
         self.calls.append((dry_run, handles))
         self.live = out
         self.emoji_only = emoji_only
