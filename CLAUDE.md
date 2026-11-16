@@ -15,6 +15,7 @@ If two rules conflict, the higher one wins. If still unclear, stop and ask.
 ## Always-on rules
 
 - **Zero AI attribution.** No reference to Claude, Anthropic, or AI assistance anywhere in the repository or its history: commit messages (no `Co-Authored-By`, no "Generated with" tags), PR/MR text, code comments, docs, changelogs, branch names, tags, release notes. All work is authored as the repository owner. Scan every diff and commit message before committing.
+- **Commit identity.** Always commit under the owner's name, Cyzie (`Cyzie <huangwenxin2323@gmail.com>`, the identity in the existing history). Pass it per commit with `git -c user.name="Cyzie" -c user.email="huangwenxin2323@gmail.com" commit`. Do not ask each time.
 - Never hardcode or print secrets. A saved TikTok session is a secret: never commit it, log it, or show it.
 - Never delete or weaken a failing test to make a build pass.
 - Never force-push, rewrite published history, or run destructive commands without explicit confirmation.

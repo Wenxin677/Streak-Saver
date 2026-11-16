@@ -326,13 +326,25 @@
   // instance carries its centre, its radii, its colour with a material number
   // (i_col.a), and i_fx: how much it glows, its turn about the upright, and
   // what drives the glow (0 always, 1 the lamps, 2 the fire, 3 today's progress).
+  // Cloth and wood do not glow, so they use those two for something else: the
+  // first tells one piece from the next, the last says which way the piece runs.
+  const NOISE = `
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+    }`;
   const ROOM_VS = `#version 300 es
     precision highp float;
     in vec3 a_p;
     in vec3 i_c; in vec3 i_r; in vec4 i_col; in vec4 i_fx;
     uniform float u_kind;
-    out vec3 v_w; out vec3 v_n; out vec3 v_l; out vec4 v_col; out vec4 v_fx;
+    out vec3 v_w; out vec3 v_n; out vec3 v_l; out vec3 v_q; out vec3 v_u; out vec4 v_col; out vec4 v_fx;
+    flat out vec3 v_r;
+    flat out float v_flick;
     ${COMMON}
+    ${NOISE}
     void main() {
       vec3 unit;
       if (u_kind < 0.5) {
@@ -343,33 +355,86 @@
       }
       float c = cos(i_fx.y), s = sin(i_fx.y);
       vec3 q = i_r * unit, n = unit / i_r;
+      // v_l: where on the piece, from -1 to 1 each way. v_q: the same in metres.
+      v_l = unit;
+      if (u_kind < 0.5 && i_fx.w > 0.0) {
+        // A ball pressed towards a box: 1 is the ball, lower is squarer.
+        vec3 side = sign(unit), far = abs(unit);
+        vec3 e = pow(far, vec3(i_fx.w));
+        n = side * pow(far, vec3(2.0 - i_fx.w)) / i_r;
+        if (abs(i_col.a - 9.0) < 0.5 && i_fx.x > 0.0) {
+          // A pillow: fat in the middle, thin at the seam round its edge, and
+          // its four corners pulled out to a pinch.
+          e.y = far.y * far.y;
+          n.y = side.y * 0.5 * i_fx.w / i_r.y;
+          float pinch = 2.0 * far.x * far.z;
+          e.xz *= 1.0 + 0.14 * pinch * pinch;
+        }
+        v_l = side * e;
+        q = i_r * v_l;
+      }
+      v_q = q;
+      // The plain ball position and the radii, so a cloth can shape itself per pixel.
+      v_u = unit; v_r = i_r;
       v_w = i_c + vec3(c * q.x + s * q.z, q.y, -s * q.x + c * q.z);
       v_n = vec3(c * n.x + s * n.z, n.y, -s * n.x + c * n.z);
-      v_l = unit;
+      // The fire's flicker is one value for the whole frame.
+      v_flick = 0.82 + 0.18 * noise(vec2(u_time * 6.0, 2.0));
       v_col = i_col;
       v_fx = i_fx;
       gl_Position = project(v_w);
     }`;
 
   // Materials: 0 plain, 1 the floor (planks and the rug), 2 the walls (window,
-  // lights, picture), 3 the fireplace, 4 the blanket, 5 a lamp shade, 6 the
-  // fireball toy, 7 a soft shadow on the floor.
+  // lights, picture), 3 the fireplace, 4 a striped blanket, 5 a lamp shade, 6 the
+  // fireball toy, 7 a soft shadow on the floor, 8 the quilted duvet, 9 cotton
+  // (sheet, pillows), 10 the knitted throw, 11 the mattress, 12 wood with a grain.
   // u_mood: how bright the room is, the lamps, the fire, and how golden.
-  const ROOM_FS = `#version 300 es
+  // u_tuck: how far Nyro is tucked into bed.
+  // The hour of the day comes in as light, worked out once per frame in sunlight().
+  // Reading a uniform is what costs most where there is no graphics card, so
+  // the colours come packed, three to a float (see three() and pack3()):
+  // u_mood.x is the light all round and u_mood.w the light from one side, both
+  // with Nyro's mood already in them. u_beam is the patch of light the sun or
+  // the moon throws through the window: its colour, and the slope of the way
+  // back along the light to the wall with the window (see two() and pack2()).
+  // For the window itself: u_sky is the sky low and high, and where the sun and
+  // the moon stand; u_tod is (the sun's disc, the stars, the string of lights)
+  // packed, how much cloud, how far it has drifted, and 1 for the cheaper clouds.
+  // One shader for each of the three draws (0 balls, 1 boxes, 2 the shadows), so
+  // that a pixel only pays for the materials its own shape can have.
+  const ROOM_FS = (shape) => `#version 300 es
+    #define SHAPE ${shape}
     precision highp float;
-    in vec3 v_w; in vec3 v_n; in vec3 v_l; in vec4 v_col; in vec4 v_fx;
-    uniform float u_time, u_kind, u_level, u_glow;
-    uniform vec4 u_mood, u_nyro;
+    in vec3 v_w; in vec3 v_n; in vec3 v_l; in vec3 v_q; in vec3 v_u; in vec4 v_col; in vec4 v_fx;
+    flat in vec3 v_r;
+    flat in float v_flick;
+    uniform float u_time, u_level, u_glow, u_tuck;
+    uniform vec4 u_mood, u_nyro, u_sky, u_tod;
     uniform vec3 u_eye;
-    uniform vec2 u_lamps;
+    uniform vec2 u_lamps, u_beam;
     out vec4 o;
     const float TAU = 6.28318530718;
-    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-    float noise(vec2 p) {
+    ${NOISE}
+    // Three numbers from 0 to 2 that came as one float, eight bits each.
+    vec3 three(float v) {
+      vec3 q = floor(v * vec3(1.0, 1.0 / 256.0, 1.0 / 65536.0));
+      return (q - 256.0 * vec3(q.yz, 0.0)) / 127.0;
+    }
+    // Two numbers from -2 to 2 that came as one float, twelve bits each.
+    vec2 two(float v) {
+      float q = floor(v / 4096.0);
+      return vec2(v - 4096.0 * q, q) / 1024.0 - 2.0;
+    }
+    #if SHAPE == 1
+    // A cheaper noise for the clouds: no sine in it.
+    float puff(vec2 p) {
       vec2 i = floor(p), f = fract(p);
       f = f * f * (3.0 - 2.0 * f);
-      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      vec4 h = fract(52.9829189 * fract(dot(i, vec2(0.06711056, 0.00583715)) + vec4(0.0, 0.06711056, 0.00583715, 0.07294771)));
+      return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
     }
+    #endif
     // Nyro's own flame colours, cold end to hot end.
     vec3 fire(float h) {
       vec3 col = mix(vec3(0.86, 0.1, 0.03), vec3(1.0, 0.42, 0.05), smoothstep(0.0, 0.4, h));
@@ -378,23 +443,37 @@
     }
     float reach(vec3 at, vec3 n, float fall) {
       vec3 d = at - v_w;
-      float f = dot(n, normalize(d)) * 0.5 + 0.5;
-      return f * f / (1.0 + dot(d, d) * fall);
+      float dd = dot(d, d), f = dot(n, d) * inversesqrt(dd) * 0.5 + 0.5;
+      return f * f / (1.0 + dd * fall);
     }
     void main() {
-      vec3 n = u_kind < 0.5 ? normalize(v_n) : normalize(cross(dFdx(v_w), dFdy(v_w)));
+    #if SHAPE == 2
+      o = vec4(0.0, 0.0, 0.0, v_fx.x * (1.0 - smoothstep(0.2, 1.0, length(v_l.xz))));
+    #else
+    #if SHAPE == 1
+      vec3 n = normalize(cross(dFdx(v_w), dFdy(v_w)));
+    #else
+      vec3 n = normalize(v_n);
+    #endif
       if (dot(n, u_eye - v_w) < 0.0) n = -n;
       int m = int(v_col.a + 0.5);
-      if (m == 7) {
-        float a = v_fx.x * (1.0 - smoothstep(0.2, 1.0, length(v_l.xz)));
-        o = vec4(0.0, 0.0, 0.0, a);
-        return;
-      }
       vec3 c = v_col.rgb, glow = vec3(0.0);
       float drive = v_fx.z < 0.5 ? 1.0 : v_fx.z < 1.5 ? u_mood.y : v_fx.z < 2.5 ? u_mood.z : u_glow;
       float self = v_fx.x * drive;
 
-      if (m == 1 && n.y > 0.5) {
+      if (m == 12) {
+        // Wood: the grain runs the long way of the piece, and its edges are worn light.
+        vec3 p = v_fx.z < 0.5 ? v_q : v_fx.z < 1.5 ? v_q.yxz : v_q.zyx;
+        float across = p.y + 1.3 * p.z;
+        float g = noise(vec2(p.x * 5.0 + v_fx.x * 9.0, across * 60.0));
+        c *= 0.84 + 0.22 * g + 0.05 * sin(across * 260.0 + 9.0 * g);
+        vec3 gap = (1.0 - abs(v_l)) * abs(v_q) / max(abs(v_l), 0.05);
+        float edge = gap.x + gap.y + gap.z - max(gap.x, max(gap.y, gap.z)) - min(gap.x, min(gap.y, gap.z));
+        c *= 1.0 + 0.22 * (1.0 - smoothstep(0.0, 0.014, edge));
+        self = 0.0;
+      }
+    #if SHAPE == 1
+      else if (m == 1 && n.y > 0.5) {
         // Planks along the room, each row cut at its own places.
         vec2 q = v_w.xz;
         float row = q.y / 0.26, id = floor(row);
@@ -408,8 +487,10 @@
         float d = length(r);
         vec3 rug = mix(vec3(0.6, 0.2, 0.19), vec3(0.88, 0.74, 0.55), step(0.5, fract(d * 3.0 - 0.25)));
         rug = mix(rug, vec3(0.95, 0.6, 0.2), step(d, 0.17));
-        rug *= 0.9 + 0.1 * noise(q * 70.0);
-        c = mix(c, rug, 1.0 - smoothstep(0.97, 1.0, d));
+        if (d < 1.0) {
+          rug *= 0.9 + 0.1 * noise(q * 70.0);
+          c = mix(c, rug, 1.0 - smoothstep(0.97, 1.0, d));
+        }
         if (u_level > 3.5) {
           float trim = 1.0 - smoothstep(0.0, 0.03, abs(d - 0.93));
           glow += vec3(1.0, 0.78, 0.3) * trim * 0.35 * (0.6 + 0.4 * sin(u_time * 2.0 + atan(r.y, r.x) * 6.0));
@@ -423,24 +504,39 @@
         c = mix(c, panel, 1.0 - smoothstep(0.5, 0.51, q.y));
         c = mix(c, vec3(0.2, 0.13, 0.09), 1.0 - smoothstep(0.012, 0.02, abs(q.y - 0.52)));
         if (back > 0.5) {
-          // The window: night sky, stars, a crescent moon.
+          // The window: the sky of this hour, with the sun and clouds by day,
+          // and stars and a crescent moon by night.
           vec2 w = q - vec2(-0.2, 1.3);
           vec2 bx = abs(w) - vec2(0.46, 0.44);
           float sd = length(max(bx, 0.0)) + min(max(bx.x, bx.y), 0.0);
           if (sd < 0.06) {
             c = vec3(0.42, 0.26, 0.16);
             if (sd < 0.0 && abs(w.x) > 0.014 && abs(w.y) > 0.014) {
-              vec3 sky = mix(vec3(0.13, 0.15, 0.36), vec3(0.04, 0.05, 0.16), smoothstep(-0.44, 0.44, w.y));
-              vec2 cell = floor(w * 24.0);
-              float star = step(0.9, hash(cell)) * (1.0 - smoothstep(0.08, 0.2, length(fract(w * 24.0) - 0.5)));
-              sky += vec3(0.9, 0.92, 1.0) * star * (0.55 + 0.45 * sin(u_time * 2.0 + hash(cell + 3.0) * 40.0));
-              vec2 mo = w - vec2(0.2, 0.2);
-              float moon = (1.0 - smoothstep(0.1, 0.11, length(mo))) * smoothstep(0.085, 0.1, length(mo - vec2(0.05, 0.035)));
-              sky += vec3(1.0, 0.96, 0.8) * moon + vec3(0.5, 0.55, 0.8) * 0.3 * exp(-length(mo) * 8.0);
-              if (u_level > 3.5) {
-                float band = noise(vec2(w.x * 4.0 + u_time * 0.2, u_time * 0.1));
-                sky += vec3(0.15, 0.7, 0.5) * 0.5 * smoothstep(0.25, 0.0, abs(w.y + 0.1 - 0.3 * (band - 0.5)));
+              vec3 low = three(u_sky.x), hour = three(u_tod.x);
+              vec3 sky = mix(low, three(u_sky.y), smoothstep(-0.44, 0.44, w.y));
+              // The sun: a disc, and its glow in the colour of the sky low down.
+              vec2 to = w - two(u_sky.z);
+              float far = dot(to, to);
+              sky += mix(low, vec3(1.0, 0.93, 0.74), 0.6) * ((clamp((0.0036 - far) * 900.0, 0.0, 1.0) + 0.75 / (1.0 + 80.0 * far)) * hour.x);
+              if (u_tod.y > 0.0) {
+                // A few clouds, drifting, lit from the sky.
+                vec2 cp = vec2(w.x * 2.3 + u_tod.z, w.y * 5.6);
+                float cl = puff(cp);
+                if (u_tod.w < 0.5) cl = 0.68 * cl + 0.32 * puff(cp * 2.7 + 4.0);
+                sky = mix(sky, mix(low, vec3(1.0), 0.62) * (0.62 + 0.5 * cl), 0.9 * u_tod.y * smoothstep(0.5, 0.74, cl));
               }
+              if (hour.y > 0.0) {
+                vec2 cell = floor(w * 24.0);
+                float star = step(0.9, hash(cell)) * (1.0 - smoothstep(0.08, 0.2, length(fract(w * 24.0) - 0.5)));
+                sky += vec3(0.9, 0.92, 1.0) * star * (0.55 + 0.45 * sin(u_time * 2.0 + hash(cell + 3.0) * 40.0)) * hour.y;
+                if (u_level > 3.5) {
+                  float band = noise(vec2(w.x * 4.0 + u_time * 0.2, u_time * 0.1));
+                  sky += vec3(0.15, 0.7, 0.5) * 0.5 * smoothstep(0.25, 0.0, abs(w.y + 0.1 - 0.3 * (band - 0.5))) * hour.y * hour.y;
+                }
+              }
+              vec2 mo = w - two(u_sky.w);
+              float moon = (1.0 - smoothstep(0.1, 0.11, length(mo))) * smoothstep(0.085, 0.1, length(mo - vec2(0.05, 0.035)));
+              sky += (vec3(1.0, 0.96, 0.8) * moon + vec3(0.5, 0.55, 0.8) * 0.3 * exp(-length(mo) * 8.0)) * (0.35 + 0.65 * hour.y);
               c = vec3(0.0);
               glow += sky;
             }
@@ -452,7 +548,7 @@
             float id = floor(q.x / 0.22);
             vec2 b = vec2((fract(q.x / 0.22) - 0.5) * 0.22, q.y - sag);
             float bulb = 1.0 - smoothstep(0.018, 0.03, length(b));
-            float on = (0.55 + 0.45 * sin(u_time * 1.6 + id * 2.4)) * (0.3 + 0.7 * u_mood.y);
+            float on = (0.55 + 0.45 * sin(u_time * 1.6 + id * 2.4)) * (0.3 + 0.7 * u_mood.y) * three(u_tod.x).z;
             vec3 tint = fire(0.3 + 0.55 * hash(vec2(id, 1.0)));
             c = mix(c, tint * 0.4, bulb);
             glow += tint * on * (bulb + 0.25 * exp(-length(b) * 28.0));
@@ -501,7 +597,9 @@
             glow += vec3(1.0, 0.3, 0.05) * logs * 0.3 * lit * (0.5 + 0.5 * noise(vec2(q.x * 30.0, u_time * 3.0)));
           }
         }
-      } else if (m == 4) {
+      }
+    #else
+      else if (m == 4) {
         c *= 0.82 + 0.3 * step(0.5, fract(v_l.x * 2.2 + v_l.z * 2.2 + 0.25));
       } else if (m == 5) {
         float on = v_w.x < 0.0 ? u_lamps.x : u_lamps.y;
@@ -510,17 +608,131 @@
       } else if (m == 6) {
         c = fire(0.4 + 0.55 * noise(v_l.xy * 3.0 + u_time * 1.5)) * (0.45 + 0.55 * u_glow);
         self = 1.0;
+      } else if (m >= 8) {
+        // Bedding. Every pattern is laid out on the piece's own shape, so it
+        // stays put while the duvet rises: along the piece, and across it (or
+        // down it, for a piece that hangs).
+        // The position on the piece is worked out again for every pixel from the
+        // plain ball, so the paint is not tied to the coarse mesh (no steps).
+        vec3 L = v_l, Q = v_q;
+        if (m == 9 && v_fx.x > 0.0) {
+          vec3 u = normalize(v_u), side = sign(u), far = abs(u);
+          vec3 sh = vec3(pow(far.xz, vec2(v_fx.w)), far.y * far.y).xzy;
+          float pinch = 2.0 * far.x * far.z;
+          sh.xz *= 1.0 + 0.14 * pinch * pinch;
+          L = side * sh;
+          Q = v_r * L;
+          // The normal too, so the seam is a soft crease and not a row of steps.
+          vec3 nn = vec3(side.xz * pow(far.xz, vec2(2.0 - v_fx.w)) / v_r.xz, clamp(u.y * 8.0, -1.0, 1.0) * 0.5 * v_fx.w / v_r.y).xzy;
+          float cy = cos(v_fx.y), sy = sin(v_fx.y);
+          n = normalize(vec3(cy * nn.x + sy * nn.z, nn.y, -sy * nn.x + cy * nn.z));
+          if (dot(n, u_eye - v_w) < 0.0) n = -n;
+        }
+        float hang = step(0.5, v_fx.z);
+        vec2 q = mix(Q.xz, vec2(Q.x, v_fx.x - Q.y), hang);
+        vec2 e = mix(L.xz, vec2(L.x, -L.y), hang);
+        // A lobe of the duvet widens as it rises, and its pattern widens with it.
+        if (m == 8) q.x = e.x * 0.1;
+        float fine = fwidth(q.x) + fwidth(q.y);
+        float close = 1.0 - smoothstep(0.012, 0.03, fine);
+        // Two taps for every cloth: slow wrinkles, and the grain of the weave.
+        // (On a sheet or mattress the noise runs through all three directions, so
+        // a vertical side does not smear it into streaks.)
+        vec2 nq = (m == 9 || m == 11) ? vec2(Q.x + Q.z, Q.y * 1.5 + 0.7 * (Q.z - Q.x)) : q;
+        float wr = noise(nq * vec2(8.0, 5.0) + v_fx.x * 17.0);
+        float grain = noise(nq * vec2(170.0, 120.0));
+        // fold: the broad folds, from -1 in a hollow to 1 on a ridge. puff: how
+        // far the cloth stands off its piece, in metres. ao: how shut in it is.
+        float fold = wr - 0.5, puff = 0.0, ao = 1.0;
+        // Where Nyro's weight rests the cloth is pulled into ridges that run out from it.
+        vec2 from = v_w.xz - u_nyro.xz + vec2(0.08, 0.0);
+        float away = length(from);
+        float pull = sin(atan(from.y, from.x) * 9.0 + 5.0 * wr) * smoothstep(0.12, 0.3, away) * (1.0 - smoothstep(0.45, 0.8, away)) * u_tuck;
+        // Hanging, cloth falls in pleats that open towards its hem.
+        fold += hang * (m == 8 ? 1.6 : 1.0) * smoothstep(-0.7, 0.8, e.y) * sin(q.x * 56.0 + 4.0 * wr + v_fx.x * 90.0);
+        if (m == 8) {
+          // Quilted in long lobes. Stitched across, each lobe is a row of puffs.
+          float t = abs(fract(q.y / 0.21) - 0.5) * 2.0, edge = abs(e.x);
+          float seam = (1.0 - t) * 0.105;
+          puff = 0.02 * (1.0 - t * t * t);
+          fold += 0.8 * pull;
+          ao *= mix(0.55, 1.0, smoothstep(0.0, 0.05, seam)) * (1.0 - 0.45 * smoothstep(0.45, 1.0, edge));
+          // The cloth gathers into small puckers along every seam.
+          c *= 1.0 + 0.07 * close * (sin(q.x * 140.0 + 6.0 * wr) * t * t * t + sin(q.y * 140.0 + 6.0 * wr) * edge * edge * edge);
+          // The thread, in short stitches.
+          float line = 1.0 - smoothstep(0.003, max(0.007, fine * 0.7), seam);
+          c = mix(c, v_col.rgb * 0.45, 0.5 * line * mix(1.0, step(0.35, fract(q.x * 40.0)), 0.6 * close));
+          // The hem of a hanging lobe is rolled over a line of piping.
+          float hem = hang * smoothstep(0.7, 0.76, e.y);
+          puff += 0.008 * hem;
+          c = mix(c, v_col.rgb * 1.1 + 0.03, 0.7 * hang * (1.0 - smoothstep(0.02, 0.06, abs(e.y - 0.78))));
+          c *= (1.0 - 0.1 * hem) * (0.96 + 0.08 * grain);
+        } else if (m == 9) {
+          c *= 0.95 + 0.07 * grain;
+          if (v_fx.x > 0.0) {
+            // A pillow: creases run in from its pinched corners, the edge is
+            // gathered into a piped seam, and Nyro's head leaves a dent.
+            float rim = abs(L.y), pipe = abs(Q.y), pw = max(fwidth(Q.y), 0.0015);
+            fold += 0.6 * sin((sqrt(e.x * e.x + 0.02) - sqrt(e.y * e.y + 0.02)) * 16.0 + 5.0 * wr) * smoothstep(0.1, 0.6, abs(e.x * e.y));
+                        vec2 d = (e - vec2(0.2, -0.3)) / vec2(0.6, 0.55);
+            float dent = exp(-2.5 * dot(d, d)) * u_tuck * step(0.9, v_fx.x) * step(0.0, L.y);
+            puff -= 0.024 * dent;
+            ao *= (1.0 - 0.25 * dent) * mix(0.74, 1.0, smoothstep(0.0, 0.45, rim));
+            c *= 1.0 + 0.1 * (1.0 - smoothstep(0.004, 0.009 + pw, pipe)) - 0.1 * smoothstep(0.006, 0.012 + pw, pipe) * (1.0 - smoothstep(0.012, 0.04, pipe));
+          } else {
+            // The sheet: pulled tight over the mattress with a gathered hem down
+            // its sides, in the shade of the pillows, the duvet's edge and Nyro.
+            float side = 1.0 - smoothstep(0.2, 0.7, n.y);
+            fold += (1.0 - side) * (0.6 * pull + 0.3 * (wr - 0.5)) + side * 0.5 * (wr - 0.5);
+            c *= 1.0 - 0.16 * side * smoothstep(-0.2, -0.6, L.y);
+            vec2 w = v_w.xz;
+            float under = max(1.0 - length((w - vec2(-1.72, -0.6)) / vec2(0.34, 0.4)), 1.0 - length((w - vec2(-1.7, -0.58)) / vec2(0.24, 0.3)));
+            under = max(under, u_tuck * (1.0 - length(from / vec2(0.42, 0.36))));
+            ao *= (1.0 - 0.4 * smoothstep(0.0, 0.4, under)) * (1.0 - 0.35 * smoothstep(-1.5, -1.4, w.x));
+          }
+        } else if (m == 10) {
+          // Knitted: broad bands of colour, and ribs that zigzag along them.
+          c = mix(c, vec3(0.93, 0.87, 0.74), step(0.72, fract(q.y * 3.1 + 0.2)));
+          float rib = abs(fract(q.x * 26.0 + abs(fract(q.y * 26.0) - 0.5)) - 0.5) * 2.0;
+          c *= mix(1.0, 0.74 + 0.26 * smoothstep(0.1, 0.7, rib), 1.0 - smoothstep(0.02, 0.05, fine));
+          ao *= 1.0 - 0.3 * smoothstep(0.6, 1.0, abs(e.x));
+        } else {
+          // The mattress: a line of piping near the top and the bottom of its
+          // side, tufted between them, in the shade of the sheet's edge.
+          float y = L.y;
+          c *= 0.95 + 0.07 * grain;
+          vec2 tuft = vec2((fract((Q.x + Q.z) * 9.0) - 0.5) / 9.0, (y + 0.15) * v_r.y);
+          c *= 1.0 - 0.14 * (1.0 - smoothstep(0.004, 0.009, length(tuft))) * step(abs(y + 0.15), 0.3);
+          c = mix(c, v_col.rgb * 0.7, 1.0 - smoothstep(0.03, 0.08, abs(abs(y + 0.15) - 0.35)));
+          ao *= (1.0 - 0.3 * smoothstep(-1.5, -1.4, v_w.x)) * mix(0.7, 1.0, smoothstep(0.45, 0.1, y));
+        }
+        // The shape of the cloth turns the light, and its hollows are in shade.
+        // (Seen edge on, the shape is left alone: there it would only break up.)
+        float h = (puff + 0.012 * fold) * (m == 9 ? smoothstep(0.35, 0.8, dot(n, normalize(u_eye - v_w))) : smoothstep(0.1, 0.45, dot(n, normalize(u_eye - v_w))));
+        vec3 px = dFdx(v_w), py = dFdy(v_w);
+        vec3 r1 = cross(py, n), r2 = cross(n, px);
+        float det = dot(px, r1);
+        n = normalize((abs(det) + 1e-9) * n - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
+        c *= ao * (1.0 + 0.2 * clamp(fold, -1.0, 1.0)) * mix(0.58, 1.0, smoothstep(-0.35, 0.75, n.y)) * (m == 9 ? 0.8 + 0.1 * max(dot(n, vec3(0.42, 0.8, 0.42)), 0.0) : 0.84 + 0.3 * max(dot(n, vec3(0.42, 0.8, 0.42)), 0.0));
+        self = 0.0;
       }
+    #endif
 
-      // Light: the night in the room, a golden key light once Nyro is up, the
-      // fire, the two lamps, and Nyro's own glow.
-      vec3 light = mix(vec3(0.27, 0.31, 0.52), vec3(0.6, 0.5, 0.42), u_mood.w) * u_mood.x * (0.7 + 0.3 * n.y);
-      light += vec3(1.0, 0.92, 0.78) * 0.5 * u_mood.w * (dot(n, normalize(vec3(0.2, 0.8, 0.55))) * 0.5 + 0.5);
-      float flick = 0.82 + 0.18 * noise(vec2(u_time * 6.0, 2.0));
-      light += vec3(1.0, 0.5, 0.2) * 1.5 * u_mood.z * flick * reach(vec3(1.35, 0.4, -0.5), n, 0.6);
+      // Light: the hour's light all round and from one side (by night that is the
+      // golden light once Nyro is up), the sun or the moon through the window,
+      // the fire, the two lamps, and Nyro's own glow.
+      vec3 light = three(u_mood.x) * (0.7 + 0.3 * n.y);
+      light += three(u_mood.w) * (dot(n, normalize(vec3(0.2, 0.8, 0.55))) * 0.5 + 0.5);
+      // Back along the sun's light to the wall with the window in it: the shape
+      // of the window, with its two bars, lies on whatever faces up.
+      vec2 pane = abs(v_w.xy + two(u_beam.y) * (v_w.z + 1.25) + vec2(0.2, -1.3));
+      pane = clamp(min((vec2(0.47, 0.45) - pane) * 14.0, pane * 30.0 - 0.3), 0.0, 1.0);
+      light += three(u_beam.x) * (pane.x * pane.y * max(n.y, 0.0));
+      light += vec3(1.0, 0.5, 0.2) * 1.5 * u_mood.z * v_flick * reach(vec3(1.35, 0.4, -0.5), n, 0.6);
       light += vec3(1.0, 0.76, 0.45) * (u_lamps.x * reach(vec3(-1.95, 0.98, 0.5), n, 1.0) + u_lamps.y * reach(vec3(2.0, 0.98, -0.15), n, 1.0));
       light += vec3(1.0, 0.55, 0.18) * u_nyro.w * reach(u_nyro.xyz, n, 2.4);
       o = vec4(mix(c * light, c, clamp(self, 0.0, 1.0)) + glow, 1.0);
+    #endif
     }`;
 
   const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -539,9 +751,17 @@
   const HOME = { view: [8, 0.3, 0.7], lens: [5.7, 1.68], scale: 0.6 };
   const SIZE = HOME.scale, GIRTH = 0.24;
   const BOUNDS = { x: 2.0, back: -0.85, front: 1.1 };
-  // In bed: where the feet go, and how far Nyro leans over onto the pillow.
-  const BED = { x: -1.1, y: 0.4, z: -0.58, side: [-0.42, -0.5], lie: 1.15 };
-  const START = [0.1, 0.35], TOY_HOME = [0.55, 0.66, -0.4];
+  // In bed: where the feet go, how far Nyro leans over (nearly flat, head left), and how far it is lifted so its head rests on the pillows.
+  const BED = { x: -1.36, y: 0.46, z: -0.58, side: [-0.42, -0.5], lie: 1.58, raise: 0.4 };
+  // The duvet's lobes, lying flat and then as the mound over Nyro: [where along the bed, half the width],
+  // twice, then how much thicker. After them the height of the middle, half the thickness, and how square.
+  const QUILT = {
+    lobes: [[-1.345, 0.052, -1.4, 0.06, 0.17], [-1.25, 0.095, -1.315, 0.15, 0.25], [-1.135, 0.095, -1.21, 0.14, 0.2], [-1.02, 0.095, -1.07, 0.095, 0.015]],
+    y: 0.435, r: 0.05, round: [0.75, 0.9],
+  };
+  // The upper pillow, under Nyro's head: the top of the pillow below it, half its thickness plump, and pressed down under the head.
+  const PILLOW = [0.5, 0.075, 0.05];
+  const START = [0.1, 0.35], TOY_HOME = [0.55, 0.66, -0.4], LAMP = [1.0, 0.8, 0.5];
   // What can be clicked: where it is, how wide the click may land, where Nyro stands for it.
   const SPOTS = {
     bowl: { at: [-0.6, 0.07, 0.9], r: 0.2, stand: [-0.6, 0.58] },
@@ -550,7 +770,7 @@
     lampR: { at: [2.0, 0.92, -0.15], r: 0.22, stand: [1.55, 0.05] },
     plant: { at: [1.9, 0.36, 0.8], r: 0.3, stand: [1.42, 0.8] },
     shelf: { at: [-1.45, 1.38, -1.1], r: 0.42, stand: [-0.42, -0.3] },
-    bed: { at: [-1.4, 0.38, -0.6], r: 0.6, stand: BED.side },
+    bed: { at: [-1.4, 0.42, -0.6], r: 0.6, stand: BED.side },
     fire: { at: [1.35, 0.42, -0.9], r: 0.55, stand: [1.3, -0.3] },
     window: { at: [-0.2, 1.3, -1.25], r: 0.5, stand: [-0.2, -0.7] },
   };
@@ -570,6 +790,82 @@
   ];
   const STALE_MS = 10 * 60 * 1000;
 
+  // The room through the day. One row per hour that has a look of its own; the
+  // hours between are blended. After the hour, a row holds what TOD names: the
+  // sky high and low in the window, the light from one side (its colour, how
+  // strong, and how much of it is left while Nyro sleeps), the light all round
+  // asleep and awake, how far the lamps and the fire are up, the stars, the
+  // string of lights, the clouds, how far it is day (an unlit lamp shade then shows its cloth), the patch
+  // of light through the window and its colour, Nyro's glow on the room, and
+  // the fireflies.
+  // The row for midnight is the room as it was before it knew the hour.
+  const TOD = { high: 0, low: 3, key: 6, gain: 9, asleep: 10, dusk: 11, lit: 14, lamps: 17, fire: 18, stars: 19, string: 20, clouds: 21, day: 22, patch: 23, beam: 24, glow: 27, flies: 28, size: 29 };
+  const NIGHT = [0.04, 0.05, 0.16, 0.13, 0.15, 0.36, 1, 0.92, 0.78, 0.5, 0, 0.27, 0.31, 0.52, 0.6, 0.5, 0.42, 1, 1, 1, 1, 0, 0, 0.3, 0.5, 0.62, 1, 1, 1];
+  const HOURS = [
+    [0, ...NIGHT],
+    [4.3, ...NIGHT],
+    [5.5, 0.3, 0.3, 0.55, 1, 0.55, 0.35, 1, 0.74, 0.66, 0.55, 0.45, 0.5, 0.43, 0.56, 0.74, 0.6, 0.56, 0.6, 0.8, 0.15, 0.7, 0.5, 0.4, 1, 1, 0.62, 0.42, 0.9, 0.4],
+    [9, 0.45, 0.65, 0.95, 0.8, 0.88, 1, 1, 0.95, 0.85, 0.6, 0.6, 1.2, 1.24, 1.36, 0.72, 0.69, 0.66, 0.12, 0.5, 0, 0.3, 0.9, 1, 2, 1, 0.93, 0.78, 0.6, 0],
+    [13, 0.35, 0.6, 0.95, 0.75, 0.88, 1, 1, 0.97, 0.9, 0.62, 0.6, 1.24, 1.28, 1.36, 0.74, 0.72, 0.7, 0.08, 0.4, 0, 0.25, 1, 1, 2.2, 1, 0.96, 0.85, 0.55, 0],
+    [17, 0.4, 0.58, 0.88, 0.95, 0.85, 0.7, 1, 0.84, 0.6, 0.58, 0.6, 1.2, 1.1, 1.04, 0.74, 0.66, 0.57, 0.2, 0.55, 0, 0.35, 0.8, 1, 2, 1, 0.8, 0.55, 0.7, 0],
+    [19, 0.25, 0.2, 0.45, 1, 0.4, 0.2, 1, 0.6, 0.35, 0.5, 0.4, 0.5, 0.39, 0.5, 0.76, 0.56, 0.5, 0.7, 0.85, 0.1, 0.8, 0.6, 0.4, 1.2, 1, 0.5, 0.25, 0.95, 0.7],
+    [21, 0.1, 0.12, 0.3, 0.35, 0.25, 0.4, 1, 0.9, 0.76, 0.5, 0.05, 0.3, 0.31, 0.5, 0.6, 0.5, 0.44, 1, 1, 0.7, 1, 0.15, 0, 0.3, 0.5, 0.62, 1, 1, 1],
+    [22.5, ...NIGHT],
+  ];
+  const PHASES = [[4.5, "sunrise"], [7.25, "morning"], [11, "day"], [15, "afternoon"], [18, "sunset"], [20, "evening"], [22.5, "night"]];
+  // An hour from "HH:MM" (or "HH"), or -1.
+  function hourOf(text) {
+    const m = /^(\d{1,2})(?::(\d{2}))?$/.exec(String(text || "").trim());
+    const hour = m ? Number(m[1]) + Number(m[2] || 0) / 60 : -1;
+    return m && Number(m[1]) <= 24 && Number(m[2] || 0) < 60 ? hour % 24 : -1;
+  }
+  function clockHour() {
+    const d = new Date();
+    return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+  }
+  // Three numbers from 0 to 2 as one float, eight bits each, and two from -2 to
+  // 2, twelve bits each: three() and two() in the room's shader take them apart.
+  const bits = (v, top) => Math.round(Math.min(top, Math.max(0, v)));
+  const pack3 = (a, b, c) => bits(a * 127, 255) + 256 * bits(b * 127, 255) + 65536 * bits(c * 127, 255);
+  const pack2 = (a, b) => bits((a + 2) * 1024, 4095) + 4096 * bits((b + 2) * 1024, 4095);
+  const phaseOf = (hour) => {
+    let name = "night";
+    for (const [from, phase] of PHASES) if (hour >= from) name = phase;
+    return name;
+  };
+  // Fills sky.v for sky.hour from the rows on either side of it, then places
+  // the sun and the moon: each on an arc across the window, and as the way the
+  // light comes into the room.
+  function daylight(sky) {
+    const hour = sky.hour, v = sky.v;
+    let i = HOURS.length - 1;
+    while (i > 0 && HOURS[i][0] > hour) i--;
+    const a = HOURS[i], b = HOURS[(i + 1) % HOURS.length];
+    const u = ease(clamp01((hour - a[0]) / ((b[0] - a[0] + 24) % 24 || 24)));
+    for (let j = 0; j < TOD.size; j++) v[j] = mix(a[j + 1], b[j + 1], u);
+    // The sun is up from half past five to about twenty past seven in the evening,
+    // the moon from seven in the evening to five, highest at midnight.
+    // (Down, the moon goes back under the window to where it rises.)
+    const day = (hour - 5.5) / 13.8 * Math.PI, gone = Math.max((hour + 5) % 24 / 10 - 1, 0), night = gone ? Math.PI : (hour + 5) % 24 / 10 * Math.PI;
+    const sun = Math.sin(day), moon = Math.sin(night);
+    sky.shine = clamp01(1 + 5 * sun);
+    // Where they stand in the window, the sky low and high, and what else the window shows.
+    sky.window[0] = pack3(v[TOD.low], v[TOD.low + 1], v[TOD.low + 2]);
+    sky.window[1] = pack3(v[TOD.high], v[TOD.high + 1], v[TOD.high + 2]);
+    sky.window[2] = pack2(-0.36 * Math.cos(day), -0.5 + 0.8 * sun);
+    sky.window[3] = pack2(0.2 - 0.45 * Math.cos(night) - 0.9 * gone / 1.4, -0.55 + 0.75 * moon - 2 * gone * (1.4 - gone));
+    sky.tod[0] = pack3(sky.shine, v[TOD.stars], v[TOD.string]);
+    sky.tod[1] = v[TOD.clouds];
+    const up = sun > 0;
+    const x = up ? -0.6 * Math.cos(day) : -0.25 - 0.5 * Math.cos(night), y = up ? 0.12 + 0.95 * sun : 0.1 + 0.8 * Math.max(moon, 0), z = -0.75;
+    // The slope of the way from a point in the room back along the light to the wall with the window.
+    sky.beam[1] = pack2(-x / z, -y / z);
+    // How strong the patch is on a level surface. It fades out as the sun goes down, before the moon's fades in.
+    sky.patch = v[TOD.patch] * ease(clamp01(up ? sun / 0.15 : Math.min(moon / 0.3, -sun / 0.15))) * y / Math.hypot(x, y, z);
+    const phase = phaseOf(hour);
+    if (phase !== sky.phase) { sky.phase = phase; sky.host.dataset.todPhase = phase; }
+  }
+
   // One hop, progress 0..1: crouch, leap with a stretch, land with a squash.
   function hopPose(p, height) {
     if (p < 0.18) return { lift: 0, squash: 1 - 0.14 * (p / 0.18) };
@@ -583,9 +879,9 @@
 
   // The pieces of the room for this level, as instances, and what blocks the way.
   function furnish(level) {
-    const boxes = [], balls = [], shades = [], blocks = [];
+    const boxes = [], balls = [], shades = [], blocks = [], lamps = [];
     const piece = (list) => (c, r, col, o = {}) => {
-      const it = [...c, ...r, ...col, o.mat || 0, o.glow || 0, o.yaw || 0, o.drive || 0, 0];
+      const it = [...c, ...r, ...col, o.mat || 0, o.glow || 0, o.yaw || 0, o.drive || 0, o.round || 0];
       list.push(it);
       return it;
     };
@@ -598,15 +894,46 @@
     box([-5.55, 3, 2.3], [3, 3, 3.7], wall, { mat: 2 });
     box([5.55, 3, 2.3], [3, 3, 3.7], wall, { mat: 2 });
 
-    // The bed, in the back on the left.
-    box([-1.42, 0.11, -0.6], [0.66, 0.11, 0.44], wood);
-    box([-2.07, 0.36, -0.6], [0.05, 0.36, 0.46], wood);
-    box([-0.77, 0.2, -0.6], [0.04, 0.2, 0.46], wood);
-    ball([-1.42, 0.24, -0.6], [0.64, 0.1, 0.43], [0.86, 0.81, 0.73]);
-    ball([-1.8, 0.37, -0.6], [0.2, 0.08, 0.32], [0.97, 0.94, 0.88]);
-    const blanket = ball([-1.1, 0.3, -0.58], [0.36, 0.09, 0.44], [0.3, 0.6, 0.64], { mat: 4 });
-    shade(-1.42, -0.52, 0.86, 0.62, 0.5);
-    blocks.push({ box: [-2.3, -0.7, -1.4, -0.12] });
+    // The bed, in the back on the left: the head to the left, the foot to the right.
+    // The frame stands on four rounded posts, with a rail down each side.
+    const timber = (list, c, r, col, seed, runs, round) => list(c, r, col, { mat: 12, glow: seed, drive: runs, round });
+    for (const z of [-1.03, -0.17]) {
+      timber(ball, [-2.06, 0.43, z], [0.047, 0.43, 0.047], wood, 0.1 - z, 1, 0.3);
+      timber(ball, [-2.06, 0.885, z], [0.052, 0.045, 0.052], wood, 0.5, 1, 0.8);
+      timber(ball, [-0.76, 0.25, z], [0.047, 0.25, 0.047], wood, 0.7 - z, 1, 0.3);
+      timber(box, [-1.41, 0.16, z], [0.61, 0.065, 0.03], wood, 0.3 - z, 0, 0);
+    }
+    box([-1.41, 0.17, -0.6], [0.61, 0.025, 0.4], dark);
+    timber(ball, [-2.07, 0.47, -0.6], [0.028, 0.29, 0.4], dark, 0.2, 2, 0.25);
+    timber(ball, [-2.07, 0.79, -0.6], [0.042, 0.038, 0.45], wood, 0.6, 2, 0.4);
+    timber(ball, [-0.76, 0.26, -0.6], [0.028, 0.16, 0.4], dark, 0.9, 2, 0.25);
+    timber(ball, [-0.76, 0.45, -0.6], [0.042, 0.033, 0.45], wood, 0.4, 2, 0.4);
+    // The bedding, from the top layer down. On a piece of cloth "glow" tells it
+    // from the next piece (and on one that hangs, where its pattern starts), and
+    // "drive" 1 marks a piece that hangs.
+    const sheet = [0.9, 0.87, 0.8], teal = [0.3, 0.6, 0.64], cream = [0.93, 0.9, 0.82], ochre = [0.86, 0.56, 0.24];
+    // A throw across the foot, hanging lower than the duvet.
+    ball([-0.905, 0.484, -0.6], [0.08, 0.024, 0.455], ochre, { mat: 10, round: 0.5 });
+    ball([-0.905, 0.28, -0.134], [0.08, 0.18, 0.03], ochre, { mat: 10, round: 0.5, glow: 0.635, drive: 1 });
+    // The duvet: long lobes across the bed, the first one its turned-back edge.
+    // They rise into a mound when Nyro is tucked in. Each one hangs on down the
+    // open side as a pleat, and none reaches the footboard.
+    const duvet = QUILT.lobes.map(([x, rx], i) => {
+      const col = i ? teal : cream, hangs = [0.3 + 0.006 * (i % 2), 0.16 - 0.005 * (i % 3)];
+      ball([x, hangs[0], -0.152 + 0.008 * (i % 2)], [rx * 1.05, hangs[1], 0.036], col, { mat: 8, round: 0.7, yaw: 0.08 * (i % 2) - 0.04, glow: 0.03 + 0.01 * i, drive: 1 });
+      return ball([x, QUILT.y, -0.59], [rx, QUILT.r, 0.42], col, { mat: 8, round: QUILT.round[0], glow: 0.1 * i });
+    });
+    ball([-0.9, 0.3, -0.156], [0.09, 0.15, 0.03], teal, { mat: 8, round: 0.5, glow: 0.08, drive: 1 });
+    ball([-1.1, 0.42, -0.59], [0.29, 0.035, 0.425], teal, { mat: 8, round: 0.5, glow: 0.5 });
+    // Two pillows, stacked under where Nyro's head rests: a wide flat one, and a smaller one on it.
+    const pillow = ball([-1.7, PILLOW[0] + 0.35 * PILLOW[1], -0.58], [0.24, PILLOW[1], 0.3], [0.8, 0.86, 0.92], { mat: 9, round: 0.6, yaw: -0.1, glow: 1 });
+    ball([-1.72, 0.452, -0.6], [0.3, 0.055, 0.34], [0.95, 0.92, 0.86], { mat: 9, round: 0.6, yaw: 0.04, glow: 0.4 });
+    // The sheet over the top of the mattress, and the mattress.
+    ball([-1.41, 0.363, -0.6], [0.614, 0.044, 0.417], sheet, { mat: 9, round: 0.35 });
+    ball([-1.41, 0.285, -0.6], [0.6, 0.09, 0.4], [0.74, 0.69, 0.63], { mat: 11, round: 0.3 });
+    shade(-1.41, -0.52, 0.9, 0.64, 0.5);
+    shade(-1.41, -0.6, 0.74, 0.5, 0.5);
+    blocks.push({ box: [-2.3, -0.68, -1.4, -0.06] });
 
     // The fireplace, in the back on the right.
     box([1.35, 0.5, -1.08], [0.56, 0.5, 0.17], [0.56, 0.3, 0.24], { mat: 3 });
@@ -629,7 +956,7 @@
     for (const [x, z] of [[-1.95, 0.5], [2.0, -0.15]]) {
       box([x, 0.44, z], [0.016, 0.44, 0.016], [0.2, 0.18, 0.2]);
       ball([x, 0.02, z], [0.1, 0.025, 0.1], [0.2, 0.18, 0.2]);
-      ball([x, 0.98, z], [0.16, 0.13, 0.16], [1.0, 0.8, 0.5], { mat: 5 });
+      lamps.push(ball([x, 0.98, z], [0.16, 0.13, 0.16], LAMP, { mat: 5 }));
       shade(x, z, 0.17, 0.17, 0.4);
       blocks.push({ at: [x, z], r: 0.1 });
     }
@@ -668,7 +995,7 @@
         ball([x, 1.195, -0.98], [0.016, 0.03, 0.016], [1.0, 0.75, 0.3], { glow: 1, drive: 2 });
       }
     }
-    return { boxes, balls, shades, blocks, blanket, leaves, toy, toyShade, nyroShade };
+    return { boxes, balls, shades, blocks, lamps, duvet, pillow, leaves, toy, toyShade, nyroShade };
   }
 
   function program(gl, vs, fs, attributes) {
@@ -685,7 +1012,7 @@
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const cache = {};
-    const at = (name) => cache[name] || (cache[name] = gl.getUniformLocation(p, name));
+    const at = (name) => (name in cache ? cache[name] : (cache[name] = gl.getUniformLocation(p, name)));
     return {
       use: () => gl.useProgram(p),
       f: (name, v) => gl.uniform1f(at(name), v),
@@ -795,8 +1122,9 @@
       gl.enableVertexAttribArray(0);
       gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
       if (!room) return;
-      rooms = program(gl, ROOM_VS, ROOM_FS, ["a_p", "i_c", "i_r", "i_col", "i_fx"]);
-      owned.push(rooms.drop);
+      // The boxes, the balls, then the shadows: each with its own shader.
+      rooms = [1, 0, 2].map((shape) => program(gl, ROOM_VS, ROOM_FS(shape), ["a_p", "i_c", "i_r", "i_col", "i_fx"]));
+      rooms.forEach((p) => owned.push(p.drop));
       count = home.boxes.length + home.balls.length + home.shades.length;
       packed = new Float32Array(count * 14);
       instances = buffer(gl.ARRAY_BUFFER, packed, gl.DYNAMIC_DRAW);
@@ -822,6 +1150,25 @@
     const mood = { amb: 1, lamp: 1, fire: 1, gold: 1, glow: 1 };
     let now = { name: "idle", run: null };
     let tier = 0, lost = false, sayTimer = 0;
+
+    // ---- The hour of the day, in the room only ----
+    // From the browser's clock, read again about once a minute while the room is
+    // drawn; `hour` follows `to` smoothly. For a look at another hour: ?tod=HH:MM
+    // in the address, a data-tod attribute, or "nyroTime" in localStorage, in
+    // that order. Then the hour stands still.
+    let sky = null;
+    if (room) {
+      let fixed = hourOf(new URLSearchParams(location.search).get("tod"));
+      if (fixed < 0) fixed = hourOf(host.dataset.tod);
+      try { if (fixed < 0) fixed = hourOf(localStorage.getItem("nyroTime")); } catch (err) { /* the clock without storage */ }
+      const v = new Float32Array(TOD.size);
+      sky = {
+        host, fixed: fixed >= 0, hour: fixed >= 0 ? fixed : clockHour(), to: 0, readAt: 0, phase: "", shine: 0, patch: 0, v,
+        window: new Float32Array(4), tod: new Float32Array(4), beam: new Float32Array(2), mood: new Float32Array(4),
+      };
+      sky.to = sky.hour;
+      daylight(sky);
+    }
 
     // ---- The camera, the same sums as project() in the shaders ----
     const view = () => {
@@ -1003,7 +1350,7 @@
     // ---- Asleep ----
     function sleepPose() {
       want.doze = 1; want.open = 0.08; want.energy = 0.1; want.sway = 0; want.gaze = 0; want.smile = 0.3;
-      want.roll = BED.lie; want.tuck = 1; want.dim = 1; want.perch = 1;
+      want.roll = BED.lie; want.lift = BED.raise; want.tuck = 1; want.dim = 1; want.perch = 1;
     }
     function inBed() { s.x = BED.x; s.y = BED.y; s.z = BED.z; s.face = 0; }
     function* sleep(already) {
@@ -1017,7 +1364,7 @@
         });
         yield* walkTo(BED.side[0], BED.side[1], 0.42, drowsy);
         yield* turnTo(0, drowsy);
-        yield* hopTo(BED.x, BED.y, BED.z, 0.9, 0.3, (u) => { drowsy(); want.roll = BED.lie * u; want.tuck = u; });
+        yield* hopTo(BED.x, BED.y, BED.z, 0.9, 0.3, (u) => { drowsy(); want.roll = BED.lie * u; want.lift = BED.raise * u; want.tuck = u; });
         // Settling: a wriggle while the eyes close.
         yield* pause(1.6, (u) => {
           sleepPose();
@@ -1064,7 +1411,8 @@
       yield* pause(1.6, (u) => {
         const k = Math.sin(Math.PI * u);
         want.perch = 1; want.sway = 0; want.gaze = 0;
-        want.roll = BED.lie * (1 - ease(u)); want.tuck = 1 - u;
+        want.roll = BED.lie * (1 - ease(u)); want.lift = BED.raise * (1 - ease(u)); want.tuck = 1 - u;
+        s.x = mix(BED.x, -1.15, ease(u));
         want.squash = 1 + 0.18 * k; want.armL = want.armR = 0.26 * k; want.joy = k > 0.6 ? 1 : 0;
         want.open = 0.75; want.lid = 0.35 * (1 - u); want.energy = 0.25 + 0.35 * u; want.dim = 0.75 - 0.35 * u;
         warmTo(0.4 * u);
@@ -1087,7 +1435,7 @@
     // ---- Answers to a click on something in the room ----
     const visits = {
       *bed() {
-        yield* hopTo(-1.3, 0.36, -0.58, 0.6, 0.4);
+        yield* hopTo(-1.12, BED.y, BED.z, 0.6, 0.4);
         for (let i = 0; i < 3; i++) yield* jump(1.3, i === 2, () => { want.perch = 1; want.smile = 1; want.joy = 1; });
         yield* hopTo(BED.side[0], 0, BED.side[1], 0.6, 0.35);
       },
@@ -1224,11 +1572,14 @@
       const dim = pose.dim, lampMood = mix(1, 0.3 + 0.5 * heat, dim);
       mood.amb = mix(1, 0.52 + 0.16 * heat, dim);
       mood.lamp = lampMood;
-      mood.fire = mix(1, 0.3 + 0.45 * heat, dim) + 0.6 * s.flare;
+      // The hour says how far the lamps and the fire are up; how deep Nyro sleeps
+      // is laid over that, so waking lights the room at any hour.
+      const lampHour = sky ? sky.v[TOD.lamps] : 1;
+      mood.fire = mix(1, 0.3 + 0.45 * heat, dim) * (sky ? sky.v[TOD.fire] : 1) + 0.6 * s.flare;
       mood.gold = 1 - dim;
       mood.glow = mix(1, heat > 0 ? 0.25 + 0.75 * heat : 0.06, dim);
       for (const i of [0, 1]) {
-        const to = s.lamps[i] * lampMood * (1 + 0.5 * s.flare);
+        const to = s.lamps[i] * lampMood * lampHour * (1 + 0.5 * s.flare);
         s.lampNow[i] = dt < 0 ? to : s.lampNow[i] + (to - s.lampNow[i]) * Math.min(1, dt * 8);
       }
     }
@@ -1271,6 +1622,14 @@
       s.look[0] += (s.lookTo[0] - s.look[0]) * follow;
       s.look[1] += (s.lookTo[1] - s.look[1]) * follow;
       for (const i of [0, 1, 2]) s.toy[i] += (s.toyTo[i] - s.toy[i]) * Math.min(1, dt * 3.5);
+      if (sky) {
+        // The shorter way round the clock to the hour it is now.
+        const off = (sky.to - sky.hour + 36) % 24 - 12;
+        if (Math.abs(off) > 1e-4) {
+          sky.hour = (sky.hour + off * (1 - Math.exp(-dt * 0.6)) + 24) % 24;
+          daylight(sky);
+        }
+      }
       settle(first ? -1 : dt);
       first = false;
     }
@@ -1284,8 +1643,9 @@
       const lively = room ? p.energy : up;
       const happy = s.heat > 0.9 && lively > 0.8;
       const gait = clamp01(s.speed / 0.5);
-      // Breathing: slow and deep asleep, quick when awake.
-      const breath = 1 + (0.05 - 0.02 * lively) * Math.sin(s.time * (1.3 + 1.9 * lively));
+      // Breathing: slow and deep asleep, quick when awake. The bedding rises on the same wave.
+      const wave = Math.sin(s.time * (1.3 + 1.9 * lively));
+      const breath = 1 + (0.05 - 0.02 * lively) * wave;
       // Chilly, alone on the page: a short shiver every few seconds.
       const chilly = !room && s.heat > 0.12 && s.heat < 0.78 && s.time % 2.8 < 0.5;
       // The entrance: grow in with a small overshoot.
@@ -1317,7 +1677,7 @@
         armOut: p.armOut,
         footL: [0.05 * gait * Math.max(0, -stride), -0.1 * gait * stride + 0.07 * p.sit],
         footR: [0.05 * gait * Math.max(0, stride), 0.1 * gait * stride + 0.07 * p.sit],
-        lively, happy,
+        lively, happy, wave,
       };
     }
 
@@ -1338,16 +1698,38 @@
     }
     const FLAT = { yaw: 0, pitch: 0, roll: 0, lift: 0, shake: 0, grow: 1, scale: 1, pos: [0, 0, 0] };
 
+    // The hour's light with Nyro's mood laid over it, into the arrays the room's
+    // three shaders share. Asleep, the room keeps the hour's colours and is dimmer.
+    function sunlight() {
+      const v = sky.v, gold = mood.gold, all = mood.amb, side = v[TOD.gain] * mix(v[TOD.asleep], 1, gold), sun = sky.patch * mix(0.75, 1, gold);
+      sky.mood[0] = pack3(mix(v[TOD.dusk], v[TOD.lit], gold) * all, mix(v[TOD.dusk + 1], v[TOD.lit + 1], gold) * all, mix(v[TOD.dusk + 2], v[TOD.lit + 2], gold) * all);
+      sky.mood[1] = mood.lamp; sky.mood[2] = mood.fire;
+      sky.mood[3] = pack3(v[TOD.key] * side, v[TOD.key + 1] * side, v[TOD.key + 2] * side);
+      sky.beam[0] = pack3(v[TOD.beam] * sun, v[TOD.beam + 1] * sun, v[TOD.beam + 2] * sun);
+      // The clouds stand still on a slow device, and are simpler on a slower one.
+      sky.tod[2] = (tier > 1 ? 0 : s.time * 0.012) + sky.hour * 0.8; sky.tod[3] = tier ? 1 : 0;
+      // An unlit lamp shade shows its cloth by daylight.
+      for (const shade of home.lamps) for (let i = 0; i < 3; i++) shade[6 + i] = LAMP[i] * (1 + 1.2 * v[TOD.day]);
+    }
+
     function drawRoom(a) {
       const h = home, lit = mood.glow;
-      // The pieces that move: the fireball, the blanket, the leaves, the shadows.
+      sunlight();
+      // The pieces that move: the fireball, the duvet and the pillow, the leaves, the shadows.
       const bob = 0.04 * Math.sin(s.time * 2.1);
       h.toy[0] = s.toy[0]; h.toy[1] = s.toy[1] + bob - 0.2 * pose.dim; h.toy[2] = s.toy[2];
       h.toyShade[0] = s.toy[0]; h.toyShade[2] = s.toy[2];
-      const tuck = pose.tuck;
-      // Tucked in, the blanket rises into a mound over Nyro's feet and belly.
-      h.blanket[0] = mix(-1.1, -0.98, tuck); h.blanket[1] = mix(0.3, 0.36, tuck);
-      h.blanket[3] = mix(0.36, 0.38, tuck); h.blanket[4] = mix(0.09, 0.34, tuck);
+      const tuck = pose.tuck, swell = 1 + 0.06 * tuck * a.wave;
+      // Tucked in, the duvet's lobes rise into a mound over Nyro's feet and belly,
+      // and breathe with it; the pillow gives under its head.
+      for (let i = 0; i < h.duvet.length; i++) {
+        const lobe = QUILT.lobes[i];
+        h.duvet[i][0] = mix(lobe[0], lobe[2], tuck); h.duvet[i][3] = mix(lobe[1], lobe[3], tuck);
+        h.duvet[i][4] = (QUILT.r + lobe[4] * tuck) * swell;
+        h.duvet[i][13] = mix(QUILT.round[0], QUILT.round[1], tuck);
+      }
+      h.pillow[4] = mix(PILLOW[1], PILLOW[2], tuck) - 0.003 * tuck * a.wave;
+      h.pillow[1] = PILLOW[0] + 0.35 * h.pillow[4];
       h.leaves.forEach((leaf, i) => { leaf[11] = (i - 1.5) * 0.5 + 0.25 * s.rustle * Math.sin(s.time * 17 + i * 2); });
       const high = clamp01((s.y + a.lift * SIZE) / 0.6);
       h.nyroShade[0] = s.x; h.nyroShade[2] = s.z;
@@ -1359,27 +1741,38 @@
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, packed);
 
       const [dist, tilt, look] = cam.view;
-      rooms.use();
-      rooms.f("u_time", s.time);
-      rooms.f("u_aspect", canvas.width / canvas.height);
-      rooms.v("u_view", cam.view);
-      rooms.v("u_lens", cam.lens);
-      rooms.f("u_level", level);
-      rooms.f("u_glow", lit);
-      rooms.v("u_mood", [mood.amb, mood.lamp, mood.fire, mood.gold]);
-      rooms.v("u_lamps", s.lampNow);
-      rooms.v("u_eye", [0, look + Math.sin(tilt) * dist, Math.cos(tilt) * dist]);
-      rooms.v("u_nyro", [s.x, s.y + 0.35, s.z, (0.25 * s.heat + 0.5 * Math.min(a.blaze, 1.2)) * a.lively + 0.4 * s.pulse]);
-      rooms.f("u_kind", 1);
-      gl.bindVertexArray(boxVao);
-      gl.drawElementsInstanced(gl.TRIANGLES, CUBE.idx.length, gl.UNSIGNED_SHORT, 0, h.boxes.length);
-      rooms.f("u_kind", 0);
-      gl.bindVertexArray(ballVao);
-      gl.drawElementsInstanced(gl.TRIANGLES, BALL.idx.length, gl.UNSIGNED_SHORT, 0, h.balls.length);
-      gl.enable(gl.BLEND);
-      gl.depthMask(false);
-      gl.bindVertexArray(shadeVao);
-      gl.drawElementsInstanced(gl.TRIANGLES, BALL.idx.length, gl.UNSIGNED_SHORT, 0, h.shades.length);
+      const eye = [0, look + Math.sin(tilt) * dist, Math.cos(tilt) * dist];
+      const nyro = [s.x, s.y + 0.35, s.z, ((0.25 * s.heat + 0.5 * Math.min(a.blaze, 1.2)) * a.lively + 0.4 * s.pulse) * sky.v[TOD.glow]];
+      // Three draws: the boxes, the balls, then the shadows blended over the floor.
+      for (let i = 0; i < 3; i++) {
+        const p = rooms[i];
+        p.use();
+        p.f("u_time", s.time);
+        p.f("u_aspect", canvas.width / canvas.height);
+        p.v("u_view", cam.view);
+        p.v("u_lens", cam.lens);
+        p.f("u_kind", i === 0 ? 1 : 0);
+        if (i < 2) {
+          p.f("u_level", level);
+          p.f("u_glow", lit);
+          p.f("u_tuck", tuck);
+          p.v("u_mood", sky.mood);
+          p.v("u_lamps", s.lampNow);
+          p.v("u_eye", eye);
+          p.v("u_nyro", nyro);
+          p.v("u_beam", sky.beam);
+          if (i === 0) {
+            // The window is on a wall, and the walls are boxes.
+            p.v("u_sky", sky.window);
+            p.v("u_tod", sky.tod);
+          }
+        } else {
+          gl.enable(gl.BLEND);
+          gl.depthMask(false);
+        }
+        gl.bindVertexArray(i === 0 ? boxVao : i === 1 ? ballVao : shadeVao);
+        gl.drawElementsInstanced(gl.TRIANGLES, (i ? BALL : CUBE).idx.length, gl.UNSIGNED_SHORT, 0, (i === 0 ? h.boxes : i === 1 ? h.balls : h.shades).length);
+      }
     }
 
     // One soft disc of light at a point, facing the camera.
@@ -1420,11 +1813,13 @@
         gl.bindVertexArray(sparkVao);
         disc([-1.95, 0.98, 0.5], 0.6, 0.4 * s.lampNow[0], [1, 0.74, 0.42]);
         disc([2.0, 0.98, -0.15], 0.6, 0.4 * s.lampNow[1], [1, 0.74, 0.42]);
-        disc([home.toy[0], home.toy[1], home.toy[2]], 0.3, 0.5 * (0.3 + 0.7 * mood.glow), [1, 0.58, 0.14]);
-        const flies = Math.round(q.flies * mix(1, 0.25 + 0.4 * heat, pose.dim));
+        // By day the glows are fainter, and the fireflies are gone until dusk.
+        const faint = sky.v[TOD.glow], dusk = sky.v[TOD.flies];
+        disc([home.toy[0], home.toy[1], home.toy[2]], 0.3, 0.5 * (0.3 + 0.7 * mood.glow) * faint, [1, 0.58, 0.14]);
+        const flies = Math.round(q.flies * mix(1, 0.25 + 0.4 * heat, pose.dim) * Math.min(1, dusk * 2));
         if (flies) {
           sparks.f("u_mode", 9);
-          sparks.f("u_gain", 0.9);
+          sparks.f("u_gain", 0.9 * dusk);
           sparks.v("u_tint", [0.95, 0.9, 0.45]);
           gl.drawArrays(gl.POINTS, 0, flies);
         }
@@ -1433,11 +1828,11 @@
           const glow = (0.3 + 0.7 * a.lively) * (0.75 + 0.25 * Math.sin(s.time * 1.7)) + 0.9 * s.pulse;
           frameUniforms(sparks, a);
           sparks.f("u_px", px);
-          disc([0, -0.12, 0], (1.25 + 0.5 * s.pulse) * SIZE, 0.34 * glow, [1, 0.52, 0.12]);
+          disc([0, -0.12, 0], (1.25 + 0.5 * s.pulse) * SIZE, 0.34 * glow * faint, [1, 0.52, 0.12]);
           if (q.motes) {
             sparks.f("u_mode", 7);
             sparks.f("u_age", s.pulse);
-            sparks.f("u_gain", 0.8 * glow);
+            sparks.f("u_gain", 0.8 * glow * faint);
             gl.drawArrays(gl.POINTS, 0, q.motes);
           }
         }
@@ -1496,7 +1891,8 @@
       if (!room) gl.disable(gl.DEPTH_TEST);
       if (a.lively > 0.2) {
         sparks.f("u_mode", 0);
-        gl.drawArrays(gl.POINTS, 0, Math.round((a.happy ? SPARKS : 24) * q.part));
+        // In the room the sparks thin out by daylight.
+        gl.drawArrays(gl.POINTS, 0, Math.round((a.happy ? SPARKS : 24) * q.part * (sky ? 0.4 + 0.6 * sky.v[TOD.flies] : 1)));
       }
       if (s.burst >= 0) {
         sparks.f("u_mode", 1);
@@ -1572,6 +1968,8 @@
       if (!canvas.isConnected) { stop(); return; }
       const seconds = (time - last) / 1000 || 0;
       last = time;
+      // The hour, from the clock itself: on coming back, and about once a minute.
+      if (sky && !sky.fixed && (resumed || time - sky.readAt > 60000)) { sky.readAt = time; sky.to = clockHour(); }
       tune(seconds);
       step(Math.max(0, Math.min(seconds, 0.05)));
       draw();
