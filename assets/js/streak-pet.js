@@ -609,8 +609,8 @@
         // A laptop's lid. On the front, inside a bezel, the chat list: the flame
         // logo, a list of chats on the left and a conversation on the right.
         if (v_l.z > 0.99) {
-          vec2 uv = v_l.xy * vec2(0.2, 0.14);
-          vec2 rim = vec2(0.2, 0.14) - abs(uv);
+          vec2 uv = v_l.xy * vec2(0.21, 0.147);
+          vec2 rim = vec2(0.21, 0.147) - abs(uv);
           if (min(rim.x, rim.y) > 0.012) {
             vec3 scr = mix(vec3(0.06, 0.07, 0.11), vec3(0.1, 0.11, 0.17), step(0.1, uv.y));
             vec2 pc = (uv - vec2(-0.17, 0.118)) * 6.0;
@@ -813,7 +813,7 @@
     window: { at: [-0.2, 1.3, -1.25], r: 0.5, stand: [-0.2, -0.7] },
   };
   // The sign-in room has a lamp, a window and the laptop to visit.
-  const LOGIN_SPOTS = { lampR: SPOTS.lampR, window: SPOTS.window, laptop: { at: [-1.35, 0.93, -1.06], r: 0.3, stand: [-1.35, -0.38] } };
+  const LOGIN_SPOTS = { lampR: SPOTS.lampR, window: SPOTS.window, laptop: { at: [-1.35, 0.93, -1.06], r: 0.3, stand: [-1.35, -0.3] } };
   const RANK = { idle: 0, auto: 1, interact: 2, celebrate: 3, wake: 4, sleep: 5 };
   // What a pose is made of, and where each part rests. A state asks for other
   // values frame by frame; the pose moves towards them at the rates below.

@@ -60,8 +60,14 @@ class LoginRoomTests(StaticLiveServerTestCase):
                 # The room is built on DOMContentLoaded; give it a moment to draw.
                 page.wait_for_selector("[data-pet][data-pet-on]", state="attached")
                 page.wait_for_timeout(1500)
-                if page.locator(".pet.no-gl").count():
+                # Skip only when the browser itself has no WebGL 2; a shader
+                # that fails to build would also show .no-gl, and must fail.
+                has_gl = page.evaluate(
+                    "!!document.createElement('canvas').getContext('webgl2')"
+                )
+                if not has_gl:
                     raise unittest.SkipTest("this Chromium has no WebGL 2")
+                self.assertEqual(page.locator(".pet.no-gl").count(), 0)
                 check(page)
                 self.assertEqual(errors, [])
             finally:
