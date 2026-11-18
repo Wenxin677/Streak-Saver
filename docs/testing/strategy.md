@@ -7,6 +7,7 @@
 - Outside services are never called: Telegram is patched (`streaks/tests/test_alerts.py`).
 - The tab preload (`assets/js/preload.js`) is run in a real Chromium against the live test server (`inbox/tests/test_preload_tabs.py`); it skips itself where no Chromium can start.
 - Moving between tabs (`assets/js/nav.js`: Back and Forward, scroll, quick clicks, progress bar, slide direction, layout shift, reduced motion) is run in a real Chromium against the live test server (`inbox/tests/test_page_transitions.py`). That server answers one request at a time, because it shares one in-memory SQLite connection between threads and quick clicks otherwise make SQLite fail; production has a connection per thread.
+- The sign-in page's living room (`data-room="login"`) is drawn in a real Chromium (SwiftShader) against the live test server (`accounts/tests/test_login_room.py`): no script or console errors, the hour's phase is set, and with reduced motion two screenshots 2 s apart are identical. It skips itself without Chromium or WebGL 2.
 - CI (`.github/workflows/ci.yml`) runs ruff, the migration check and the tests on every pull request. It installs Chromium (`playwright install --with-deps chromium`), so the browser tests run there instead of skipping.
 
 ## What cannot be tested without a real account

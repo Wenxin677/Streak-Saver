@@ -36,6 +36,14 @@ class LoginTests(TestCase):
         )
         self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
 
+    def test_sign_in_page_shows_nyro_in_the_living_room(self):
+        body = self.client.get(reverse("login")).content.decode()
+        self.assertIn('data-room="login"', body)
+        self.assertIn('data-heat="1"', body)
+        # Nothing here may put Nyro to bed or remember a level.
+        for attribute in ("data-locked", "data-level", "style="):
+            self.assertNotIn(attribute, body)
+
     def test_username_is_locked_after_repeated_failures(self):
         make_user("ana")
         for _ in range(throttle.MAX_FAILURES):
