@@ -1,7 +1,9 @@
+import contextlib
 import io
 import json
 import os
 import stat
+import subprocess
 import tempfile
 import urllib.request
 import zipfile
@@ -397,35 +399,89 @@ class RestartTests(TestCase):
             ["/p/python", "laptop/helper.py", "--port", "9000"],
         )
 
-    def test_mac_replaces_the_process_in_the_helper_folder(self):
-        seen = []
+    def run_restart(self, platform, environ, execv=None, popen=None):
+        """Call restart_helper in a scratch folder; return (code, root, calls)."""
+        calls = {"execv": [], "popen": []}
         root = Path(tempfile.mkdtemp())
         cwd = os.getcwd()
-        try:
-            helper.restart_helper(
-                ["/u/uv", "run"],
-                root,
-                platform="darwin",
-                execv=lambda path, args: seen.append((path, args, os.getcwd())),
-            )
-        finally:
-            os.chdir(cwd)
-        self.assertEqual(seen[0][:2], ("/u/uv", ["/u/uv", "run"]))
-        self.assertEqual(Path(seen[0][2]).resolve(), root.resolve())
 
-    def test_windows_starts_the_new_one_without_a_window_and_ends(self):
-        seen = []
-        root = Path(tempfile.mkdtemp())
-        cwd = os.getcwd()
+        def fake_execv(path, args):
+            calls["execv"].append((path, args, os.getcwd()))
+            if execv:
+                execv()
+
+        def fake_popen(args, **kw):
+            calls["popen"].append((args, kw))
+            if popen:
+                popen()
+
         try:
             code = helper.restart_helper(
-                ["uv", "run"],
+                ["/u/uv", "run"],
                 root,
-                platform="win32",
-                popen=lambda args, **kw: seen.append((args, kw)),
+                platform=platform,
+                environ=environ,
+                execv=fake_execv,
+                popen=fake_popen,
             )
         finally:
             os.chdir(cwd)
+        return code, root, calls
+
+    def test_windows_starts_the_new_one_with_a_hidden_console(self):
+        code, root, calls = self.run_restart("win32", {})
         self.assertEqual(code, 0)
-        self.assertEqual(seen[0][0], ["uv", "run"])
-        self.assertEqual(seen[0][1]["creationflags"], 0x08000008)
+        self.assertEqual(calls["execv"], [])
+        args, kw = calls["popen"][0]
+        self.assertEqual(args, ["/u/uv", "run"])
+        self.assertEqual(kw["creationflags"], 0x08000000)
+        self.assertEqual(kw["creationflags"] & 0x8, 0)
+        for name in ("stdin", "stdout", "stderr"):
+            self.assertIs(kw[name], subprocess.DEVNULL)
+        self.assertEqual(kw["cwd"], str(root))
+
+    def test_mac_under_launchd_replaces_the_process_in_place(self):
+        code, root, calls = self.run_restart(
+            "darwin", {"XPC_SERVICE_NAME": helper.LABEL}
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(calls["popen"], [])
+        self.assertEqual(len(calls["execv"]), 1)
+        path, args, cwd = calls["execv"][0]
+        self.assertEqual((path, args), ("/u/uv", ["/u/uv", "run"]))
+        self.assertEqual(Path(cwd).resolve(), root.resolve())
+
+    def test_terminal_start_detaches_the_new_helper(self):
+        for platform in ("darwin", "linux"):
+            for environ in ({}, {"XPC_SERVICE_NAME": "0"}):
+                with self.subTest(platform=platform, environ=environ):
+                    code, root, calls = self.run_restart(platform, environ)
+                    self.assertEqual(code, 0)
+                    self.assertEqual(calls["execv"], [])
+                    args, kw = calls["popen"][0]
+                    self.assertEqual(args, ["/u/uv", "run"])
+                    self.assertIs(kw["start_new_session"], True)
+                    for name in ("stdin", "stdout", "stderr"):
+                        self.assertIs(kw[name], subprocess.DEVNULL)
+                    self.assertEqual(kw["cwd"], str(root))
+
+    def test_a_restart_that_cannot_start_returns_1(self):
+        def fail():
+            raise OSError("secret-token-123")
+
+        cases = (
+            ("win32", {}, {"popen": fail}),
+            ("linux", {}, {"popen": fail}),
+            ("darwin", {}, {"popen": fail}),
+            ("darwin", {"XPC_SERVICE_NAME": helper.LABEL}, {"execv": fail}),
+        )
+        for platform, environ, hooks in cases:
+            with self.subTest(platform=platform, environ=environ):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code, _, _ = self.run_restart(platform, environ, **hooks)
+                self.assertEqual(code, 1)
+                self.assertEqual(
+                    out.getvalue(),
+                    "Nyro could not restart itself. Run the setup again.\n",
+                )

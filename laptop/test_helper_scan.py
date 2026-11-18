@@ -124,9 +124,9 @@ class ScanTests(CoreCase):
             {"running": False, "phase": "", "chats": None, "problem": ""},
         )
 
-    def test_status_version_is_21(self):
+    def test_status_version_is_22(self):
         self.make_scan()
-        self.assertEqual(self.call("GET", "/status").body["version"], 21)
+        self.assertEqual(self.call("GET", "/status").body["version"], 22)
 
     def test_the_phase_is_visible_while_running(self):
         self.make_scan(FakeScan(hold=True))
