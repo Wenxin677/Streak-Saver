@@ -57,6 +57,8 @@
   }
 
   function toast(text, bad, link, seconds) {
+    // Plain toasts share the site's stack so several at once do not overlap.
+    if (!link && typeof window.showToast === "function") { window.showToast(text, bad); return; }
     var box = document.createElement("div");
     box.className = "toasts";
     box.setAttribute("aria-live", "polite");
@@ -105,54 +107,144 @@
     }
   }
 
-  function save(chats) {
+  // A text from the helper or the server, cut short; "" when it is not a string.
+  function text(value, max) {
+    return typeof value === "string" ? value.slice(0, max) : "";
+  }
+  // A number from the helper, only if it really is one.
+  function count(value) {
+    return typeof value === "number" && isFinite(value) ? Math.max(0, Math.min(100000, Math.floor(value))) : 0;
+  }
+
+  // The read in progress: null, or {phase, found, saving}. The dashboard has a
+  // panel for it; every other page has none and nothing is drawn.
+  var reading = null;
+  var busyRead = false; // a read started here has not ended yet
+  var deadline = 0;
+
+  function paintRead() {
+    var panel = document.querySelector("[data-read-progress]");
+    if (!panel) return;
+    panel.hidden = !reading;
+    if (!reading) return;
+    var label = panel.querySelector("[data-read-progress-text]");
+    var tally = panel.querySelector("[data-read-progress-count]");
+    var bar = panel.querySelector("[data-read-progress-bar]");
+    var words, number = "";
+    if (reading.saving) words = "Saving your chats…";
+    else if (reading.phase === "opening") words = "Nyro is opening TikTok…";
+    else words = "Nyro is reading your chats…";
+    if (!reading.saving && reading.found) number = reading.found + " found";
+    var known = parseInt(panel.dataset.known, 10) || 0;
+    if (reading.saving) bar.value = 100;
+    else if (reading.phase === "reading" && known > 0 && reading.found > 0) bar.value = Math.min(95, Math.round(reading.found / known * 100));
+    else bar.removeAttribute("value"); // nothing to measure against: a moving bar
+    if (label && label.textContent !== words) label.textContent = words;
+    if (tally && tally.textContent !== number) tally.textContent = number;
+  }
+  document.body.addEventListener("htmx:afterSettle", paintRead);
+
+  function endRead() {
+    reading = null;
+    busyRead = false;
+    paintRead();
+  }
+
+  function save(chats, me) {
+    var shown = text(me, 30);
     return fetch(root.dataset.import, {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRFToken": root.dataset.csrf },
-      body: JSON.stringify({ account: ACCOUNT, chats: chats })
+      body: JSON.stringify({ account: ACCOUNT, chats: chats, me: shown })
     }).then(function (r) {
       if (!r.ok) return;
       put(LAST, String(Date.now()));
       return r.json().then(function (d) { return d; }, function () { return null; }).then(function (d) {
         var n = d && d.new;
         toast(n ? n + " new TikTok chat" + (n === 1 ? "" : "s") + " found. Open Streaks to pick which have a streak." : "Your TikTok chats were refreshed.");
+        var renames = d ? count(d.renames) : 0;
+        if (renames > 0) toast("Nyro found " + renames + " chat(s) that may have a new name. Check the dashboard.");
+        if (d && Array.isArray(d.changed)) {
+          d.changed.slice(0, 3).forEach(function (c) {
+            var from = c ? text(c.from, 60) : "", to = c ? text(c.to, 60) : "";
+            if (from && to) toast(from + " is now " + to);
+          });
+        }
         refreshPage();
       });
     });
   }
 
-  var deadline = Date.now() + 4 * 60 * 1000;
   function poll() {
     setTimeout(function () {
       call("GET", "/scan").then(function (res) {
         var d = res.data;
-        if (res.status !== 200 || !d) return;
+        if (res.status !== 200 || !d) { endRead(); return; }
         if (d.running && d.phase === "login") {
           // Signed out of TikTok: do not leave a window waiting; say what to do.
           call("POST", "/stop").catch(function () { /* nothing to undo */ });
           toast("TikTok needs you to sign in again. Press Read chats on Settings.", true);
+          endRead();
           return;
         }
-        if (d.running) { if (Date.now() < deadline) poll(); return; }
-        if (d.chats && d.chats.length) save(d.chats);
-      }, function () { /* the helper went away; try again on the next visit */ });
+        if (d.running) {
+          if (Date.now() >= deadline) { endRead(); return; }
+          reading = { phase: text(d.phase, 20), found: count(d.found), saving: false };
+          paintRead();
+          poll();
+          return;
+        }
+        if (d.chats && d.chats.length) {
+          reading = { phase: "done", found: count(d.found), saving: true };
+          paintRead();
+          save(d.chats, d.me).then(endRead, endRead);
+          return;
+        }
+        endRead(); // an error, or nothing read
+      }, function () { endRead(); /* the helper went away; try again on the next visit */ });
     }, 2000);
   }
 
-  call("GET", "/status").then(function (res) {
-    var s = res.data;
-    if (res.status !== 200 || !s) return;
-    warnOutdated(s.version || 0); // a helper without a version is the oldest
-    if (!due || s.running || s.scanning || !s.can_scan) return;
+  // Starts a read when the helper at hand can take one; resolves to true if it did.
+  function begin(s) {
+    if (s.running || s.scanning || !s.can_scan) return Promise.resolve(false);
     // A helper older than version 4 would read the first account's chats.
-    if (PROFILE && (s.version || 0) < 4) return;
+    if (PROFILE && (s.version || 0) < 4) return Promise.resolve(false);
     // Off the screen: nothing pops up while the chats are read (older helpers
     // ignore the flag and show the window as before).
     var body = { background: true };
     if (PROFILE) body.profile = PROFILE;
     return call("POST", "/scan", body).then(function (started) {
-      if (started.status === 202) poll();
+      if (started.status !== 202) return false;
+      deadline = Date.now() + 4 * 60 * 1000;
+      reading = { phase: "opening", found: 0, saving: false };
+      paintRead();
+      poll();
+      return true;
     });
+  }
+
+  // For other scripts (the "chat not found" pop-up): read the chats now, whatever
+  // the 30 minute clock or the Settings switch say. Resolves to true if a read began.
+  window.nyroReadNow = function () {
+    if (busyRead) return Promise.resolve(false);
+    busyRead = true;
+    return call("GET", "/status").then(function (res) {
+      if (res.status !== 200 || !res.data) return false;
+      return begin(res.data);
+    }).catch(function () { return false; }).then(function (started) {
+      if (!started) busyRead = false;
+      return started;
+    });
+  };
+
+  call("GET", "/status").then(function (res) {
+    var s = res.data;
+    if (res.status !== 200 || !s) return;
+    warnOutdated(s.version || 0); // a helper without a version is the oldest
+    if (!due || busyRead) return;
+    busyRead = true;
+    return begin(s).then(function (started) { if (!started) busyRead = false; });
   }, function () { /* the helper is not running; stay quiet */ });
 })();
