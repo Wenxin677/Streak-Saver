@@ -17,3 +17,8 @@
 | A schedule that sends without a button press | The owner wants it; it would have to run on the laptop (the helper at a set time), since the server holds no TikTok login |
 | Remove `TIKTOK_ADAPTER: fake` from `.github/workflows/ci.yml` (no longer read) | The next CI change, with the owner's OK |
 | Fix the number keys (`NAME_KEYS`, `UID_KEYS` in `laptop/scan.py`) from a real shape file | The first real Connect with `NYRO_SHAPE_FILE` set |
+| Check `OWN_PROFILE_LINK` and `READ_ME` in `inbox/adapters/selectors.py` against the live page (the signed-in @name) | The first real read (Connect or the automatic read) |
+| A `not_found_at` skip state: a streak chat Nyro cannot find is looked for on every send | The owner reports a chat that is searched for on every send, and approves a schema change |
+| A scan that runs while the page reloads is not picked up again on the dashboard | The owner reports a missed read |
+| Show the TikTok @name in the header or the profile dialog | The owner asks for it |
+| The "Possible match" lines in the chat-not-found pop-up do not name the missing chat when several are missing | The owner reports confusion about which chat a match belongs to |
