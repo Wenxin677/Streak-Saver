@@ -3,12 +3,14 @@
 // and the flame shells of the blaze. The face is painted in the fragment
 // shader. Optional: without WebGL 2 the page shows a flame emoji instead.
 //
-// Markup: <div class="pet" data-pet data-heat="0..1" data-room data-locked="1|0" data-level="0..4">
+// Markup: <div class="pet" data-pet data-heat="0..1" data-room="" data-locked="1|0" data-level="0..4">
 //           <canvas></canvas>...</div>
 // data-heat is today's progress: 0 nothing sent, about 0.35-0.75 partly, 1 all sent.
 // data-level is how far the best streak has come: one ember circles Nyro per level.
 // data-room draws Nyro's home around it (same canvas, same context). Without it
-// Nyro stands alone, as on the sign-in page.
+// Nyro stands alone. data-room="login" draws a calm living room instead of the
+// bedroom, for the sign-in page: a desk with a laptop, a sideboard, a lamp and
+// plants, with nothing to wake or put to bed.
 // data-locked comes from the server on every render: "1" while a streak is still
 // to be sent today. Locked, Nyro walks to bed and sleeps, and nothing in the
 // browser can wake it. Only a render that says "0" after one that said "1" plays
@@ -388,7 +390,8 @@
   // Materials: 0 plain, 1 the floor (planks and the rug), 2 the walls (window,
   // lights, picture), 3 the fireplace, 4 a striped blanket, 5 a lamp shade, 6 the
   // fireball toy, 7 a soft shadow on the floor, 8 the quilted duvet, 9 cotton
-  // (sheet, pillows), 10 the knitted throw, 11 the mattress, 12 wood with a grain.
+  // (sheet, pillows), 10 the knitted throw, 11 the mattress, 12 wood with a grain,
+  // 13 a laptop's lid with the chat list painted on its screen.
   // u_mood: how bright the room is, the lamps, the fire, and how golden.
   // u_tuck: how far Nyro is tucked into bed.
   // The hour of the day comes in as light, worked out once per frame in sunlight().
@@ -433,6 +436,11 @@
       f = f * f * (3.0 - 2.0 * f);
       vec4 h = fract(52.9829189 * fract(dot(i, vec2(0.06711056, 0.00583715)) + vec4(0.0, 0.06711056, 0.00583715, 0.07294771)));
       return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+    }
+    // A soft-edged rectangle: 1 inside, about one pixel of fade at the edge.
+    float bar(vec2 p, vec2 c, vec2 h) {
+      vec2 d = abs(p - c) - h;
+      return 1.0 - smoothstep(0.0, 0.004, max(d.x, d.y));
     }
     #endif
     // Nyro's own flame colours, cold end to hot end.
@@ -595,6 +603,36 @@
             float logs = 1.0 - smoothstep(0.85, 1.0, length(vec2(q.x / 0.21, (q.y - 0.04) / 0.045)));
             c = mix(c, vec3(0.16, 0.09, 0.05), logs);
             glow += vec3(1.0, 0.3, 0.05) * logs * 0.3 * lit * (0.5 + 0.5 * noise(vec2(q.x * 30.0, u_time * 3.0)));
+          }
+        }
+      } else if (m == 13) {
+        // A laptop's lid. On the front, inside a bezel, the chat list: the flame
+        // logo, a list of chats on the left and a conversation on the right.
+        if (v_l.z > 0.99) {
+          vec2 uv = v_l.xy * vec2(0.21, 0.147);
+          vec2 rim = vec2(0.21, 0.147) - abs(uv);
+          if (min(rim.x, rim.y) > 0.012) {
+            vec3 scr = mix(vec3(0.06, 0.07, 0.11), vec3(0.1, 0.11, 0.17), step(0.1, uv.y));
+            vec2 pc = (uv - vec2(-0.17, 0.118)) * 6.0;
+            float body = length(vec2(pc.x * (1.0 + 9.0 * smoothstep(-0.06, 0.16, pc.y)), pc.y + 0.04));
+            scr = mix(scr, vec3(1.0, 0.56, 0.08), 1.0 - smoothstep(0.075, 0.085, body));
+            scr = mix(scr, vec3(1.0, 0.9, 0.5), 1.0 - smoothstep(0.03, 0.04, length(pc + vec2(0.0, 0.06))));
+            if (uv.x < -0.06 && uv.y < 0.1) {
+              for (int i = 0; i < 3; i++) {
+                float y = 0.06 - 0.05 * float(i);
+                if (i == 0) scr = mix(scr, vec3(0.13, 0.15, 0.24), bar(uv, vec2(-0.125, y), vec2(0.065, 0.022)));
+                scr = mix(scr, vec3(0.45, 0.48, 0.58), 1.0 - smoothstep(0.011, 0.014, length(uv - vec2(-0.165, y))));
+                scr = mix(scr, vec3(0.45, 0.48, 0.58), bar(uv, vec2(-0.115, y), vec2(0.03, 0.004)));
+                scr = mix(scr, vec3(1.0, 0.55, 0.12), 1.0 - smoothstep(0.005, 0.007, length(uv - vec2(-0.07, y))));
+              }
+            } else if (uv.x >= -0.06 && uv.y < 0.1) {
+              scr = mix(scr, vec3(0.2, 0.22, 0.3), bar(uv, vec2(0.03, 0.05), vec2(0.05, 0.014)));
+              scr = mix(scr, vec3(0.95, 0.5, 0.15) * 0.8, bar(uv, vec2(0.11, 0.0), vec2(0.06, 0.014)));
+              scr = mix(scr, vec3(0.12, 0.13, 0.2), bar(uv, vec2(0.065, -0.1), vec2(0.11, 0.01)));
+            }
+            c = scr;
+            self = 1.0;
+            glow += scr * 0.35;
           }
         }
       }
@@ -774,6 +812,8 @@
     fire: { at: [1.35, 0.42, -0.9], r: 0.55, stand: [1.3, -0.3] },
     window: { at: [-0.2, 1.3, -1.25], r: 0.5, stand: [-0.2, -0.7] },
   };
+  // The sign-in room has a lamp, a window and the laptop to visit.
+  const LOGIN_SPOTS = { lampR: SPOTS.lampR, window: SPOTS.window, laptop: { at: [-1.35, 0.93, -1.06], r: 0.3, stand: [-1.35, -0.3] } };
   const RANK = { idle: 0, auto: 1, interact: 2, celebrate: 3, wake: 4, sleep: 5 };
   // What a pose is made of, and where each part rests. A state asks for other
   // values frame by frame; the pose moves towards them at the rates below.
@@ -878,7 +918,7 @@
   }
 
   // The pieces of the room for this level, as instances, and what blocks the way.
-  function furnish(level) {
+  function furnish(level, variant = "") {
     const boxes = [], balls = [], shades = [], blocks = [], lamps = [];
     const piece = (list) => (c, r, col, o = {}) => {
       const it = [...c, ...r, ...col, o.mat || 0, o.glow || 0, o.yaw || 0, o.drive || 0, o.round || 0];
@@ -893,6 +933,7 @@
     box([0, 3, -1.4], [9, 3, 0.15], wall, { mat: 2 });
     box([-5.55, 3, 2.3], [3, 3, 3.7], wall, { mat: 2 });
     box([5.55, 3, 2.3], [3, 3, 3.7], wall, { mat: 2 });
+    if (variant === "login") return lounge({ box, ball, shade, boxes, balls, shades, blocks, lamps });
 
     // The bed, in the back on the left: the head to the left, the foot to the right.
     // The frame stands on four rounded posts, with a rail down each side.
@@ -998,6 +1039,93 @@
     return { boxes, balls, shades, blocks, lamps, duvet, pillow, leaves, toy, toyShade, nyroShade };
   }
 
+  // The living room of the sign-in page: a desk with a laptop and a chair, a
+  // sideboard with books and a plant, a floor lamp, a big plant and a pouf. It
+  // has none of the bedroom's cloth, fire, toy or moving leaves, so those
+  // fields come back empty (and drawRoom and draw() skip them).
+  function lounge(kit) {
+    const { box, ball, shade, boxes, balls, shades, blocks, lamps } = kit;
+    const wood = [0.46, 0.28, 0.16], dark = [0.3, 0.19, 0.12], clay = [0.7, 0.38, 0.25];
+    const timber = (list, c, r, col, seed, runs) => list(c, r, col, { mat: 12, glow: seed, drive: runs });
+    // A point on a piece that is turned about the upright: x and z along its own sides.
+    const placed = (o, yaw) => {
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      return (x, y, z) => [o[0] + cy * x + sy * z, o[1] + y, o[2] - sy * x + cy * z];
+    };
+
+    // The desk, wider and deeper than it is tall, on four legs.
+    const D = [-1.25, -0.9];
+    timber(box, [D[0], 0.727, D[1]], [0.65, 0.033, 0.33], [0.55, 0.36, 0.22], 0.3, 0);
+    box([D[0], 0.665, D[1]], [0.6, 0.04, 0.285], dark);
+    for (const dx of [-0.6, 0.6]) for (const dz of [-0.28, 0.28]) timber(box, [D[0] + dx, 0.347, D[1] + dz], [0.03, 0.347, 0.03], dark, 0.5, 1);
+    blocks.push({ box: [-1.9, -0.6, -1.4, -0.57] });
+    shade(D[0], D[1] + 0.03, 0.78, 0.42, 0.4);
+
+    // The laptop, open and upright, turned a little towards the room.
+    const yaw = 0.35, lap = placed([-1.3, 0.772, -0.93], yaw);
+    box(lap(0, 0, 0), [0.21, 0.012, 0.14], [0.62, 0.64, 0.68], { yaw });
+    box(lap(0, 0.013, 0.02), [0.19, 0.002, 0.085], [0.22, 0.22, 0.26], { yaw });
+    box(lap(0, 0.16, -0.14), [0.21, 0.147, 0.008], [0.18, 0.19, 0.22], { mat: 13, yaw });
+    const screen = lap(0, 0.16, -0.12);
+
+    // A mug of coffee.
+    ball([-1.72, 0.825, -0.78], [0.058, 0.065, 0.058], [0.92, 0.87, 0.78], { round: 0.4 });
+    ball([-1.72, 0.878, -0.78], [0.048, 0.005, 0.048], [0.28, 0.16, 0.09]);
+    ball([-1.654, 0.825, -0.78], [0.015, 0.04, 0.028], [0.92, 0.87, 0.78]);
+
+    // The chair, pulled out and turned towards the room.
+    const cyaw = 0.5, seat = placed([-0.68, 0, -0.42], cyaw);
+    box(seat(0, 0.5, 0), [0.21, 0.03, 0.21], [0.45, 0.58, 0.56], { yaw: cyaw });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) timber(box, seat(0.175 * sx, 0.235, 0.175 * sz), [0.02, 0.235, 0.02], wood, 0.2 + sx * sz * 0.1, 1);
+    for (const sx of [-1, 1]) timber(box, seat(0.175 * sx, 0.76, -0.19), [0.02, 0.23, 0.02], wood, 0.6, 1);
+    timber(box, seat(0, 0.84, -0.19), [0.19, 0.11, 0.017], wood, 0.8, 0);
+    blocks.push({ at: [-0.68, -0.42], r: 0.3 });
+    shade(-0.68, -0.42, 0.3, 0.3, 0.35);
+
+    // The sideboard under the window's right side, with books and a small plant.
+    const S = [1.05, -1.0];
+    timber(box, [S[0], 0.31, S[1]], [0.63, 0.25, 0.24], wood, 0.1, 0);
+    box([S[0], 0.575, S[1]], [0.65, 0.02, 0.26], dark);
+    for (const sx of [-1, 1]) timber(box, [S[0] + 0.31 * sx, 0.31, S[1] + 0.2], [0.29, 0.2, 0.007], [0.55, 0.36, 0.22], 0.4 + sx * 0.1, 0);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box([S[0] + 0.58 * sx, 0.03, S[1] + 0.19 * sz], [0.023, 0.03, 0.023], dark);
+    for (const [x, h, col] of [[1.42, 0.115, [0.62, 0.2, 0.18]], [1.48, 0.098, [0.2, 0.32, 0.58]], [1.54, 0.11, [0.24, 0.5, 0.3]], [1.6, 0.092, [0.85, 0.7, 0.35]]]) {
+      box([x, 0.595 + h, S[1] - 0.01], [0.025, h, 0.085], col);
+    }
+    box([0.72, 0.665, S[1] - 0.01], [0.07, 0.07, 0.07], clay);
+    ball([0.68, 0.82, S[1] - 0.01], [0.06, 0.12, 0.04], [0.2, 0.5, 0.28], { yaw: 0.5 });
+    ball([0.77, 0.83, S[1]], [0.06, 0.13, 0.04], [0.26, 0.56, 0.3], { yaw: -0.6 });
+    ball([0.72, 0.89, S[1] - 0.04], [0.045, 0.15, 0.045], [0.18, 0.44, 0.24]);
+    blocks.push({ box: [0.4, 1.7, -1.4, -0.74] });
+    shade(S[0], -0.96, 0.74, 0.34, 0.45);
+
+    // The floor lamp: the light's place is fixed in the shader, so it stands on it.
+    box([2.0, 0.43, -0.15], [0.018, 0.43, 0.018], [0.2, 0.18, 0.2]);
+    ball([2.0, 0.025, -0.15], [0.14, 0.025, 0.14], [0.2, 0.18, 0.2]);
+    lamps.push(ball([2.0, 0.98, -0.15], [0.22, 0.17, 0.22], LAMP, { mat: 5 }));
+    blocks.push({ at: [2.0, -0.15], r: 0.14 });
+    shade(2.0, -0.15, 0.2, 0.2, 0.4);
+
+    // The big plant in the corner, in a pot.
+    const P = [-2.12, -0.98];
+    ball([P[0], 0.26, P[1]], [0.26, 0.26, 0.26], clay, { round: 0.45 });
+    ball([P[0], 0.52, P[1]], [0.22, 0.02, 0.22], [0.22, 0.15, 0.1]);
+    const greens = [[0.2, 0.5, 0.28], [0.26, 0.56, 0.3], [0.18, 0.44, 0.24]];
+    [[-0.1, 0.03, 0.46, 0.3], [0, -0.05, 0.58, -0.5], [0.09, 0.04, 0.52, 1.1], [-0.04, 0.09, 0.4, -1.2], [0.13, -0.06, 0.42, 0.7],
+     [-0.13, -0.08, 0.36, 2.0], [0.04, 0, 0.64, 0], [-0.14, 0.05, 0.3, 1.5], [0.16, 0.06, 0.33, -0.9]].forEach(([dx, dz, h, ly], i) => {
+      ball([P[0] + dx, 0.52 + 0.9 * h, P[1] + dz], [0.065, h, 0.023], greens[i % 3], { yaw: ly });
+    });
+    blocks.push({ at: [P[0], P[1]], r: 0.3 });
+    shade(P[0], P[1], 0.33, 0.3, 0.45);
+
+    // A pouf on the floor.
+    ball([1.2, 0.195, 0.72], [0.345, 0.195, 0.345], [0.42, 0.56, 0.6], { round: 0.6 });
+    blocks.push({ at: [1.2, 0.72], r: 0.35 });
+    shade(1.2, 0.72, 0.42, 0.4, 0.4);
+
+    const nyroShade = shade(0, 0, 0.3, 0.26, 0.45);
+    return { boxes, balls, shades, blocks, lamps, duvet: [], pillow: null, leaves: [], toy: null, toyShade: null, nyroShade, screen };
+  }
+
   function program(gl, vs, fs, attributes) {
     const p = gl.createProgram();
     for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
@@ -1030,13 +1158,15 @@
     const gl = canvas.getContext("webgl2", { antialias: true, alpha: true });
     if (!gl) throw new Error("no webgl2");
     const room = host.hasAttribute("data-room");
+    const login = room && host.dataset.room === "login";
     const locked = host.dataset.locked === "1";
     const cam = room ? HOME : SOLO;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const heat = clamp01(Number(host.dataset.heat) || 0);
     const level = Math.max(0, Math.min(4, Math.round(Number(host.dataset.level) || 0)));
     const stage = host.closest(".pet-stage") || host;
-    const home = room ? furnish(level) : null;
+    const home = room ? furnish(level, login ? "login" : "") : null;
+    const spots = login ? LOGIN_SPOTS : SPOTS;
     const listeners = new AbortController();
     const on = (target, type, fn) => target.addEventListener(type, fn, { signal: listeners.signal });
 
@@ -1142,7 +1272,7 @@
       turn: 0, tilt: 0, spinV: 0, lean: 0, look: [0, 0], lookTo: [0, 0],
       press: null, drag: null, moved: 0, carrying: false, carryTo: START, petting: 0,
       burst: -1, love: -1, ring: -1, rain: -1, pulse: 0, flare: 0, rustle: 0, shh: 0,
-      toy: TOY_HOME.slice(), toyTo: TOY_HOME, lamps: [1, 1], lampNow: [1, 1],
+      toy: TOY_HOME.slice(), toyTo: TOY_HOME, lamps: login ? [0, 1] : [1, 1], lampNow: login ? [0, 1] : [1, 1],
     };
     const want = { ...REST }, pose = { ...REST };
     // What a state sets straight, with no smoothing: a hop's arc.
@@ -1447,7 +1577,7 @@
         yield* pause(1.1, (u) => { want.squint = 1; want.smile = 1; want.blush = 0.5; want.squash = 1 + 0.05 * Math.sin(Math.PI * u); });
       },
       *lamp(which) {
-        const spot = SPOTS[which ? "lampR" : "lampL"];
+        const spot = spots[which ? "lampR" : "lampL"];
         yield* turnTo(facing(spot.at[0], spot.at[2]));
         yield* pause(0.5, () => { want.open = 1.2; want.roll = 0.1; want.sway = 0; });
         s.lamps[which] = s.lamps[which] ? 0 : 1;
@@ -1482,6 +1612,14 @@
         yield* pause(3.2, () => { want.perch = 1; want.sit = 1; want.lid = 0.3; want.smile = 0.7; });
         yield* hopTo(0.42, 0, 0.72, 0.5, 0.3);
       },
+      // Nyro looks at the chat list on the laptop and cheers.
+      *laptop() {
+        yield* turnTo(facing(-1.35, -1.06));
+        yield* pause(1.6, () => { want.pitch = 0.12; want.sway = 0; want.lid = 0.2; want.smile = 0.6; });
+        s.pulse = 0.6;
+        yield* turnTo(0);
+        yield* moves.cheer();
+      },
       *window() {
         yield* turnTo(Math.PI);
         yield* pause(2.2, () => { want.pitch = -0.14; want.sway = 0; });
@@ -1490,7 +1628,7 @@
       },
     };
     function* visit(name) {
-      const spot = SPOTS[name];
+      const spot = spots[name];
       yield* walkTo(spot.stand[0], spot.stand[1], 0.95, () => { want.open = 1.1; });
       if (name === "lampL" || name === "lampR") yield* visits.lamp(name === "lampR" ? 1 : 0);
       else yield* visits[name]();
@@ -1542,6 +1680,12 @@
         else yield* moves[["wave", "peek", "bounce", "stretch"][Math.floor(Math.random() * 4)]]();
         return;
       }
+      if (login) {
+        // Nyro stays on its rug: a visit and back, or one of its small moves.
+        if (r < 0.2) { yield* visit(Object.keys(spots)[Math.floor(Math.random() * 3)]); yield* walkTo(START[0], START[1], 0.8); yield* turnTo(0); }
+        else yield* moves[["wave", "peek", "bounce", "stretch", "tilt"][Math.floor(Math.random() * 5)]]();
+        return;
+      }
       if (r < 0.2) { const [x, z] = freeSpot(); yield* walkTo(x, z, 0.8); yield* turnTo(0); }
       else if (r < 0.28) {
         for (let i = 0; i < 2; i++) { const [x, z] = freeSpot(); yield* walkTo(x, z, 1.7, () => { want.smile = 1; }); }
@@ -1549,7 +1693,7 @@
       }
       else if (r < 0.38) yield* moves.peek();
       else if (r < 0.46) yield* pause(3.5, () => { want.sit = 1; want.lid = 0.25; want.smile = 0.6; });
-      else if (r < 0.66) { const names = Object.keys(SPOTS); yield* visit(names[Math.floor(Math.random() * names.length)]); }
+      else if (r < 0.66) { const names = Object.keys(spots); yield* visit(names[Math.floor(Math.random() * names.length)]); }
       else if (r < 0.76) yield* chase();
       else if (r < 0.83) yield* moves.stretch();
       else if (r < 0.92) { yield* turnTo(0); yield* moves.wave(); }
@@ -1575,7 +1719,7 @@
       // The hour says how far the lamps and the fire are up; how deep Nyro sleeps
       // is laid over that, so waking lights the room at any hour.
       const lampHour = sky ? sky.v[TOD.lamps] : 1;
-      mood.fire = mix(1, 0.3 + 0.45 * heat, dim) * (sky ? sky.v[TOD.fire] : 1) + 0.6 * s.flare;
+      mood.fire = login ? 0 : mix(1, 0.3 + 0.45 * heat, dim) * (sky ? sky.v[TOD.fire] : 1) + 0.6 * s.flare;
       mood.gold = 1 - dim;
       mood.glow = mix(1, heat > 0 ? 0.25 + 0.75 * heat : 0.06, dim);
       for (const i of [0, 1]) {
@@ -1717,8 +1861,10 @@
       sunlight();
       // The pieces that move: the fireball, the duvet and the pillow, the leaves, the shadows.
       const bob = 0.04 * Math.sin(s.time * 2.1);
-      h.toy[0] = s.toy[0]; h.toy[1] = s.toy[1] + bob - 0.2 * pose.dim; h.toy[2] = s.toy[2];
-      h.toyShade[0] = s.toy[0]; h.toyShade[2] = s.toy[2];
+      if (h.toy) {
+        h.toy[0] = s.toy[0]; h.toy[1] = s.toy[1] + bob - 0.2 * pose.dim; h.toy[2] = s.toy[2];
+        h.toyShade[0] = s.toy[0]; h.toyShade[2] = s.toy[2];
+      }
       const tuck = pose.tuck, swell = 1 + 0.06 * tuck * a.wave;
       // Tucked in, the duvet's lobes rise into a mound over Nyro's feet and belly,
       // and breathe with it; the pillow gives under its head.
@@ -1728,8 +1874,10 @@
         h.duvet[i][4] = (QUILT.r + lobe[4] * tuck) * swell;
         h.duvet[i][13] = mix(QUILT.round[0], QUILT.round[1], tuck);
       }
-      h.pillow[4] = mix(PILLOW[1], PILLOW[2], tuck) - 0.003 * tuck * a.wave;
-      h.pillow[1] = PILLOW[0] + 0.35 * h.pillow[4];
+      if (h.pillow) {
+        h.pillow[4] = mix(PILLOW[1], PILLOW[2], tuck) - 0.003 * tuck * a.wave;
+        h.pillow[1] = PILLOW[0] + 0.35 * h.pillow[4];
+      }
       h.leaves.forEach((leaf, i) => { leaf[11] = (i - 1.5) * 0.5 + 0.25 * s.rustle * Math.sin(s.time * 17 + i * 2); });
       const high = clamp01((s.y + a.lift * SIZE) / 0.6);
       h.nyroShade[0] = s.x; h.nyroShade[2] = s.z;
@@ -1815,7 +1963,8 @@
         disc([2.0, 0.98, -0.15], 0.6, 0.4 * s.lampNow[1], [1, 0.74, 0.42]);
         // By day the glows are fainter, and the fireflies are gone until dusk.
         const faint = sky.v[TOD.glow], dusk = sky.v[TOD.flies];
-        disc([home.toy[0], home.toy[1], home.toy[2]], 0.3, 0.5 * (0.3 + 0.7 * mood.glow) * faint, [1, 0.58, 0.14]);
+        if (home.toy) disc([home.toy[0], home.toy[1], home.toy[2]], 0.3, 0.5 * (0.3 + 0.7 * mood.glow) * faint, [1, 0.58, 0.14]);
+        if (home.screen) disc(home.screen, 0.34, 0.1 + 0.14 * (1 - sky.v[TOD.day]), [0.62, 0.74, 1.0]);
         const flies = Math.round(q.flies * mix(1, 0.25 + 0.4 * heat, pose.dim) * Math.min(1, dusk * 2));
         if (flies) {
           sparks.f("u_mode", 9);
@@ -1947,7 +2096,7 @@
       clearTimeout(sayTimer);
       listeners.abort();
       watchers.forEach((w) => w.disconnect());
-      if (room && !locked && now.name !== "wake" && s.y === 0) lastSpot = { x: s.x, z: s.z, face: s.face };
+      if (room && !login && !locked && now.name !== "wake" && s.y === 0) lastSpot = { x: s.x, z: s.z, face: s.face };
       owned.forEach((drop) => drop());
       owned = [];
       const lose = gl.getExtension("WEBGL_lose_context");
@@ -1992,11 +2141,13 @@
     const local = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     const overNyro = (x, y) => { const at = nyroOnScreen(); return Math.hypot(x - at.x, y - at.y) < at.unit * 0.42; };
     function spotAt(x, y) {
-      const toy = toScreen(home.toy[0], home.toy[1], home.toy[2]);
-      if (Math.hypot(x - toy.x, y - toy.y) < toy.unit * 0.17) return "toy";
-      for (const name in SPOTS) {
-        const at = toScreen(...SPOTS[name].at);
-        if (Math.hypot(x - at.x, y - at.y) < at.unit * SPOTS[name].r) return name;
+      if (home.toy) {
+        const toy = toScreen(home.toy[0], home.toy[1], home.toy[2]);
+        if (Math.hypot(x - toy.x, y - toy.y) < toy.unit * 0.17) return "toy";
+      }
+      for (const name in spots) {
+        const at = toScreen(...spots[name].at);
+        if (Math.hypot(x - at.x, y - at.y) < at.unit * spots[name].r) return name;
       }
       return "";
     }
