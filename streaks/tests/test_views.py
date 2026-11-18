@@ -356,6 +356,12 @@ class RenameCardTests(TestCase):
         self.client.login(username="bo", password=PASSWORD)
         self.assertNotContains(self.client.get(reverse("home")), "data-read-progress")
 
+    def test_read_now_is_on_a_linked_dashboard_only(self):
+        self.assertContains(self.client.get(reverse("home")), "data-read-now")
+        make_account("bo", connected=False)
+        self.client.login(username="bo", password=PASSWORD)
+        self.assertNotContains(self.client.get(reverse("home")), "data-read-now")
+
     def test_back_other_than_home_is_ignored(self):
         for back in ("https://evil.example/", "/home/", "HOME"):
             resp = self.client.post(
