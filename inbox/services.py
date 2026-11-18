@@ -367,11 +367,13 @@ def rename_suggestions(account):
     new = account.conversations.filter(
         removed=False, rename_of__isnull=False, rename_of__removed=False
     ).select_related("rename_of")
+    shared = _picture_counts(account)
     pairs = []
     for chat in new:
         old = chat.rename_of
-        same = picture_file(old.avatar_url) == picture_file(chat.avatar_url)
-        chat.rename_reason = "picture" if same and chat.avatar_url else "message"
+        file = _identifying(shared, chat.avatar_url)
+        same = bool(file) and file == picture_file(old.avatar_url)
+        chat.rename_reason = "picture" if same else "message"
         pairs.append((old, chat))
     pairs.sort(key=lambda p: (-p[0].streak_days, p[1].pk))
     return pairs
@@ -393,7 +395,9 @@ def not_found_candidates(account, handles):
     message. Chats whose TikTok numbers differ are different people. When a
     missing chat has exactly one candidate that is a new chat with no streak, no
     suggestion yet, and no other missing chat claims it, it is suggested as a
-    rename so the dashboard asks the owner. Nothing is merged here."""
+    rename so the dashboard asks the owner, but only for a missing chat the latest
+    read did not list (`seen_at` older than `account.checked_at`, which `_store`
+    sets to the read time). Nothing is merged here."""
     handles = [h for h in handles if isinstance(h, str)]
     missing = list(
         account.conversations.filter(
@@ -416,8 +420,11 @@ def not_found_candidates(account, handles):
         if len(cands) != 1:
             continue
         only = cands[0]
+        # A chat the latest read still listed is not gone: no suggestion for it.
+        gone = account.checked_at is not None and m.seen_at < account.checked_at
         if (
-            only.is_new
+            gone
+            and only.is_new
             and only.streak_days == 0
             and only.rename_of_id is None
             and claims[only.pk] == 1
@@ -440,11 +447,11 @@ def confirm_rename(account, pk):
 
 def dismiss_rename(account, pk):
     """The owner says it is not the same chat. Returns True if a suggestion was
-    cleared. The pair is not suggested again: only chats first seen in a read
-    are matched."""
+    cleared. The pair is not suggested again: the chat stops being new, and only
+    new chats are matched."""
     return (
         account.conversations.filter(pk=pk, rename_of__isnull=False).update(
-            rename_of=None
+            rename_of=None, is_new=False
         )
         > 0
     )

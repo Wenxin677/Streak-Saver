@@ -179,3 +179,28 @@ class NotFoundTests(TestCase):
         self.streak("@a")
         reply = self.post(missing=["@a"])
         self.assertLessEqual(len(self.candidates(reply)), 3)
+
+    def test_dismiss_then_send_again_does_not_re_suggest(self):
+        self.seed_gone(c("@mia", "Mia", avatar=PIC), c("@sam", preview="s"))
+        self.read(c("@sam", preview="s"), c("@mia2", "Mia R", avatar=PIC_LATER))
+        self.post(missing=["@mia"])
+        new = self.get("@mia2")
+        self.assertTrue(services.dismiss_rename(self.account, new.pk))
+        reply = self.post(missing=["@mia"])
+        new.refresh_from_db()
+        self.assertIsNone(new.rename_of_id)
+        self.assertFalse(new.is_new)
+        self.assertEqual(self.candidates(reply), ["Mia R"])
+
+    def test_a_missing_chat_the_last_read_listed_gets_candidates_but_no_rename_of(
+        self,
+    ):
+        self.seed_gone(c("@mia", "Mia", avatar=PIC), c("@sam", preview="s"))
+        self.read(
+            c("@mia", "Mia", avatar=PIC),
+            c("@sam", preview="s"),
+            c("@mia2", "Mia R", avatar=PIC_LATER),
+        )
+        reply = self.post(missing=["@mia"])
+        self.assertEqual(self.candidates(reply), ["Mia R"])
+        self.assertIsNone(self.get("@mia2").rename_of_id)

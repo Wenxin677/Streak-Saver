@@ -279,3 +279,17 @@ class PictureFirstTests(TestCase):
             for _, n in services.rename_suggestions(self.account)
         }
         self.assertEqual(reasons, {"A2": "picture", "B2": "message"})
+
+    def test_the_reason_is_message_when_the_shared_picture_is_a_default(self):
+        self.read(
+            c("A", preview="same", avatar=PIC),
+            c("B", preview="b", avatar=PIC),
+            c("C", preview="c", avatar=PIC),
+            c("@sam", preview="s"),
+        )
+        self.read(c("A2", preview="same", avatar=PIC), c("@sam", preview="s"))
+        reasons = {
+            n.handle: n.rename_reason
+            for _, n in services.rename_suggestions(self.account)
+        }
+        self.assertEqual(reasons, {"A2": "message"})
