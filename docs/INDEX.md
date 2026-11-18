@@ -45,6 +45,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-18-nyro-sleep-pose-and-bedding.md](changes/2026/2026-11-18-nyro-sleep-pose-and-bedding.md): asleep, Nyro's round end rests on a plumper pillow with an upright face, the limbs hidden and a lower, softer blanket.
 - [changes/2026/2026-11-14-nyro-time-of-day.md](changes/2026/2026-11-14-nyro-time-of-day.md): Nyro's room follows the browser's clock: sky, sun, moon and clouds in the window, a patch of light through it, and light that changes from sunrise to night with Nyro's sleep laid on top.
 - [changes/2026/2026-11-14-nyro-bed-and-bedding.md](changes/2026/2026-11-14-nyro-bed-and-bedding.md): Nyro's bed has a frame with posts and rails, a mattress, sheet, two pillows, a quilted duvet and a throw; the duvet no longer goes through the footboard and breathes with Nyro.
 - [changes/2026/2026-11-14-send-now-progress-survives-tab-change.md](changes/2026/2026-11-14-send-now-progress-survives-tab-change.md): Send now keeps showing a busy button and a progress bar with a percentage after a tab change or reload; the helper (version 20) reports how many chats are done.

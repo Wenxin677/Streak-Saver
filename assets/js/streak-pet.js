@@ -63,7 +63,7 @@
     out vec3 v_pos; out vec3 v_nrm; out vec3 v_face; out vec2 v_uv;
     // u_layer: 0 body and limbs, then the flame shells: 1 inner, 2 middle, 3 outer.
     // u_part: 1 draws an ellipsoid limb at u_c with radii u_r.
-    uniform float u_heat, u_layer, u_part, u_squash, u_blaze, u_lean;
+    uniform float u_heat, u_layer, u_part, u_squash, u_blaze, u_lean, u_still;
     uniform vec3 u_c, u_r;
     ${COMMON}
     vec3 rest(vec2 uv) {
@@ -100,8 +100,8 @@
         p = rest(uv);
         float top = smoothstep(0.5, 1.0, t);
         p.xz *= 1.0 + (0.10 + 0.08 * smoothstep(0.75, 1.0, u_heat)) * top * sin(3.0 * th + t * 5.0 - u_time * 2.0);
-        p.x += 0.20 * top * top * sin(t * 3.4 - u_time * 2.3) - u_lean * top * top * 0.35;
-        p.z += 0.08 * top * top * cos(t * 2.8 - u_time * 1.7);
+        p.x += 0.20 * sin(t * 3.4 - u_time * 2.3) * (1.0 - u_still) * top * top - u_lean * top * top * 0.35;
+        p.z += 0.08 * top * top * cos(t * 2.8 - u_time * 1.7) * (1.0 - u_still);
       }
       p.y *= u_squash; p.xz /= sqrt(u_squash);
       p *= 0.85 + 0.15 * u_heat;
@@ -125,7 +125,7 @@
     uniform float u_time, u_heat, u_layer, u_part, u_open, u_smile, u_joy, u_blaze, u_squint, u_blush, u_level;
     // u_lid lowers a sleepy eyelid, u_doze closes the eyes into two sleeping curves,
     // u_lod drops the finest flame noise on a slow device.
-    uniform float u_lid, u_doze, u_lod;
+    uniform float u_lid, u_doze, u_lod, u_face;
     uniform vec2 u_look;
     out vec4 o;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -178,7 +178,7 @@
 
       if (u_part < 0.5) {
         // The face, painted on the skin in the body's rest coordinates.
-        vec2 q = v_face.xy;
+        vec2 q = v_face.xy - vec2(0.0, 0.4); float cf = cos(u_face), sf = sin(u_face); q = vec2(cf * q.x - sf * q.y, sf * q.x + cf * q.y) + vec2(0.0, 0.4);
         float front = smoothstep(0.0, 0.12, v_face.z);
         float side = q.x < 0.0 ? -1.0 : 1.0;
         vec2 e = vec2(q.x - side * 0.17, q.y - 0.44) - u_look * vec2(0.02, 0.012);
@@ -656,7 +656,7 @@
           float seam = (1.0 - t) * 0.105;
           puff = 0.02 * (1.0 - t * t * t);
           fold += 0.8 * pull;
-          ao *= mix(0.55, 1.0, smoothstep(0.0, 0.05, seam)) * (1.0 - 0.45 * smoothstep(0.45, 1.0, edge));
+          ao *= mix(0.55, 1.0, smoothstep(0.0, 0.05, seam)) * (1.0 - 0.3 * smoothstep(0.45, 1.0, edge));
           // The cloth gathers into small puckers along every seam.
           c *= 1.0 + 0.07 * close * (sin(q.x * 140.0 + 6.0 * wr) * t * t * t + sin(q.y * 140.0 + 6.0 * wr) * edge * edge * edge);
           // The thread, in short stitches.
@@ -751,16 +751,16 @@
   const HOME = { view: [8, 0.3, 0.7], lens: [5.7, 1.68], scale: 0.6 };
   const SIZE = HOME.scale, GIRTH = 0.24;
   const BOUNDS = { x: 2.0, back: -0.85, front: 1.1 };
-  // In bed: where the feet go, how far Nyro leans over (nearly flat, head left), and how far it is lifted so its head rests on the pillows.
-  const BED = { x: -1.36, y: 0.46, z: -0.58, side: [-0.42, -0.5], lie: 1.58, raise: 0.4 };
-  // The duvet's lobes, lying flat and then as the mound over Nyro: [where along the bed, half the width],
-  // twice, then how much thicker. After them the height of the middle, half the thickness, and how square.
+  // In bed: where the feet go (the round end, on the pillows), how far Nyro leans over (nearly flat, the tip towards the foot of the bed), and how far it is lifted so its head rests in the top pillow.
+  const BED = { x: -1.88, y: 0.46, z: -0.58, side: [-0.42, -0.5], lie: -1.75, raise: 0.65 };
+  // The duvet's lobes, lying flat and then as the low mound over Nyro from the chin down: [where along the bed,
+  // half the width], twice, then how much thicker. The first lobe is the cream turned-back edge. After them the height of the middle, half the thickness, and how square.
   const QUILT = {
-    lobes: [[-1.345, 0.052, -1.4, 0.06, 0.17], [-1.25, 0.095, -1.315, 0.15, 0.25], [-1.135, 0.095, -1.21, 0.14, 0.2], [-1.02, 0.095, -1.07, 0.095, 0.015]],
+    lobes: [[-1.345, 0.052, -1.49, 0.075, 0.17], [-1.25, 0.095, -1.34, 0.145, 0.16], [-1.135, 0.095, -1.15, 0.16, 0.15], [-1.02, 0.095, -1.0, 0.12, 0.05]],
     y: 0.435, r: 0.05, round: [0.75, 0.9],
   };
-  // The upper pillow, under Nyro's head: the top of the pillow below it, half its thickness plump, and pressed down under the head.
-  const PILLOW = [0.5, 0.075, 0.05];
+  // The upper pillow, under Nyro's head: the height of the middle of the pillow below it, half its thickness plump, and pressed down under the head.
+  const PILLOW = [0.52, 0.115, 0.095];
   const START = [0.1, 0.35], TOY_HOME = [0.55, 0.66, -0.4], LAMP = [1.0, 0.8, 0.5];
   // What can be clicked: where it is, how wide the click may land, where Nyro stands for it.
   const SPOTS = {
@@ -911,23 +911,24 @@
     // The bedding, from the top layer down. On a piece of cloth "glow" tells it
     // from the next piece (and on one that hangs, where its pattern starts), and
     // "drive" 1 marks a piece that hangs.
-    const sheet = [0.9, 0.87, 0.8], teal = [0.3, 0.6, 0.64], cream = [0.93, 0.9, 0.82], ochre = [0.86, 0.56, 0.24];
+    const sheet = [0.9, 0.87, 0.8], teal = [0.3, 0.6, 0.64], cream = [0.98, 0.95, 0.86], ochre = [0.86, 0.56, 0.24];
     // A throw across the foot, hanging lower than the duvet.
     ball([-0.905, 0.484, -0.6], [0.08, 0.024, 0.455], ochre, { mat: 10, round: 0.5 });
     ball([-0.905, 0.28, -0.134], [0.08, 0.18, 0.03], ochre, { mat: 10, round: 0.5, glow: 0.635, drive: 1 });
     // The duvet: long lobes across the bed, the first one its turned-back edge.
     // They rise into a mound when Nyro is tucked in. Each one hangs on down the
     // open side as a pleat, and none reaches the footboard.
+    const pleats = [];
     const duvet = QUILT.lobes.map(([x, rx], i) => {
       const col = i ? teal : cream, hangs = [0.3 + 0.006 * (i % 2), 0.16 - 0.005 * (i % 3)];
-      ball([x, hangs[0], -0.152 + 0.008 * (i % 2)], [rx * 1.05, hangs[1], 0.036], col, { mat: 8, round: 0.7, yaw: 0.08 * (i % 2) - 0.04, glow: 0.03 + 0.01 * i, drive: 1 });
+      pleats.push(ball([x, hangs[0], -0.152 + 0.008 * (i % 2)], [rx * 1.05, hangs[1], 0.036], col, { mat: 8, round: 0.7, yaw: 0.08 * (i % 2) - 0.04, glow: 0.03 + 0.01 * i, drive: 1 }));
       return ball([x, QUILT.y, -0.59], [rx, QUILT.r, 0.42], col, { mat: 8, round: QUILT.round[0], glow: 0.1 * i });
     });
     ball([-0.9, 0.3, -0.156], [0.09, 0.15, 0.03], teal, { mat: 8, round: 0.5, glow: 0.08, drive: 1 });
     ball([-1.1, 0.42, -0.59], [0.29, 0.035, 0.425], teal, { mat: 8, round: 0.5, glow: 0.5 });
     // Two pillows, stacked under where Nyro's head rests: a wide flat one, and a smaller one on it.
-    const pillow = ball([-1.7, PILLOW[0] + 0.35 * PILLOW[1], -0.58], [0.24, PILLOW[1], 0.3], [0.8, 0.86, 0.92], { mat: 9, round: 0.6, yaw: -0.1, glow: 1 });
-    ball([-1.72, 0.452, -0.6], [0.3, 0.055, 0.34], [0.95, 0.92, 0.86], { mat: 9, round: 0.6, yaw: 0.04, glow: 0.4 });
+    const pillow = ball([-1.7, PILLOW[0] + 0.35 * PILLOW[1], -0.56], [0.25, PILLOW[1], 0.32], [0.8, 0.86, 0.92], { mat: 9, round: 0.6, yaw: -0.1, glow: 1 });
+    ball([-1.72, 0.47, -0.6], [0.3, 0.075, 0.34], [0.95, 0.92, 0.86], { mat: 9, round: 0.6, yaw: 0.04, glow: 0.4 });
     // The sheet over the top of the mattress, and the mattress.
     ball([-1.41, 0.363, -0.6], [0.614, 0.044, 0.417], sheet, { mat: 9, round: 0.35 });
     ball([-1.41, 0.285, -0.6], [0.6, 0.09, 0.4], [0.74, 0.69, 0.63], { mat: 11, round: 0.3 });
@@ -995,7 +996,7 @@
         ball([x, 1.195, -0.98], [0.016, 0.03, 0.016], [1.0, 0.75, 0.3], { glow: 1, drive: 2 });
       }
     }
-    return { boxes, balls, shades, blocks, lamps, duvet, pillow, leaves, toy, toyShade, nyroShade };
+    return { boxes, balls, shades, blocks, lamps, duvet, pleats, pillow, leaves, toy, toyShade, nyroShade };
   }
 
   function program(gl, vs, fs, attributes) {
@@ -1350,7 +1351,7 @@
     // ---- Asleep ----
     function sleepPose() {
       want.doze = 1; want.open = 0.08; want.energy = 0.1; want.sway = 0; want.gaze = 0; want.smile = 0.3;
-      want.roll = BED.lie; want.lift = BED.raise; want.tuck = 1; want.dim = 1; want.perch = 1;
+      want.roll = BED.lie; want.lift = BED.raise; want.tuck = 1; want.dim = 1; want.perch = 1; want.squash = 0.88;
     }
     function inBed() { s.x = BED.x; s.y = BED.y; s.z = BED.z; s.face = 0; }
     function* sleep(already) {
@@ -1664,7 +1665,7 @@
         shake: chilly ? 0.012 * Math.sin(s.time * 42) : 0,
         grow: 1 + 2.7 * g * g * g + 1.7 * g * g,
         open: blink * p.open * (0.1 + 0.9 * up) * (1 + curious + 0.25 * clamp01(s.wake - 3.4)),
-        lid: p.lid, doze: p.doze,
+        lid: p.lid, doze: p.doze, face: p.roll * p.tuck,
         smile: Math.max(clamp01((s.heat - 0.4) / 0.5) * (room ? lively : 1), p.smile),
         joy: Math.max(p.joy * (p.cheer > 0.05 ? jolt.air : 1), s.heat > 0.5 ? jolt.air : 0),
         squint: Math.max(p.squint, happy ? jolt.air * 0.9 : 0),
@@ -1720,13 +1721,14 @@
       h.toy[0] = s.toy[0]; h.toy[1] = s.toy[1] + bob - 0.2 * pose.dim; h.toy[2] = s.toy[2];
       h.toyShade[0] = s.toy[0]; h.toyShade[2] = s.toy[2];
       const tuck = pose.tuck, swell = 1 + 0.06 * tuck * a.wave;
-      // Tucked in, the duvet's lobes rise into a mound over Nyro's feet and belly,
-      // and breathe with it; the pillow gives under its head.
+      // Tucked in, the duvet's lobes rise into a mound over Nyro from the chin down,
+      // and breathe with it (the hanging pleats follow); the pillow gives under its head.
       for (let i = 0; i < h.duvet.length; i++) {
         const lobe = QUILT.lobes[i];
         h.duvet[i][0] = mix(lobe[0], lobe[2], tuck); h.duvet[i][3] = mix(lobe[1], lobe[3], tuck);
         h.duvet[i][4] = (QUILT.r + lobe[4] * tuck) * swell;
         h.duvet[i][13] = mix(QUILT.round[0], QUILT.round[1], tuck);
+        h.pleats[i][0] = h.duvet[i][0]; h.pleats[i][3] = h.duvet[i][3] * 1.05;
       }
       h.pillow[4] = mix(PILLOW[1], PILLOW[2], tuck) - 0.003 * tuck * a.wave;
       h.pillow[1] = PILLOW[0] + 0.35 * h.pillow[4];
@@ -1845,7 +1847,7 @@
       mesh.f("u_squash", a.squash);
       mesh.f("u_open", a.open);
       mesh.f("u_lid", a.lid);
-      mesh.f("u_doze", a.doze);
+      mesh.f("u_doze", a.doze); mesh.f("u_face", a.face); mesh.f("u_still", pose.tuck);
       mesh.f("u_lod", tier ? 1 : 0);
       mesh.f("u_smile", a.smile);
       mesh.f("u_joy", a.joy);
@@ -1874,7 +1876,7 @@
         [[0.2, 0.04 + a.footR[0], 0.1 + a.footR[1]], FOOT], [[-0.2, 0.04 + a.footL[0], 0.1 + a.footL[1]], FOOT],
         [[0.5 + a.armOut, 0.36 + a.armR, 0.05], ARM], [[-0.5, 0.36 + a.armL, 0.05], ARM],
       ];
-      for (const [c, r] of limbs) { mesh.v("u_c", c); mesh.v("u_r", r); triangles(); }
+      const hide = Math.max(0.001, 1 - pose.tuck); for (const [c, r] of limbs) { mesh.v("u_c", c); mesh.v("u_r", r.map((v) => v * hide)); triangles(); }
 
       gl.enable(gl.BLEND);
       gl.depthMask(false);
