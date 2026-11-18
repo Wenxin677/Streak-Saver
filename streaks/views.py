@@ -39,6 +39,7 @@ def home(request):
         (chat for chat in chats if chat.today == "wait"),
         key=lambda c: (not c.awaiting_reply, -c.streak_days),
     )
+    renames = inbox_services.rename_suggestions(account) if account.linked else []
     return render(
         request,
         "streaks/dashboard.html",
@@ -50,6 +51,9 @@ def home(request):
             "replied": replied,
             "waiting": waiting,
             "pet_locked": waiting > 0,
+            "renames": renames,
+            "rename_more": max(len(renames) - 1, 0),
+            "chat_count": account.conversations.count(),
             "next_up": needs[0] if needs else None,
             "paused_waiting": states.count("paused"),
             "pet_mood": mood,

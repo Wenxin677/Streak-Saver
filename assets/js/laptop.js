@@ -252,13 +252,13 @@
     return parts.length ? "?" + parts.join("&") : "";
   }
 
-  function sendChats(chats, stats) {
+  function sendChats(chats, stats, me) {
     show("Found " + chats.length + " chats. Saving them...", "busy");
     fetch(box.dataset.import, {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRFToken": box.dataset.csrf },
-      body: JSON.stringify({ account: ACCOUNT, chats: chats })
+      body: JSON.stringify({ account: ACCOUNT, chats: chats, me: typeof me === "string" ? me.slice(0, 30) : "" })
     }).then(function (r) {
       return r.json().then(function (data) { return { ok: r.ok, data: data }; });
     }).then(function (res) {
@@ -291,7 +291,7 @@
         var d = res.data;
         if (res.status !== 200 || !d) { busy(false); show("Nyro gave an unexpected answer.", "error"); return; }
         if (d.running) { show(PHASES[d.phase] || PHASES.opening, "busy"); pollScan(); return; }
-        if (d.chats && d.chats.length) sendChats(d.chats, d.stats);
+        if (d.chats && d.chats.length) sendChats(d.chats, d.stats, d.me);
         else { busy(false); show(d.problem || "No chats were read.", "error"); }
       }, function () {
         busy(false);

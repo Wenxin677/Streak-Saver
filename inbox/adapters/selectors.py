@@ -44,6 +44,12 @@ CAPTCHA = (
     'iframe[src*="captcha"]'
 )
 
+# The signed-in account's own profile link in the page's navigation (best guess,
+# unverified like the others). Never a link inside a chat row.
+OWN_PROFILE_LINK = (
+    'a[data-e2e="nav-profile"], a[data-e2e="profile-icon"], [data-e2e="nav-profile"] a'
+)
+
 # The cookie that says "signed in".
 SESSION_COOKIE = "sessionid"
 
@@ -126,5 +132,21 @@ READ_ROWS = """
       labeled,
     };
   });
+}
+"""
+
+# Runs in the page with [OWN_PROFILE_LINK, CHAT_ROW]. Returns the signed-in
+# account's own username (no "@") from the first matching link that is not inside
+# a chat row, else "". The helper checks the value again.
+READ_ME = """
+([linkSel, rowSel]) => {
+  const host = "(?:https://www[.]tiktok[.]com)?";
+  const own = new RegExp("^" + host + "/@([A-Za-z0-9_.]{2,24})(?:[/?#]|$)");
+  for (const a of document.querySelectorAll(linkSel)) {
+    if (a.closest(rowSel)) continue;
+    const m = own.exec(a.getAttribute("href") || "");
+    if (m) return m[1];
+  }
+  return "";
 }
 """

@@ -59,7 +59,7 @@ except ImportError:  # run as `python laptop/helper.py`
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 20
+HELPER_VERSION = 21
 HOST = "127.0.0.1"
 DEFAULT_PORT = 18765
 # The body is {"dry_run": true, "handles": [...]}; anything bigger is refused unread.
@@ -591,6 +591,7 @@ class HelperCore:
                 "phase": "opening",
                 "chats": None,
                 "problem": "",
+                "found": 0,
             }
             self._stop.clear()
             self._scan_thread = threading.Thread(
@@ -607,9 +608,14 @@ class HelperCore:
         with self._lock:
             self._scan["phase"] = phase
 
+    def _set_found(self, n):
+        """How many chats the read has kept so far (a count, nothing else)."""
+        with self._lock:
+            self._scan["found"] = int(n)
+
     def _scan_work(self, profile="", background=False, reopen=False):
         chats, problem = None, ""
-        extra = {}  # only passed when asked for, so older callers still work
+        extra = {"found": self._set_found}  # the rest only when asked for
         if profile:
             extra["profile"] = profile
         if background:
@@ -629,8 +635,13 @@ class HelperCore:
                 "phase": "done" if chats else "error",
                 "chats": chats,
                 "problem": problem,
+                "found": len(chats or []),
             }
             stats = getattr(scan, "LAST_STATS", None)
+            me = (stats or {}).get("me", "") if chats else ""
+            # the signed-in @name (no "@"), or "": never part of the read's numbers
+            ok = isinstance(me, str) and scan.USERNAME.fullmatch(me)
+            self._scan["me"] = me if ok else ""
             if chats and stats:  # how the read went, for the page to show
                 self._scan["stats"] = {
                     k: stats[k]
@@ -678,11 +689,18 @@ class HelperCore:
             extra["emoji_only"] = True
         if profile:
             extra["profile"] = profile
-        live = {"sent": [], "emoji": [], "failed": [], "problem": ""}
+        live = {"sent": [], "emoji": [], "failed": [], "missing": [], "problem": ""}
         with self._lock:
             self._progress = (len(handles), live)
         extra["out"] = live  # the bot fills it as it goes; /status reads it
+        started = time.monotonic()
         out = self.send_chats(dry_run, self._stop.is_set, handles, **extra)
+        # Counts only: stdout goes to helper.log, which must not hold names.
+        done = len(out["sent"]) + len(out["emoji"])
+        seconds = time.monotonic() - started
+        print(
+            f"Nyro sent {done} of {len(handles)} chats in {seconds:.0f} s", flush=True
+        )
         return {
             "dry_run": dry_run,
             "ok": not out["failed"] and not out["problem"],
@@ -692,6 +710,7 @@ class HelperCore:
             "sent_handles": out["sent"],
             "emoji_handles": out["emoji"],
             "failed_handles": out["failed"],
+            "missing_handles": out.get("missing", []),
         }
 
     def _work_pictures(self, dry_run):
@@ -774,13 +793,21 @@ def real_sender():
 
 
 def real_scanner():
-    def run(should_stop, say, profile="", background=False, reopen_to_sign_in=False):
+    def run(
+        should_stop,
+        say,
+        profile="",
+        background=False,
+        reopen_to_sign_in=False,
+        found=None,
+    ):
         return scan.scan(
             profile_dir(profile),
             should_stop,
             say,
             background=background,
             reopen_to_sign_in=reopen_to_sign_in,
+            found=found,
         )
 
     return run

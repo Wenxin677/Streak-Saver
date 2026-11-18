@@ -209,3 +209,87 @@ class RenameViewTests(TestCase):
         self.assertEqual(self.client.post(url).status_code, 404)
         self.assertEqual(self.client.get(url).status_code, 405)
         self.assertTrue(Conversation.objects.filter(handle="Mia").exists())
+
+
+class PictureFirstTests(TestCase):
+    def setUp(self):
+        self.account = make_account()
+
+    def read(self, *chats):
+        services._store(self.account, list(chats))
+
+    def pairs(self):
+        return [
+            (o.handle, n.handle) for o, n in services.rename_suggestions(self.account)
+        ]
+
+    def test_a_shared_picture_wins_over_a_shared_last_message(self):
+        self.read(
+            c("Mia", preview="a", avatar=PIC),
+            c("Zoe", preview="same", avatar=OTHER_PIC),
+            c("@sam", preview="s"),
+        )
+        self.read(c("Mia R", preview="same", avatar=PIC_LATER), c("@sam", preview="s"))
+        self.assertEqual(self.pairs(), [("Mia", "Mia R")])
+
+    def test_a_default_picture_used_by_three_chats_is_not_evidence(self):
+        self.read(
+            c("A", preview="1", avatar=PIC),
+            c("B", preview="2", avatar=PIC),
+            c("@sam", preview="s"),
+        )
+        self.read(c("N", preview="3", avatar=PIC), c("@sam", preview="s"))
+        self.assertEqual(self.pairs(), [])
+
+    def test_the_last_message_is_used_only_when_no_picture_matches(self):
+        self.read(
+            c("Mia", preview="x", avatar=PIC),
+            c("Zoe", preview="same", avatar=OTHER_PIC),
+            c("@sam", preview="s"),
+        )
+        self.read(
+            c("Mia R", preview="same", avatar=PIC_LATER),
+            c("Zoe", preview="same", avatar=OTHER_PIC),
+            c("@sam", preview="s"),
+        )
+        # Zoe is still listed, so only Mia is gone; the picture decides.
+        self.assertEqual(self.pairs(), [("Mia", "Mia R")])
+
+    def test_the_last_message_alone_still_suggests_when_there_is_no_picture(self):
+        self.read(c("Z2", preview="m"), c("@sam", preview="s"))
+        self.read(c("Z3", preview="m"), c("@sam", preview="s"))
+        self.assertEqual(self.pairs(), [("Z2", "Z3")])
+
+    def test_suggestions_list_the_longest_streak_first(self):
+        self.read(c("A", preview="a"), c("B", preview="b"), c("@sam", preview="s"))
+        self.account.conversations.filter(handle="A").update(
+            streak_days=2, streak_manual=True
+        )
+        self.account.conversations.filter(handle="B").update(
+            streak_days=9, streak_manual=True
+        )
+        self.read(c("A2", preview="a"), c("B2", preview="b"), c("@sam", preview="s"))
+        self.assertEqual(self.pairs(), [("B", "B2"), ("A", "A2")])
+
+    def test_the_reason_says_picture_or_message(self):
+        self.read(c("A", preview="a", avatar=PIC), c("B", preview="b"), c("@s"))
+        self.read(c("A2", preview="q", avatar=PIC_LATER), c("B2", preview="b"), c("@s"))
+        reasons = {
+            n.handle: n.rename_reason
+            for _, n in services.rename_suggestions(self.account)
+        }
+        self.assertEqual(reasons, {"A2": "picture", "B2": "message"})
+
+    def test_the_reason_is_message_when_the_shared_picture_is_a_default(self):
+        self.read(
+            c("A", preview="same", avatar=PIC),
+            c("B", preview="b", avatar=PIC),
+            c("C", preview="c", avatar=PIC),
+            c("@sam", preview="s"),
+        )
+        self.read(c("A2", preview="same", avatar=PIC), c("@sam", preview="s"))
+        reasons = {
+            n.handle: n.rename_reason
+            for _, n in services.rename_suggestions(self.account)
+        }
+        self.assertEqual(reasons, {"A2": "message"})

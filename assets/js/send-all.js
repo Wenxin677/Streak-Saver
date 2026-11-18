@@ -152,20 +152,115 @@
     return shown.join(", ");
   }
 
+  // The chats Nyro could not find in the TikTok inbox: an older helper reports
+  // none, and anything that is not a text is dropped.
+  function missingHandles(last) {
+    var list = Array.isArray(last.missing_handles) ? last.missing_handles : [];
+    return list.filter(function (h) { return typeof h === "string"; });
+  }
+
+  // Keeps only well-formed {pk, name, candidates} entries from the site's reply.
+  function cleanMissing(data) {
+    var list = data && Array.isArray(data.missing) ? data.missing : [];
+    return list.filter(function (m) {
+      return m && typeof m.pk === "number" && typeof m.name === "string";
+    }).map(function (m) {
+      var found = Array.isArray(m.candidates) ? m.candidates : [];
+      return {
+        pk: m.pk,
+        name: m.name,
+        candidates: found.filter(function (c) { return c && typeof c.name === "string"; }).slice(0, 3).map(function (c) { return c.name; })
+      };
+    });
+  }
+
+  // "Chat not found" pop-up. Built fresh each time with textContent only.
+  function showMissing(list) {
+    var dialog = document.createElement("dialog");
+    dialog.className = "profile missing-dialog";
+    dialog.setAttribute("aria-labelledby", "missing-title");
+    var title = document.createElement("h2");
+    title.id = "missing-title";
+    title.textContent = "Chat not found";
+    dialog.appendChild(title);
+
+    var any = false;
+    var intro = document.createElement("p");
+    intro.textContent = "Nyro could not find " + names(list.map(function (m) { return m.name; })) +
+      " in your TikTok inbox. Did they change their username or picture?";
+    dialog.appendChild(intro);
+    var matches = document.createElement("ul");
+    list.forEach(function (m) {
+      if (!m.candidates.length) return;
+      any = true;
+      var line = document.createElement("li");
+      line.textContent = "Possible match: " + m.candidates.join(", ");
+      matches.appendChild(line);
+    });
+    if (any) {
+      dialog.appendChild(matches);
+      var check = document.createElement("p");
+      check.textContent = "Check the dashboard to confirm if it is the same person.";
+      dialog.appendChild(check);
+    }
+
+    var row = document.createElement("div");
+    row.className = "missing-actions";
+    var first = null;
+    function add(node) { row.appendChild(node); if (!first) first = node; }
+    function button(label, cls) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn sm" + cls;
+      b.textContent = label;
+      return b;
+    }
+    if (typeof window.nyroReadNow === "function") {
+      var read = button("Yes, read my chats", "");
+      read.addEventListener("click", function () {
+        dialog.close();
+        window.nyroReadNow().then(function (started) {
+          if (!started) say("Open Settings and press Read chats.");
+        }, function () { say("Open Settings and press Read chats."); });
+      });
+      add(read);
+    }
+    if (window.location.pathname !== "/") {
+      var home = document.createElement("a");
+      home.className = "btn sm line";
+      home.href = "/";
+      home.textContent = "Open dashboard";
+      add(home);
+    }
+    var close = button("Close", " quiet");
+    close.addEventListener("click", function () { dialog.close(); });
+    add(close);
+    dialog.appendChild(row);
+
+    // Escape and the buttons both end up here.
+    dialog.addEventListener("close", function () { dialog.remove(); });
+    document.body.appendChild(dialog);
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+    if (first) first.focus();
+  }
+
   function finish(box, last) {
     var sent = (last.sent_handles || []).length + (last.emoji_handles || []).length;
     var failed = (last.failed_handles || []).length;
     var which = "";
+    var missing = [];
     var recorded = Promise.resolve();
     if (sent || failed) {
       recorded = fetch(box.sends, {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json", "X-CSRFToken": box.csrf },
-        body: JSON.stringify({ account: box.account, sent: last.sent_handles || [], emoji: last.emoji_handles || [], failed: last.failed_handles || [] })
+        body: JSON.stringify({ account: box.account, sent: last.sent_handles || [], emoji: last.emoji_handles || [], failed: last.failed_handles || [], missing: missingHandles(last) })
       }).then(function (r) { return r.json(); }).then(function (data) {
         var list = data && Array.isArray(data.failed_names) ? data.failed_names : [];
         if (list.length) which = " (" + names(list) + ")";
+        missing = cleanMissing(data);
       }).catch(function () { /* sent; only the page note is missing */ });
     }
     working = false;
@@ -177,6 +272,7 @@
       else if (last.problem) say("Sent to " + sent + (failed ? ", " + failed + " could not be sent" + which : "") + ". " + last.problem, true);
       else if (failed) say("Sent to " + sent + ", " + failed + " could not be sent" + which + ". Press Send now again to retry them; if they still fail, press Read chats on Settings.", true);
       else say("Sent \u{1F525} to " + sent + " chat" + (sent === 1 ? "" : "s") + ".");
+      if (missing.length) showMissing(missing);
     });
   }
 

@@ -14,7 +14,8 @@ class TikTokAccount(models.Model):
         on_delete=models.CASCADE,
         related_name="tiktok_accounts",
     )
-    # The owner's name for it ("Main", "Second"): the page cannot read the real one.
+    # The owner's name for it ("Main", "Second"). Set from the signed-in @name on
+    # each read when Nyro can read it (and no other account uses that name).
     label = models.CharField(max_length=60, default="Main")
     # Which browser folder on the laptop holds this account's TikTok login. Empty
     # is the original folder (the first account); others get a short random key.

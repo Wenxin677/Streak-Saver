@@ -2,6 +2,7 @@
 
 import re
 import secrets
+from collections import Counter
 from urllib.parse import urlsplit
 
 from django.db import transaction
@@ -137,13 +138,20 @@ def select_account(request, pk):
 
 def add_account(user, label):
     """Add another TikTok account with its own browser folder on the laptop.
-    Raises ValueError (text safe to show) for a bad name or too many accounts."""
+    A blank name becomes "Account N". Raises ValueError (text safe to show) for a
+    name that is too long, one already in use, or too many accounts."""
     label = " ".join(str(label or "").split())
-    if not label or len(label) > MAX_LABEL:
+    if len(label) > MAX_LABEL:
         raise ValueError(f"Give the account a name of 1 to {MAX_LABEL} characters.")
     existing = TikTokAccount.objects.filter(owner=user)
     if existing.count() >= MAX_ACCOUNTS:
         raise ValueError(f"You can link at most {MAX_ACCOUNTS} accounts.")
+    if not label:  # the next Connect renames it after the TikTok @name
+        used = {a.label.casefold() for a in existing}
+        n = 2
+        while f"Account {n}".casefold() in used:
+            n += 1
+        label = f"Account {n}"
     if any(a.label.casefold() == label.casefold() for a in existing):
         raise ValueError("You already have an account with that name.")
     return TikTokAccount.objects.create(
@@ -218,8 +226,11 @@ def _match(known, by_uid, chat, uid):
     return old
 
 
+MAX_CHANGES = 20
+
+
 @transaction.atomic
-def _store(account, chats):
+def _store(account, chats, changes=None):
     now = timezone.now()
     rows = list(Conversation.objects.filter(account=account))
     known = {c.handle: c for c in rows}
@@ -230,6 +241,15 @@ def _store(account, chats):
         uid = clean_uid(chat.uid)
         days = streak.parse_badge(chat.streak_badge)
         old = _match(known, by_uid, chat, uid)
+        if (
+            changes is not None
+            and len(changes) < MAX_CHANGES
+            and old is not None
+            and old.name
+            and chat.name
+            and old.name != chat.name
+        ):
+            changes.append({"from": old.name[:200], "to": chat.name[:200]})
         manual = bool(old and old.streak_manual)
         if days:
             manual = False  # TikTok's own badge wins over the owner's number
@@ -280,33 +300,58 @@ def _store(account, chats):
     return len(chats)
 
 
+def _identifying(shared, url):
+    """The picture file of `url`, or "" when there is none or 3+ chats of the
+    account share it (TikTok's default picture is not evidence of anything)."""
+    file = picture_file(url)
+    return file if file and shared[file] <= 2 else ""
+
+
+def _picture_counts(account):
+    return Counter(
+        picture_file(url)
+        for url in account.conversations.exclude(avatar_url="").values_list(
+            "avatar_url", flat=True
+        )
+    )
+
+
+def ids_compatible(a, b):
+    """False when both chats have a TikTok number and the numbers differ."""
+    return not (a.tiktok_id and b.tiktok_id and a.tiktok_id != b.tiktok_id)
+
+
+def _look_alikes(shared, chat, pool):
+    """The chats in `pool` that may be the same person as `chat`: those with the
+    same identifying picture file, and only when none has, those with the same
+    non-empty last message. Chats whose TikTok numbers differ never match."""
+    ok = [c for c in pool if ids_compatible(chat, c)]
+    picture = _identifying(shared, chat.avatar_url)
+    by_picture = [c for c in ok if picture and picture == picture_file(c.avatar_url)]
+    if by_picture:
+        return by_picture
+    return [c for c in ok if chat.preview and c.preview == chat.preview]
+
+
 def suggest_renames(account, now, created):
     """Point each chat first seen in this read (`created`) at the one older chat it
-    may be a rename of, when exactly one gone-missing chat has the same picture
-    file or the same last message, and that chat is claimed by only this one.
-    Chats whose TikTok numbers differ are different people. Nothing is merged:
-    the owner confirms on the Streaks page."""
+    may be a rename of. The picture decides: exactly one gone-missing chat with
+    the same picture file wins, and the last message is used only when no gone
+    chat shares the picture. A picture that 3+ chats of the account share is not
+    evidence. The older chat must be claimed by only this one new chat, and chats
+    whose TikTok numbers differ are different people. Nothing is merged: the owner
+    confirms on the dashboard."""
     account.conversations.filter(rename_of__seen_at=now).update(rename_of=None)
     if not created:
         return
     gone = list(account.conversations.filter(removed=False, seen_at__lt=now))
     gone = [c for c in gone if not not_a_chat(c.handle)]
     fresh = list(account.conversations.filter(pk__in=created))
-
-    def same(old, new):
-        if old.tiktok_id and new.tiktok_id and old.tiktok_id != new.tiktok_id:
-            return False
-        picture = picture_file(new.avatar_url)
-        return bool(
-            (picture and picture == picture_file(old.avatar_url))
-            or (new.preview and new.preview == old.preview)
-        )
-
-    matches = {new.pk: [old for old in gone if same(old, new)] for new in fresh}
-    claims = {}
-    for found in matches.values():
-        for old in found:
-            claims[old.pk] = claims.get(old.pk, 0) + 1
+    shared = _picture_counts(account)
+    matches = {}
+    for new in fresh:
+        matches[new.pk] = _look_alikes(shared, new, gone)
+    claims = Counter(old.pk for found in matches.values() for old in found)
     for new in fresh:
         found = matches[new.pk]
         if len(found) == 1 and claims[found[0].pk] == 1:
@@ -316,11 +361,77 @@ def suggest_renames(account, now, created):
 
 def rename_suggestions(account):
     """New chats that may be an older chat under a new name, for the owner to
-    confirm: [(older chat, new chat)]."""
+    confirm: [(older chat, new chat)], the longest streak first. Each new chat
+    gets `rename_reason`: "picture" when both have the same picture, else
+    "message"."""
     new = account.conversations.filter(
         removed=False, rename_of__isnull=False, rename_of__removed=False
     ).select_related("rename_of")
-    return [(chat.rename_of, chat) for chat in new]
+    shared = _picture_counts(account)
+    pairs = []
+    for chat in new:
+        old = chat.rename_of
+        file = _identifying(shared, chat.avatar_url)
+        same = bool(file) and file == picture_file(old.avatar_url)
+        chat.rename_reason = "picture" if same else "message"
+        pairs.append((old, chat))
+    pairs.sort(key=lambda p: (-p[0].streak_days, p[1].pk))
+    return pairs
+
+
+MAX_MISSING = 20
+MAX_CANDIDATES = 3
+
+
+@transaction.atomic
+def not_found_candidates(account, handles):
+    """For the streak chats Send now could not find in TikTok's inbox (`handles`),
+    the other chats they may have become: [(missing chat, [candidates])], the
+    longest streak first, at most 20 chats and 3 candidates each.
+
+    Only the account's own non-removed chats with a streak count; other handles
+    are ignored. A candidate is another own chat (never a missing one) with the
+    same identifying picture file, and only when none has, the same non-empty last
+    message. Chats whose TikTok numbers differ are different people. When a
+    missing chat has exactly one candidate that is a new chat with no streak, no
+    suggestion yet, and no other missing chat claims it, it is suggested as a
+    rename so the dashboard asks the owner, but only for a missing chat the latest
+    read did not list (`seen_at` older than `account.checked_at`, which `_store`
+    sets to the read time). Nothing is merged here."""
+    handles = [h for h in handles if isinstance(h, str)]
+    missing = list(
+        account.conversations.filter(
+            removed=False, streak_days__gt=0, handle__in=handles
+        ).order_by("-streak_days", "pk")[:MAX_MISSING]
+    )
+    if not missing:
+        return []
+    skip = {m.pk for m in missing}
+    others = [
+        c
+        for c in account.conversations.filter(removed=False).exclude(pk__in=skip)
+        if not not_a_chat(c.handle)
+    ]
+    shared = _picture_counts(account)
+    found = {m.pk: _look_alikes(shared, m, others) for m in missing}
+    claims = Counter(c.pk for cands in found.values() for c in cands)
+    for m in missing:
+        cands = found[m.pk]
+        if len(cands) != 1:
+            continue
+        only = cands[0]
+        # A chat the latest read still listed is not gone: no suggestion for it.
+        gone = account.checked_at is not None and m.seen_at < account.checked_at
+        if (
+            gone
+            and only.is_new
+            and only.streak_days == 0
+            and only.rename_of_id is None
+            and claims[only.pk] == 1
+        ):
+            only.rename_of = m
+            only.save(update_fields=["rename_of"])
+    return [(m, found[m.pk][:MAX_CANDIDATES]) for m in missing]
 
 
 @transaction.atomic
@@ -336,11 +447,11 @@ def confirm_rename(account, pk):
 
 def dismiss_rename(account, pk):
     """The owner says it is not the same chat. Returns True if a suggestion was
-    cleared. The pair is not suggested again: only chats first seen in a read
-    are matched."""
+    cleared. The pair is not suggested again: the chat stops being new, and only
+    new chats are matched."""
     return (
         account.conversations.filter(pk=pk, rename_of__isnull=False).update(
-            rename_of=None
+            rename_of=None, is_new=False
         )
         > 0
     )
@@ -420,17 +531,50 @@ def set_streak_days(account, pk, raw):
     return chat
 
 
+USERNAME = re.compile(r"[A-Za-z0-9_.]{2,24}")
+
+
+def sync_label(account, raw, raw_chats):
+    """Name the account after the TikTok @name the helper read while signed in.
+    Returns True if the label changed. Nothing changes when `raw` is not a valid
+    username, equals the handle of a chat in this read (a contact's link read by
+    mistake), or is already the label of another of the owner's accounts."""
+    if not isinstance(raw, str):
+        return False
+    name = raw.strip()
+    name = name[1:] if name.startswith("@") else name
+    if not USERNAME.fullmatch(name):
+        return False
+    label = f"@{name}"
+    key = label.casefold()
+    for item in raw_chats if isinstance(raw_chats, list) else []:
+        handle = item.get("handle") if isinstance(item, dict) else None
+        if isinstance(handle, str) and handle.strip().casefold() == key:
+            return False
+    taken = (
+        TikTokAccount.objects.filter(owner=account.owner)
+        .exclude(pk=account.pk)
+        .values_list("label", flat=True)
+    )
+    if any(other.casefold() == key for other in taken) or account.label == label:
+        return False
+    account.label = label
+    account.save(update_fields=["label"])
+    return True
+
+
 MAX_IMPORT = 1000
 
 
-def import_chats(account, raw):
+def import_chats(account, raw, changes=None):
     """Store the chat list the laptop helper read from TikTok's Messages page.
 
     `raw` is a list of {handle, name, preview, avatar}; `avatar` is optional and
     dropped unless it is an https link on a TikTok image host. Anything else is
     refused with a ValueError (text safe to show). The page shows no streaks, so
     none are set here; the owner ticks them on the next page. Returns the number
-    of chats.
+    of chats. `changes`, if given, collects {"from", "to"} for each known chat whose
+    display name changed (at most 20).
     """
     if not isinstance(raw, list) or not raw:
         raise ValueError("No chats came back from TikTok.")
@@ -463,7 +607,7 @@ def import_chats(account, raw):
         )
     if not chats:
         raise ValueError("No chats came back from TikTok.")
-    count = _store(account, chats)
+    count = _store(account, chats, changes)
     account.connected_at = timezone.now()
     account.save(update_fields=["connected_at"])
     return count

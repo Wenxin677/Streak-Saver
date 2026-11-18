@@ -106,17 +106,20 @@ def import_chat_list(request):
     except ValueError:
         return JsonResponse({"error": "Bad request."}, status=400)
     account = services.account_named_in(request, data)
+    chats = data.get("chats") if isinstance(data, dict) else None
+    changed = []
     try:
-        count = services.import_chats(
-            account, data.get("chats") if isinstance(data, dict) else None
-        )
+        count = services.import_chats(account, chats, changed)
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
+    services.sync_label(account, data.get("me"), chats)
     return JsonResponse(
         {
             "count": count,
             "new": services.new_chat_count(account),
             "next": reverse("inbox:edit"),
+            "renames": len(services.rename_suggestions(account)),
+            "changed": changed,
         }
     )
 
@@ -138,6 +141,8 @@ def remove_chat(request, pk):
 
 def _back_to_list(request):
     tab = request.POST.get("tab")
+    if request.POST.get("back") == "home":
+        return redirect("home")
     url = reverse("inbox:inbox")
     return redirect(f"{url}?tab={tab}" if tab in ("all", "other") else url)
 
@@ -207,7 +212,7 @@ def record_laptop_sends(request):
         data = None
     account = services.account_named_in(request, data)
     lists = (
-        [_string_list(data.get(k, [])) for k in ("sent", "emoji", "failed")]
+        [_string_list(data.get(k, [])) for k in ("sent", "emoji", "failed", "missing")]
         if (isinstance(data, dict))
         else [None]
     )
@@ -215,7 +220,7 @@ def record_laptop_sends(request):
         return JsonResponse({"error": "Bad request."}, status=400)
     schedule = streak_services.schedule_for(account)
     day = streak_services.local_now(schedule).date()
-    made = streak_services.record_laptop_sends(account, day, *lists)
+    made = streak_services.record_laptop_sends(account, day, *lists[:3])
     # The names of the chats that were not sent, for the page to show. Only this
     # account's own chats; the page has no names for chats it does not list.
     named = dict(
@@ -224,7 +229,17 @@ def record_laptop_sends(request):
         )
     )
     failed_names = [named[h] for h in dict.fromkeys(lists[2]) if h in named]
-    return JsonResponse({"count": made, "failed_names": failed_names})
+    missing = [
+        {
+            "pk": chat.pk,
+            "name": chat.name,
+            "candidates": [{"pk": c.pk, "name": c.name} for c in candidates],
+        }
+        for chat, candidates in services.not_found_candidates(account, lists[3])
+    ]
+    return JsonResponse(
+        {"count": made, "failed_names": failed_names, "missing": missing}
+    )
 
 
 def _helper_command(request):

@@ -1,5 +1,6 @@
 import json
 import threading
+from unittest import mock
 
 from laptop import scan
 from laptop.test_helper import (
@@ -14,8 +15,9 @@ CHATS = [{"handle": "@mia", "name": "Mia", "preview": "hi"}]
 
 
 class FakeScan:
-    def __init__(self, chats=None, error=None, hold=False):
+    def __init__(self, chats=None, error=None, hold=False, found=None):
         self.chats = CHATS if chats is None else chats
+        self.found_n = found
         self.error = error
         self.started = threading.Event()
         self.release = threading.Event()
@@ -23,13 +25,21 @@ class FakeScan:
             self.release.set()
 
     def __call__(
-        self, should_stop, say, profile="", background=False, reopen_to_sign_in=False
+        self,
+        should_stop,
+        say,
+        profile="",
+        background=False,
+        reopen_to_sign_in=False,
+        found=None,
     ):
         self.should_stop = should_stop
         self.profile = profile
         self.background = background
         self.reopen = reopen_to_sign_in
         say("login")
+        if found and self.found_n is not None:
+            found(self.found_n)
         self.started.set()
         self.release.wait(5)
         if self.error:
@@ -58,8 +68,65 @@ class ScanTests(CoreCase):
         state = self.call("GET", "/scan").body
         self.assertEqual(
             state,
-            {"running": False, "phase": "done", "chats": CHATS, "problem": ""},
+            {
+                "running": False,
+                "phase": "done",
+                "chats": CHATS,
+                "problem": "",
+                "found": 1,
+                "me": "",
+            },
         )
+
+    def test_scan_state_has_found_while_running_and_after(self):
+        self.make_scan(FakeScan(hold=True, found=7))
+        self.call("POST", "/scan")
+        self.fake.started.wait(5)
+        state = self.call("GET", "/scan").body
+        self.assertEqual((state["running"], state["found"]), (True, 7))
+        self.assertIsInstance(state["found"], int)
+        self.fake.release.set()
+        self.core.wait(5)
+        self.assertEqual(self.call("GET", "/scan").body["found"], len(CHATS))
+
+    def test_scan_state_has_me_after_done_and_it_is_not_in_stats(self):
+        self.make_scan()
+        stats = {"rows": 1, "chats": 1, "me": "mia_x"}
+        with mock.patch.dict(scan.LAST_STATS, stats, clear=True):
+            self.call("POST", "/scan")
+            self.core.wait(5)
+        state = self.call("GET", "/scan").body
+        self.assertEqual(state["me"], "mia_x")
+        self.assertNotIn("me", state["stats"])
+
+    def test_a_bad_me_from_the_reader_is_dropped(self):
+        for bad in ("<script>", "a", "x" * 25, 5, None):
+            with self.subTest(bad=bad):
+                self.make_scan()
+                with mock.patch.dict(
+                    scan.LAST_STATS, {"rows": 1, "me": bad}, clear=True
+                ):
+                    self.call("POST", "/scan")
+                    self.core.wait(5)
+                self.assertEqual(self.call("GET", "/scan").body["me"], "")
+
+    def test_a_failed_read_has_no_me(self):
+        self.make_scan(FakeScan(error=scan.ScanError("no")))
+        with mock.patch.dict(scan.LAST_STATS, {"me": "stale_x"}, clear=True):
+            self.call("POST", "/scan")
+            self.core.wait(5)
+        self.assertEqual(self.call("GET", "/scan").body["me"], "")
+
+    def test_before_any_scan_the_old_keys_are_returned(self):
+        self.make_scan()
+        self.assertEqual(
+            self.call("GET", "/scan").body,
+            {"running": False, "phase": "", "chats": None, "problem": ""},
+        )
+
+    def test_status_version_is_21(self):
+        self.make_scan()
+        self.assertEqual(self.call("GET", "/status").body["version"], 21)
 
     def test_the_phase_is_visible_while_running(self):
         self.make_scan(FakeScan(hold=True))
@@ -196,6 +263,7 @@ class FakeSend:
             "sent": ["@mia"],
             "emoji": ["@sam"],
             "failed": ["@zed"],
+            "missing": ["@zed"],
             "problem": "",
         }
         self.error = error
@@ -234,7 +302,22 @@ class SendByHandlesTests(CoreCase):
         self.assertEqual(last["sent_handles"], ["@mia"])
         self.assertEqual(last["emoji_handles"], ["@sam"])
         self.assertEqual(last["failed_handles"], ["@zed"])
+        self.assertEqual(last["missing_handles"], ["@zed"])
         self.assertEqual(self.fake.calls, [(False, ["@mia", "@sam", "@zed"])])
+
+    def test_result_has_missing_handles(self):
+        self.make_send(FakeSend({"sent": [], "emoji": [], "failed": [], "problem": ""}))
+        self.run_handles(["@mia"])
+        self.core.wait(5)
+        self.assertEqual(self.call("GET", "/result").body["missing_handles"], [])
+
+    def test_the_send_line_has_counts_and_no_names(self):
+        self.make_send()
+        with mock.patch("builtins.print") as printed:
+            self.run_handles(["@mia", "@sam", "@zed"])
+            self.core.wait(5)
+        line = printed.call_args.args[0]
+        self.assertRegex(line, r"^Nyro sent 2 of 3 chats in \d+ s$")
 
     def test_status_reports_how_far_a_send_is_while_it_runs(self):
         release = threading.Event()

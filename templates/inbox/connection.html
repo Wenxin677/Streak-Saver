@@ -152,9 +152,9 @@
               <form method="post" action="{% url 'inbox:account_add' %}" class="set-card set-add">
                 {% csrf_token %}
                 <label class="set-card-title" for="account-label">Add another account</label>
-                <p class="set-meta">Give it a name (TikTok's page does not tell us the real one), then press Connect under Nyro and sign in to that account in the window that opens. Needs Nyro version 4 or later: press Check Nyro if unsure.</p>
+                <p class="set-meta">Leave the name empty: after you Connect, Nyro names it after your TikTok @name. Then press Connect under Nyro and sign in to that account in the window that opens. Needs Nyro version 4 or later: press Check Nyro if unsure.</p>
                 <div class="set-actions">
-                  <input id="account-label" name="label" class="set-input" maxlength="60" required placeholder="For example: Second account" autocomplete="off">
+                  <input id="account-label" name="label" class="set-input" maxlength="60" placeholder="Optional: Nyro fills in your TikTok @name" autocomplete="off">
                   <button type="submit" class="set-btn set-btn-primary">Add</button>
                 </div>
               </form>
