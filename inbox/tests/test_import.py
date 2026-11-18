@@ -129,7 +129,14 @@ class ImportViewTests(TestCase):
         self.client.login(username="ana", password=PASSWORD)
         response = self.post({"chats": CHATS})
         self.assertEqual(
-            response.json(), {"count": 2, "new": 0, "next": reverse("inbox:edit")}
+            response.json(),
+            {
+                "count": 2,
+                "new": 0,
+                "next": reverse("inbox:edit"),
+                "renames": 0,
+                "changed": [],
+            },
         )
 
     def test_refuses_bad_input_without_saving(self):
@@ -230,7 +237,9 @@ class RecordLaptopSendsTests(TestCase):
 
     def test_logs_each_result_and_it_shows_as_sent_today(self):
         response = self.post({"sent": ["@mia"], "emoji": ["@sam"], "failed": []})
-        self.assertEqual(response.json(), {"count": 2, "failed_names": []})
+        self.assertEqual(
+            response.json(), {"count": 2, "failed_names": [], "missing": []}
+        )
         statuses = dict(self.Send.objects.values_list("conversation__handle", "status"))
         self.assertEqual(statuses, {"@mia": "sent", "@sam": "sent_emoji"})
         page = self.client.get(reverse("inbox:inbox")).content.decode()
@@ -248,7 +257,7 @@ class RecordLaptopSendsTests(TestCase):
         services.import_chats(other, [{"handle": "@zed", "name": "Zed"}])
         self.assertEqual(
             self.post({"sent": ["@zed", "@nobody"], "failed": ["@zed"]}).json(),
-            {"count": 0, "failed_names": []},
+            {"count": 0, "failed_names": [], "missing": []},
         )
         for bad in ({"sent": "x"}, {"sent": [1]}, [1], {"emoji": [None]}):
             with self.subTest(bad=bad):
@@ -257,10 +266,88 @@ class RecordLaptopSendsTests(TestCase):
 
     def test_the_chats_not_sent_come_back_by_name(self):
         response = self.post({"sent": ["@sam"], "failed": ["@mia", "@nobody"]})
-        self.assertEqual(response.json(), {"count": 2, "failed_names": ["Mia"]})
+        self.assertEqual(
+            response.json(), {"count": 2, "failed_names": ["Mia"], "missing": []}
+        )
 
     def test_needs_login_and_post(self):
         self.client.logout()
         self.assertEqual(self.post({"sent": []}).status_code, 302)
         self.client.force_login(self.account.owner)
         self.assertEqual(self.client.get(self.url).status_code, 405)
+
+
+class ReadReplyTests(TestCase):
+    """What the import reply says about renames, and the label sync."""
+
+    def setUp(self):
+        self.account = make_account("ana", connected=False)
+        self.client.force_login(self.account.owner)
+        self.url = reverse("inbox:import")
+
+    def post(self, chats, **extra):
+        return self.client.post(
+            self.url,
+            json.dumps({"chats": chats, **extra}),
+            content_type="application/json",
+        )
+
+    def label(self):
+        self.account.refresh_from_db()
+        return self.account.label
+
+    def test_a_renamed_display_name_on_a_known_handle_is_reported_in_changed(self):
+        self.post([{"handle": "@mia", "name": "Mia"}])
+        reply = self.post([{"handle": "@mia", "name": "Mia R"}]).json()
+        self.assertEqual(reply["changed"], [{"from": "Mia", "to": "Mia R"}])
+        self.assertEqual(reply["renames"], 0)
+
+    def test_changed_is_capped_at_20(self):
+        names = [{"handle": f"@c{n}", "name": f"A{n}"} for n in range(30)]
+        self.post(names)
+        again = [{"handle": f"@c{n}", "name": f"B{n}"} for n in range(30)]
+        self.assertEqual(len(self.post(again).json()["changed"]), 20)
+
+    def test_the_reply_counts_open_rename_suggestions(self):
+        self.post([{"handle": "Mia", "name": "Mia", "preview": "see you at 8"}])
+        reply = self.post(
+            [{"handle": "Mia R", "name": "Mia R", "preview": "see you at 8"}]
+        ).json()
+        self.assertEqual(reply["renames"], 1)
+
+    def test_me_sets_the_label_to_the_at_name(self):
+        self.post(CHATS, me="ana_tt")
+        self.assertEqual(self.label(), "@ana_tt")
+
+    def test_me_is_synced_again_when_it_changes(self):
+        self.post(CHATS, me="@first.one")
+        self.post(CHATS, me="second_one")
+        self.assertEqual(self.label(), "@second_one")
+
+    def test_an_invalid_me_leaves_the_label(self):
+        for bad in (None, 5, "a", "x" * 25, "@bad name", "<script>", ["x"], ""):
+            with self.subTest(me=bad):
+                self.post(CHATS, me=bad)
+                self.assertEqual(self.label(), "Main")
+
+    def test_me_equal_to_a_chat_handle_is_ignored(self):
+        self.post(CHATS, me="mia")
+        self.assertEqual(self.label(), "Main")
+
+    def test_me_taken_by_another_account_is_ignored(self):
+        other = services.add_account(self.account.owner, "@Taken")
+        self.post(CHATS, me="taken")
+        self.assertEqual(self.label(), "Main")
+        self.assertEqual(other.label, "@Taken")
+
+    def test_a_failed_import_does_not_touch_the_label(self):
+        response = self.post([], me="ana_tt")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.label(), "Main")
+
+    def test_me_for_another_owners_account_cannot_be_set(self):
+        other = make_account("bo", connected=False)
+        self.post(CHATS, me="ana_tt", account=other.pk)
+        other.refresh_from_db()
+        self.assertEqual(other.label, "Main")
+        self.assertEqual(self.label(), "@ana_tt")

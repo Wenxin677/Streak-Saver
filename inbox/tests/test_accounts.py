@@ -61,7 +61,7 @@ class AccountTests(TestCase):
         self.assertNotEqual(self.first.pk, self.second().pk)
 
     def test_names_are_checked(self):
-        for bad in ("", "   ", "x" * 61):
+        for bad in ("x" * 61,):
             self.add(bad)
         self.add("Second")
         self.add("second")  # same name, any case
@@ -173,4 +173,18 @@ class ImportTargetTests(TestCase):
             "inbox:record_sends",
             {"account": self.first.pk, "sent": ["@mia"], "emoji": [], "failed": []},
         )
-        self.assertEqual(response.json(), {"count": 1, "failed_names": []})
+        self.assertEqual(
+            response.json(), {"count": 1, "failed_names": [], "missing": []}
+        )
+
+
+class BlankLabelTests(TestCase):
+    def setUp(self):
+        self.user = make_account("ana").owner
+
+    def test_a_blank_label_becomes_account_n(self):
+        self.assertEqual(services.add_account(self.user, "  ").label, "Account 2")
+
+    def test_account_n_skips_names_in_use(self):
+        services.add_account(self.user, "account 2")
+        self.assertEqual(services.add_account(self.user, "").label, "Account 3")

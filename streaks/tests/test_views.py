@@ -300,3 +300,73 @@ class PetLockTests(TestCase):
         open_ = self.home().content.decode()
         self.assertNotIn("aria-disabled", open_)
         self.assertIn('data-pet-act="wave"', open_)
+
+
+class RenameCardTests(TestCase):
+    def setUp(self):
+        self.account = make_account("ana")
+        self.client.login(username="ana", password=PASSWORD)
+        seed(self.account, [chat("@mia", 9, name="Mia"), chat("@sam")])
+        self.account.conversations.filter(handle="@mia").update(streak_manual=True)
+        seed(self.account, [chat("@mia2", name="Mia R"), chat("@sam")])
+        self.new = self.account.conversations.get(handle="@mia2")
+        self.old = self.account.conversations.get(handle="@mia")
+        self.new.rename_of = self.old
+        self.new.save()
+
+    def test_the_dashboard_shows_the_rename_card_instead_of_next_up(self):
+        page = self.client.get(reverse("home"))
+        self.assertContains(page, "Same person?")
+        self.assertContains(page, "Is Mia R the same person as Mia?")
+        self.assertContains(page, "9 day streak moves over")
+        self.assertNotContains(page, 'id="next-h"')
+
+    def test_the_rename_card_posts_back_home(self):
+        body = self.client.get(reverse("home")).content.decode()
+        self.assertEqual(body.count('name="back" value="home"'), 2)
+        self.assertIn(reverse("inbox:confirm_rename", args=[self.new.pk]), body)
+
+    def test_yes_merges_and_returns_to_the_dashboard(self):
+        resp = self.client.post(
+            reverse("inbox:confirm_rename", args=[self.new.pk]), {"back": "home"}
+        )
+        self.assertRedirects(resp, reverse("home"), fetch_redirect_response=False)
+        kept = self.account.conversations.get(pk=self.old.pk)
+        self.assertEqual((kept.handle, kept.streak_days), ("@mia2", 9))
+
+    def test_no_dismisses_and_shows_next_up_again(self):
+        resp = self.client.post(
+            reverse("inbox:dismiss_rename", args=[self.new.pk]), {"back": "home"}
+        )
+        self.assertRedirects(resp, reverse("home"), fetch_redirect_response=False)
+        page = self.client.get(reverse("home"))
+        self.assertNotContains(page, "Same person?")
+        self.assertContains(page, 'id="next-h"')
+
+    def test_next_up_is_unchanged_without_suggestions(self):
+        self.new.rename_of = None
+        self.new.save()
+        page = self.client.get(reverse("home"))
+        self.assertEqual(page.context["renames"], [])
+        self.assertContains(page, 'id="next-h"')
+
+    def test_the_read_progress_bar_is_on_a_linked_dashboard_only(self):
+        self.assertContains(self.client.get(reverse("home")), "data-read-progress ")
+        make_account("bo", connected=False)
+        self.client.login(username="bo", password=PASSWORD)
+        self.assertNotContains(self.client.get(reverse("home")), "data-read-progress")
+
+    def test_back_other_than_home_is_ignored(self):
+        for back in ("https://evil.example/", "/home/", "HOME"):
+            resp = self.client.post(
+                reverse("inbox:dismiss_rename", args=[self.new.pk]), {"back": back}
+            )
+            self.assertEqual(resp.url, reverse("inbox:inbox"))
+            self.new.rename_of = self.old
+            self.new.save()
+
+    def test_the_names_are_escaped(self):
+        self.new.name = "<b>x</b>"
+        self.new.save()
+        page = self.client.get(reverse("home"))
+        self.assertNotContains(page, "<b>x</b>")

@@ -42,6 +42,7 @@
     </section>
 
     <div class="dash-side">
+      {% if account.linked %}<div class="read-progress" data-read-progress data-known="{{ chat_count }}" hidden role="status" aria-live="polite"><p class="read-progress-line"><span data-read-progress-text>Nyro is reading your chats&hellip;</span><b data-read-progress-count></b></p><progress max="100" aria-label="Nyro is reading your chats" data-read-progress-bar></progress></div>{% endif %}
       <section class="today rise" aria-labelledby="today-h">
         <h2 id="today-h">Today <span class="today-date">{{ today|date:"D j M" }}{% if tiktok_account_count > 1 %} &middot; {{ account.label }}{% endif %}</span></h2>
         {% if total %}
@@ -63,7 +64,26 @@
         {% endif %}
       </section>
 
-      {% if account.linked and next_up %}
+      {% if account.linked and renames %}
+        {% with pair=renames.0 %}{% with old=pair.0 new=pair.1 %}
+        <section class="next rename rise" aria-labelledby="rename-h">
+          <h2 id="rename-h" class="sec">Same person?</h2>
+          <div class="rename-card">
+            <span class="avatar" aria-hidden="true">{{ old.name|slice:":1" }}{% if old.avatar_url %}<img src="{{ old.avatar_url }}" alt="" width="56" height="56" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
+            <span class="rename-old">{{ old.name }}</span>
+            <span class="rename-arrow" aria-hidden="true">&rarr;</span>
+            <span class="avatar" aria-hidden="true">{{ new.name|slice:":1" }}{% if new.avatar_url %}<img src="{{ new.avatar_url }}" alt="" width="56" height="56" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
+            <span class="rename-new">{{ new.name }}</span>
+          </div>
+          <p class="rename-ask">Is {{ new.name }} the same person as {{ old.name }}? Same {% if new.rename_reason == "picture" %}profile picture{% else %}last message{% endif %}, new name.{% if old.streak_days %} Their {{ old.streak_days }} day streak moves over.{% endif %}</p>
+          <div class="rename-actions">
+            <form method="post" action="{% url 'inbox:confirm_rename' new.pk %}">{% csrf_token %}<input type="hidden" name="back" value="home"><button type="submit" class="btn sm">Yes, same person</button></form>
+            <form method="post" action="{% url 'inbox:dismiss_rename' new.pk %}">{% csrf_token %}<input type="hidden" name="back" value="home"><button type="submit" class="btn sm line">No</button></form>
+          </div>
+          {% if rename_more %}<a class="more" href="{% url 'inbox:inbox' %}">{{ rename_more }} more to check</a>{% endif %}
+        </section>
+        {% endwith %}{% endwith %}
+      {% elif account.linked and next_up %}
         <section class="next rise" aria-labelledby="next-h">
           <h2 id="next-h" class="sec">Next up</h2>
           <a class="next-card" href="{% url 'inbox:inbox' %}">
