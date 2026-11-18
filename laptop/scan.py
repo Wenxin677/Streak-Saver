@@ -396,45 +396,72 @@ def _snapshot(rows):
     return [(key, row) for key, row, _ in _snapshot_indexed(rows)]
 
 
-def read_chats(page, sel, ids=None):
+def read_chats(page, sel, ids=None, found=None):
     """Every chat on an open Messages page.
 
     The rows on screen are read after every scroll step and kept by chat key, so
     chats are not lost if TikTok removes rows that have scrolled out of view.
+    `found(n)`, if given, is called after every round with how many chats are
+    kept so far (the page's progress bar).
     """
-    found = {}
+    seen = {}
     still = rounds = skipped = 0
     stop = "rounds"
     patient = True
     while rounds < MAX_ROUNDS:
         rounds += 1
-        before = len(found)
+        before = len(seen)
         rows, settled = _read_settled(page, sel, patient)
         patient = patient and settled
         skipped = max(skipped, sum(1 for r in rows if not _row_key(r)))
         for key, row in _snapshot(rows):
-            if key not in found:
-                found[key] = {**row, "key": key}
-        if len(found) >= MAX_CHATS:
+            if key not in seen:
+                seen[key] = {**row, "key": key}
+        if found:
+            found(len(seen))
+        if len(seen) >= MAX_CHATS:
             stop = "limit"
             break
-        still = 0 if len(found) > before else still + 1
+        still = 0 if len(seen) > before else still + 1
         if still >= STALL_ROUNDS:
             stop = "end"
             break
         _scroll_once(page, sel)
-    chats = chats_from_rows(list(found.values())[:MAX_CHATS], ids)
+    chats = chats_from_rows(list(seen.values())[:MAX_CHATS], ids)
     LAST_STATS.clear()
     LAST_STATS.update(
-        rows=len(found),
+        rows=len(seen),
         chats=len(chats),
-        same_name=sum(1 for k in found if "#" in k),
+        same_name=sum(1 for k in seen if "#" in k),
         skipped=skipped,
         ids=sum(1 for c in chats if c["uid"]),
         rounds=rounds,
         stop=stop,
     )
     return chats
+
+
+# TikTok usernames: 2 to 24 letters, digits, "_" and ".".
+USERNAME = re.compile(r"[A-Za-z0-9_.]{2,24}")
+
+
+def read_me(page, sel):
+    """The signed-in account's own TikTok username (no "@"), or "".
+
+    Read from the page's own navigation link, never from a chat row. The value
+    comes from the page, so it is checked again here. A selectors file without
+    READ_ME, a page without the link, or any error gives "": the site then
+    leaves the account's name alone."""
+    script = getattr(sel, "READ_ME", None)
+    if not script:
+        return ""
+    try:
+        value = page.evaluate(
+            script, [getattr(sel, "OWN_PROFILE_LINK", ""), sel.CHAT_ROW]
+        )
+    except Exception:  # noqa: BLE001 - the name is optional
+        return ""
+    return value if isinstance(value, str) and USERNAME.fullmatch(value) else ""
 
 
 # A background window is a normal (not headless) browser window placed far off
@@ -516,6 +543,7 @@ def scan(
     reopen_to_sign_in=False,
     selectors=None,
     launcher=launch,
+    found=None,
 ):
     """Open TikTok in a browser window and return the chat list.
 
@@ -536,6 +564,7 @@ def scan(
                 abort_if_signed_out=True,
                 selectors=selectors,
                 launcher=launcher,
+                found=found,
             )
         except SignInNeeded:
             say("login")
@@ -546,6 +575,7 @@ def scan(
         background=background and not reopen_to_sign_in,
         selectors=selectors,
         launcher=launcher,
+        found=found,
     )
 
 
@@ -558,6 +588,7 @@ def _scan_once(
     abort_if_signed_out=False,
     selectors=None,
     launcher=launch,
+    found=None,
 ):
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
     from playwright.sync_api import sync_playwright  # noqa: PLC0415
@@ -592,7 +623,8 @@ def _scan_once(
                 ).first.wait_for(timeout=PAGE_WAIT_MS)
             except PlaywrightError:  # the read below reports an empty list
                 pass
-            chats = read_chats(page, sel, collector.ids)
+            chats = read_chats(page, sel, collector.ids, found)
+            LAST_STATS["me"] = read_me(page, sel)  # after: read_chats clears it
             if shape_file:
                 collector.write_shapes(shape_file)
         except PlaywrightError as exc:

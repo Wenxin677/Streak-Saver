@@ -1,6 +1,7 @@
 """The chat-list reader: the pure parts, and the page script in a real Chromium."""
 
 import unittest
+from unittest import mock
 
 from laptop import scan
 
@@ -66,7 +67,9 @@ class ReopenToSignInTests(unittest.TestCase):
             ),
             mock.patch.object(scan, "wait_for_chats", fake_wait),
             mock.patch.object(
-                scan, "read_chats", lambda page, s, ids=None: [{"name": "A"}]
+                scan,
+                "read_chats",
+                lambda page, s, ids=None, found=None: [{"name": "A"}],
             ),
         ):
             pw_mod.Error = type("Error", (Exception,), {})
@@ -605,3 +608,101 @@ class IdCollectorTests(unittest.TestCase):
         self.assertNotIn("123456", text)
         if os.name == "posix":
             self.assertEqual(mode, 0o600)
+
+
+def _page_run(html, action):
+    """Open `html` in a real Chromium and return action(page, selectors)."""
+    from playwright.sync_api import sync_playwright
+
+    sel = scan.load_selectors()
+    try:
+        with sync_playwright() as pw:
+            try:
+                browser = pw.chromium.launch()
+            except Exception:  # noqa: BLE001
+                browser = pw.chromium.launch(
+                    executable_path="/opt/pw-browsers/chromium"
+                )
+            try:
+                page = browser.new_page()
+                page.set_content(html)
+                return action(page, sel)
+            finally:
+                browser.close()
+    except Exception as exc:  # noqa: BLE001
+        raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
+
+
+class FoundCountTests(unittest.TestCase):
+    def test_read_chats_reports_the_count_found_after_each_round(self):
+        counts = []
+        with mock.patch.object(scan, "SCROLL_WAIT_MS", 50):
+            chats = _page_run(
+                LAZY_PAGE,
+                lambda page, sel: scan.read_chats(page, sel, None, counts.append),
+            )
+        self.assertGreater(len(counts), 1)
+        self.assertEqual(counts, sorted(counts))  # never goes down
+        self.assertTrue(all(isinstance(n, int) and n >= 0 for n in counts))
+        self.assertEqual(counts[-1], len(chats))
+
+
+OWN_PAGE = """
+<nav><a data-e2e="nav-profile" href="https://www.tiktok.com/@me_x.1">Profile</a></nav>
+<div data-e2e="chat-list">
+  <div data-e2e="chat-list-item"><a href="/@friend">x</a>
+    <span data-e2e="chat-nickname">Friend</span></div>
+</div>
+"""
+
+ROW_ONLY_PAGE = """
+<div data-e2e="chat-list">
+  <div data-e2e="chat-list-item"><a data-e2e="nav-profile" href="/@friend">x</a>
+    <span data-e2e="chat-nickname">Friend</span></div>
+</div>
+"""
+
+
+class OwnNameTests(unittest.TestCase):
+    def test_the_own_at_name_is_read_from_the_nav_link(self):
+        me = _page_run(OWN_PAGE, scan.read_me)
+        self.assertEqual(me, "me_x.1")
+
+    def test_a_relative_nav_link_works_too(self):
+        html = OWN_PAGE.replace("https://www.tiktok.com", "")
+        self.assertEqual(_page_run(html, scan.read_me), "me_x.1")
+
+    def test_a_contacts_link_in_a_chat_row_is_not_the_own_name(self):
+        self.assertEqual(_page_run(ROW_ONLY_PAGE, scan.read_me), "")
+
+    def test_a_bad_or_missing_own_link_gives_empty(self):
+        bad = (
+            '<a data-e2e="nav-profile" href="/@a">x</a>',  # too short
+            '<a data-e2e="nav-profile" href="/@' + "x" * 25 + '">x</a>',  # too long
+            '<a data-e2e="nav-profile" href="https://evil.example/@bob">x</a>',
+            '<a data-e2e="nav-profile" href="/foo">x</a>',
+            "<p>no link</p>",
+        )
+        for html in bad:
+            with self.subTest(html=html):
+                self.assertEqual(_page_run(html, scan.read_me), "")
+
+    def test_a_selectors_file_without_read_me_gives_empty(self):
+        import types
+
+        self.assertEqual(
+            scan.read_me(object(), types.SimpleNamespace(CHAT_ROW="x")), ""
+        )
+
+    def test_a_page_error_gives_empty_and_a_bad_value_is_dropped(self):
+        import types
+
+        sel = types.SimpleNamespace(READ_ME="x", OWN_PROFILE_LINK="a", CHAT_ROW="r")
+        boom = mock.MagicMock()
+        boom.evaluate.side_effect = RuntimeError("closed")
+        self.assertEqual(scan.read_me(boom, sel), "")
+        for value in ("<script>", "a" * 25, 7, None, "bad name"):
+            page = mock.MagicMock()
+            page.evaluate.return_value = value
+            with self.subTest(value=value):
+                self.assertEqual(scan.read_me(page, sel), "")
