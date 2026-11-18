@@ -123,6 +123,8 @@
   var deadline = 0;
 
   function paintRead() {
+    // The dashboard's Read now button waits while a read is going.
+    document.querySelectorAll("[data-read-now]").forEach(function (b) { b.disabled = busyRead || !!reading; });
     var panel = document.querySelector("[data-read-progress]");
     if (!panel) return;
     panel.hidden = !reading;
@@ -239,6 +241,16 @@
     });
   };
 
+  // The dashboard's Read now button (the page body is swapped, so listen on document).
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-read-now]");
+    if (!button || button.disabled) return;
+    var fail = function () { toast("Nyro could not start reading. Is Nyro running on your laptop? Check Settings.", true); paintRead(); };
+    window.nyroReadNow().then(function (started) {
+      if (started) paintRead(); else fail();
+    }, fail);
+    paintRead();
+  });
   call("GET", "/status").then(function (res) {
     var s = res.data;
     if (res.status !== 200 || !s) return;

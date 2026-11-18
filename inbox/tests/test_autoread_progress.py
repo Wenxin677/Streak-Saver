@@ -245,6 +245,36 @@ class ReadProgressTests(SimpleTestCase):
         self.assertFalse(got["hidden"])
         self.assertEqual(got["count"], "10 found")
 
+    def test_read_now_starts_a_read_and_waits_until_it_ends(self):
+        def check(page):
+            page.evaluate(
+                """() => {
+                  const b = document.createElement("button");
+                  b.setAttribute("data-read-now", "");
+                  document.body.appendChild(b);
+                }"""
+            )
+            page.click("[data-read-now]")
+            page.wait_for_timeout(100)
+            started = [
+                c
+                for c in calls(page)
+                if c["url"].endswith("/scan") and c["method"] == "POST"
+            ]
+            busy = page.is_disabled("[data-read-now]")
+            tick(page, 2)
+            return len(started), busy, page.is_disabled("[data-read-now]")
+
+        started, busy, after = run(
+            [reading(1), done()],
+            known=5,
+            storage={"autoReadAt1": "9999999999999"},  # no read by the clock
+            then=check,
+        )
+        self.assertEqual(started, 1)
+        self.assertTrue(busy)
+        self.assertFalse(after)
+
     def test_me_is_sent_with_the_import(self):
         def check(page):
             tick(page, 2)

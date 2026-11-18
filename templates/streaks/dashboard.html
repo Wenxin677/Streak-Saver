@@ -35,7 +35,7 @@
           </p>
         </div>
         <div class="pet-cta">
-          {% if account.linked %}{% include "streaks/_send_all.html" %}{% else %}<a href="{% url 'inbox:connection' %}" class="btn lg">Connect TikTok</a>{% endif %}
+          {% if account.linked %}{% include "streaks/_send_all.html" %}<button type="button" class="btn lg line" data-read-now>Read now</button>{% else %}<a href="{% url 'inbox:connection' %}" class="btn lg">Connect TikTok</a>{% endif %}
           <a href="{% url 'inbox:inbox' %}" class="btn lg line">See your streaks</a>
         </div>
       </div>
