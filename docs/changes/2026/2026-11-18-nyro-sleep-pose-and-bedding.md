@@ -27,3 +27,11 @@ Playwright Chromium on software GL, throwaway database, 1280x720 and 2x close-up
 ## Follow-ups
 - Not checked: a real GPU, a phone, frame time, level 4, the going-to-bed hop (the harness starts already asleep), and the pillow dent in bright light.
 - The lobe seams still read as quilting, and the cream edge is slightly pink in the dim room.
+
+## Second pass: a red fire blanket that covers Nyro's lower half
+Owner report: the blanket did not cover half of Nyro, and should be a red fire blanket.
+- **Coverage.** The tucked duvet lobes start at Nyro's middle, just below the chin, and run to about x -0.91 (short of the footboard at -0.80). They are thicker, so the mound tops out near y 0.66, below the head. The whole lower half and the tail are hidden, cold and warm. The flat (awake) values are unchanged.
+- **Colour.** The duvet and its hanging pleats are deep red; the turned-back first lobe is ember gold. In the quilt material (8) the red glows orange in wavy flame tongues towards the seams and edges, with sparse ember flecks, orange-gold stitching and orange hem piping. The knitted throw (10) is a dark neutral so it does not clash.
+- No new draw calls, instances, assets or dependencies.
+- Looked at on software GL: 2x close-ups cold and warm (heat 0.95), the 1x stage, the wake-up, the awake hop onto the bed. Reduced motion: two captures 3 s apart identical, asleep and awake. Console clean. `node --check`, 75 `streaks` tests and `ruff check .` pass.
+- Not checked: heat levels between 0 and 0.95, a real GPU or phone, frame time. The orange flame streaks on the mound and the ember edge by the chin were judged from screenshots only.

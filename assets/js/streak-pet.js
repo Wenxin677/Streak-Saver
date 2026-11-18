@@ -661,11 +661,19 @@
           c *= 1.0 + 0.07 * close * (sin(q.x * 140.0 + 6.0 * wr) * t * t * t + sin(q.y * 140.0 + 6.0 * wr) * edge * edge * edge);
           // The thread, in short stitches.
           float line = 1.0 - smoothstep(0.003, max(0.007, fine * 0.7), seam);
-          c = mix(c, v_col.rgb * 0.45, 0.5 * line * mix(1.0, step(0.35, fract(q.x * 40.0)), 0.6 * close));
+          // A fire blanket: the red cloth glows orange in tongues towards its seams and
+          // edges, with a few ember flecks, and is sewn with ember thread. The turned-back
+          // edge (already ember) keeps its own colour.
+          float red = 1.0 - step(0.5, v_col.g);
+          float tongue = 0.5 + 0.5 * sin(q.y * 34.0 + 5.0 * wr + 2.0 * sin(q.y * 11.0));
+          float flame = smoothstep(0.5, 1.0, edge * (0.55 + 0.6 * tongue) + (1.0 - t) * 0.35 * tongue);
+          float fleck = smoothstep(0.9, 0.97, noise(nq * vec2(46.0, 46.0) + 3.0));
+          c = mix(c, vec3(0.95, 0.42, 0.07), red * clamp(0.6 * flame + 0.35 * fleck * (1.0 - flame), 0.0, 0.7));
+          c = mix(c, mix(v_col.rgb * 0.45, vec3(0.95, 0.5, 0.12), red * 0.8), 0.5 * line * mix(1.0, step(0.35, fract(q.x * 40.0)), 0.6 * close));
           // The hem of a hanging lobe is rolled over a line of piping.
           float hem = hang * smoothstep(0.7, 0.76, e.y);
           puff += 0.008 * hem;
-          c = mix(c, v_col.rgb * 1.1 + 0.03, 0.7 * hang * (1.0 - smoothstep(0.02, 0.06, abs(e.y - 0.78))));
+          c = mix(c, mix(v_col.rgb * 1.1 + 0.03, vec3(1.0, 0.62, 0.18), red), 0.7 * hang * (1.0 - smoothstep(0.02, 0.06, abs(e.y - 0.78))));
           c *= (1.0 - 0.1 * hem) * (0.96 + 0.08 * grain);
         } else if (m == 9) {
           c *= 0.95 + 0.07 * grain;
@@ -754,9 +762,9 @@
   // In bed: where the feet go (the round end, on the pillows), how far Nyro leans over (nearly flat, the tip towards the foot of the bed), and how far it is lifted so its head rests in the top pillow.
   const BED = { x: -1.88, y: 0.46, z: -0.58, side: [-0.42, -0.5], lie: -1.75, raise: 0.65 };
   // The duvet's lobes, lying flat and then as the low mound over Nyro from the chin down: [where along the bed,
-  // half the width], twice, then how much thicker. The first lobe is the cream turned-back edge. After them the height of the middle, half the thickness, and how square.
+  // half the width], twice, then how much thicker. The first lobe is the ember turned-back edge. After them the height of the middle, half the thickness, and how square.
   const QUILT = {
-    lobes: [[-1.345, 0.052, -1.49, 0.075, 0.17], [-1.25, 0.095, -1.34, 0.145, 0.16], [-1.135, 0.095, -1.15, 0.16, 0.15], [-1.02, 0.095, -1.0, 0.12, 0.05]],
+    lobes: [[-1.345, 0.052, -1.66, 0.08, 0.2], [-1.25, 0.095, -1.5, 0.13, 0.22], [-1.135, 0.095, -1.27, 0.17, 0.22], [-1.02, 0.095, -1.05, 0.14, 0.12]],
     y: 0.435, r: 0.05, round: [0.75, 0.9],
   };
   // The upper pillow, under Nyro's head: the height of the middle of the pillow below it, half its thickness plump, and pressed down under the head.
@@ -911,7 +919,7 @@
     // The bedding, from the top layer down. On a piece of cloth "glow" tells it
     // from the next piece (and on one that hangs, where its pattern starts), and
     // "drive" 1 marks a piece that hangs.
-    const sheet = [0.9, 0.87, 0.8], teal = [0.3, 0.6, 0.64], cream = [0.98, 0.95, 0.86], ochre = [0.86, 0.56, 0.24];
+    const sheet = [0.9, 0.87, 0.8], fire = [0.66, 0.07, 0.05], ember = [1.0, 0.62, 0.18], ochre = [0.3, 0.26, 0.27];
     // A throw across the foot, hanging lower than the duvet.
     ball([-0.905, 0.484, -0.6], [0.08, 0.024, 0.455], ochre, { mat: 10, round: 0.5 });
     ball([-0.905, 0.28, -0.134], [0.08, 0.18, 0.03], ochre, { mat: 10, round: 0.5, glow: 0.635, drive: 1 });
@@ -920,12 +928,12 @@
     // open side as a pleat, and none reaches the footboard.
     const pleats = [];
     const duvet = QUILT.lobes.map(([x, rx], i) => {
-      const col = i ? teal : cream, hangs = [0.3 + 0.006 * (i % 2), 0.16 - 0.005 * (i % 3)];
-      pleats.push(ball([x, hangs[0], -0.152 + 0.008 * (i % 2)], [rx * 1.05, hangs[1], 0.036], col, { mat: 8, round: 0.7, yaw: 0.08 * (i % 2) - 0.04, glow: 0.03 + 0.01 * i, drive: 1 }));
+      const col = i ? fire : ember, hangs = [0.3 + 0.006 * (i % 2), 0.16 - 0.005 * (i % 3)];
+      pleats.push(ball([x, hangs[0], -0.152 + 0.008 * (i % 2)], [rx * 1.05, hangs[1], 0.036], fire, { mat: 8, round: 0.7, yaw: 0.08 * (i % 2) - 0.04, glow: 0.03 + 0.01 * i, drive: 1 }));
       return ball([x, QUILT.y, -0.59], [rx, QUILT.r, 0.42], col, { mat: 8, round: QUILT.round[0], glow: 0.1 * i });
     });
-    ball([-0.9, 0.3, -0.156], [0.09, 0.15, 0.03], teal, { mat: 8, round: 0.5, glow: 0.08, drive: 1 });
-    ball([-1.1, 0.42, -0.59], [0.29, 0.035, 0.425], teal, { mat: 8, round: 0.5, glow: 0.5 });
+    ball([-0.9, 0.3, -0.156], [0.09, 0.15, 0.03], fire, { mat: 8, round: 0.5, glow: 0.08, drive: 1 });
+    ball([-1.1, 0.42, -0.59], [0.29, 0.035, 0.425], fire, { mat: 8, round: 0.5, glow: 0.5 });
     // Two pillows, stacked under where Nyro's head rests: a wide flat one, and a smaller one on it.
     const pillow = ball([-1.7, PILLOW[0] + 0.35 * PILLOW[1], -0.56], [0.25, PILLOW[1], 0.32], [0.8, 0.86, 0.92], { mat: 9, round: 0.6, yaw: -0.1, glow: 1 });
     ball([-1.72, 0.47, -0.6], [0.3, 0.075, 0.34], [0.95, 0.92, 0.86], { mat: 9, round: 0.6, yaw: 0.04, glow: 0.4 });
