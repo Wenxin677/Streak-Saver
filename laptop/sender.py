@@ -107,10 +107,15 @@ STEP_JS = """
 
 
 def scroll_step(page, sel):
+    """One step down. Returns {"moved": bool, "end": bool}: whether the list
+    moved and whether it is now at its end (also true with nothing to scroll)."""
     rows = page.locator(sel.CHAT_ROW)
     result = rows.first.evaluate(STEP_JS) if rows.count() else None
-    quick = isinstance(result, dict) and result.get("moved") and not result.get("end")
+    if not isinstance(result, dict):
+        result = {"moved": False, "end": True}
+    quick = result.get("moved") and not result.get("end")
     page.wait_for_timeout(SHORT_SCROLL_WAIT_MS if quick else scan.SCROLL_WAIT_MS)
+    return result
 
 
 def last_row_text(page, sel):
@@ -322,13 +327,15 @@ def sweep(page, sel, wanted, dry_run, should_stop, emoji_only, out, state):
             continue  # read again from here: a sent chat may have moved up
         if scrolls >= FIND_ROUNDS:
             return
-        scroll_step(page, sel)
+        step = scroll_step(page, sel)
+        at_end = not isinstance(step, dict) or bool(step.get("end", True))
         scrolls += 1
         shown = last_row_text(page, sel)
         same = same + 1 if shown == last else 0
         last = shown
         if same >= FIND_STALL:
-            state["ended"] = True
+            # Only a stall at the list's real end counts as having read it all.
+            state["ended"] = at_end
             return
 
 
@@ -339,7 +346,8 @@ def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
     chat is sent to the moment it is met, so the cost is one trip down the list,
     not one per chat. Ends early on Stop, after MAX_FAILS_IN_A_ROW failures in a
     row, or when the list ends. Chats never met are reported as failed (they are
-    not in the inbox) and, when a pass read the list to its real end, also in
+    not in the inbox) and, once a pass has read the list to its real end (two
+    passes if something else was sent, as a chat can jump to the top), also in
     out["missing"] (a subset of "failed"); chats not tried because the run
     stopped are left out."""
     wanted = set(handles)
@@ -353,8 +361,9 @@ def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
         "shared": set(),
         "met": set(),
         "ended": False,
+        "hunted": set(),
     }
-    lost = set()  # never met in a pass that reached the real end of the list
+    lost = set()  # not met in sweeps that reached the real end of the list
     for _ in range(MAX_PASSES):
         tried = state["tried"]
         sweep(page, sel, wanted, dry_run, should_stop, emoji_only, out, state)
@@ -364,10 +373,19 @@ def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
             out["failed"].extend(h for h in handles if h in retry or h in lost)
             return
         if state["ended"]:
-            # The whole list was read and these chats are not in it: do not hunt
-            # for them again. Only chats that failed once get another pass.
-            lost |= wanted
-            wanted = set(retry)
+            # The whole list was read and these chats are not in it. A chat may
+            # have jumped to the top while the sweep was sending lower down, so a
+            # never-met chat gets exactly one more pass, and only if this pass
+            # sent something. After that it is lost (missing).
+            sent_now = state["tried"] != tried
+            keep = set()
+            for h in wanted:
+                if sent_now and h not in state["met"] and h not in state["hunted"]:
+                    state["hunted"].add(h)
+                    keep.add(h)
+                else:
+                    lost.add(h)
+            wanted = keep | retry
         else:
             wanted |= retry
         if not wanted or state["tried"] == tried:

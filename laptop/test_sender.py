@@ -145,6 +145,47 @@ LONG_PAGE = """
 """
 
 
+def reaches_the_end():
+    """The test page's last row never changes, so a stall is declared after a few
+    steps, long before the list ends. A longer stall lets the sweep get there."""
+    return [mock.patch.object(sender, "FIND_STALL", 30)]
+
+
+# A list that draws only the rows near the scroll position, as TikTok's does.
+# Sending to user30 moves user39 (further down, not yet met) to the top.
+JUMP_PAGE = """
+<div data-e2e="chat-list" id="list" style="height:200px;overflow:auto">
+  <div id="pad" style="position:relative"></div></div>
+<div data-e2e="message-input-area"><div contenteditable="true"></div></div>
+<script>
+  window.log = [];
+  const list = document.getElementById('list');
+  const pad = document.getElementById('pad');
+  let order = Array.from({length: 40}, (_, i) => i);
+  pad.style.height = (order.length * 60) + 'px';
+  function render() {
+    pad.textContent = '';
+    const first = Math.max(0, Math.floor(list.scrollTop / 60) - 1);
+    for (let i = first; i < Math.min(order.length, first + 6); i++) {
+      const k = order[i];
+      const d = document.createElement('div');
+      d.setAttribute('data-e2e', 'chat-list-item');
+      d.style.cssText = 'position:absolute;height:60px;top:' + (i * 60) + 'px';
+      d.innerHTML = '<a href="/@user' + k + '">x</a>'
+        + '<span data-e2e="chat-nickname">U' + k + '</span>';
+      d.onclick = () => {
+        window.log.push('user' + k);
+        if (k === 30) { order = [39, ...order.filter((n) => n !== 39)]; render(); }
+      };
+      pad.appendChild(d);
+    }
+  }
+  list.addEventListener('scroll', render);
+  render();
+</script>
+"""
+
+
 class PassDownTests(unittest.TestCase):
     """send_loop in a real Chromium: one pass down a long list."""
 
@@ -260,7 +301,9 @@ class PassDownTests(unittest.TestCase):
         self.assertEqual((out["sent"], clicked), (["Ann#2"], ["second ann"]))
 
     def test_a_chat_that_is_not_in_the_inbox_fails_and_the_rest_are_sent(self):
-        out, clicked, _ = self.run_loop(["@nobody", "@user30"])
+        out, clicked, _ = self.run_loop(
+            ["@nobody", "@user30"], extra_patches=reaches_the_end()
+        )
         self.assertEqual(clicked, ["user30"])
         self.assertEqual((out["sent"], out["failed"]), (["@user30"], ["@nobody"]))
         self.assertEqual(out["problem"], "")
@@ -279,23 +322,51 @@ class PassDownTests(unittest.TestCase):
         self.assertIn("still to send", out["problem"])
 
     def test_a_chat_never_met_is_missing_and_failed(self):
-        out, clicked, calls = self.run_loop(["@nobody", "@user30"])
+        out, clicked, calls = self.run_loop(
+            ["@nobody", "@user30"], extra_patches=reaches_the_end()
+        )
         self.assertEqual(clicked, ["user30"])
         self.assertEqual((out["failed"], out["missing"]), (["@nobody"], ["@nobody"]))
-        # one sweep to the real end: no extra pass hunting for the missing chat
-        self.assertEqual(calls["top"], 1)
-        self.assertLessEqual(calls["step"], 60)
+        # at most one extra pass hunting for the missing chat, then it is given up
+        self.assertEqual(calls["top"], 2)
+        self.assertLessEqual(calls["step"], 120)
 
     def test_a_chat_that_is_never_found_costs_one_sweep_when_nothing_else_is_sent(
         self,
     ):
-        out, _, calls = self.run_loop(["@nobody", "@ghost"])
+        out, _, calls = self.run_loop(
+            ["@nobody", "@ghost"], extra_patches=reaches_the_end()
+        )
         self.assertEqual(sorted(out["missing"]), ["@ghost", "@nobody"])
         self.assertEqual(calls["top"], 1)
-        self.assertLessEqual(calls["step"], 60)
+        self.assertLessEqual(calls["step"], 80)
+
+    def test_a_chat_never_found_costs_at_most_two_sweeps_when_others_are_sent(self):
+        out, _, calls = self.run_loop(
+            ["@nobody", "@user30"], extra_patches=reaches_the_end()
+        )
+        self.assertEqual((out["failed"], out["missing"]), (["@nobody"], ["@nobody"]))
+        self.assertEqual(calls["top"], 2)
+        self.assertLessEqual(calls["step"], 120)
+
+    def test_a_chat_that_moves_to_the_top_during_the_sweep_is_found_next_pass(self):
+        out, clicked, calls = self.run_loop(["@user30", "@user39"], html=JUMP_PAGE)
+        self.assertEqual(clicked, ["user30", "user39"])
+        self.assertEqual(sorted(out["sent"]), ["@user30", "@user39"])
+        self.assertEqual((out["failed"], out["missing"]), ([], []))
+        self.assertEqual(calls["top"], 2)
+
+    def test_a_stall_in_the_middle_of_the_list_does_not_report_missing(self):
+        not_at_the_end = mock.patch.object(
+            sender, "scroll_step", lambda page, sel: {"moved": False, "end": False}
+        )
+        out, _, _ = self.run_loop(["@nobody"], extra_patches=[not_at_the_end])
+        self.assertEqual((out["failed"], out["missing"]), (["@nobody"], []))
 
     def test_a_missing_chat_does_not_stop_a_failed_chat_from_a_second_pass(self):
-        out, _, calls = self.run_loop(["@user3", "@nobody"], flaky=True)
+        out, _, calls = self.run_loop(
+            ["@user3", "@nobody"], flaky=True, extra_patches=reaches_the_end()
+        )
         self.assertEqual((out["sent"], out["missing"]), (["@user3"], ["@nobody"]))
         self.assertEqual(calls["top"], 2)  # the retry of @user3 only
 
