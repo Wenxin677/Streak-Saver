@@ -762,9 +762,9 @@
   // In bed: where the feet go (the round end, on the pillows), how far Nyro leans over (nearly flat, the tip towards the foot of the bed), and how far it is lifted so its head rests in the top pillow.
   const BED = { x: -1.88, y: 0.46, z: -0.58, side: [-0.42, -0.5], lie: -1.75, raise: 0.65 };
   // The duvet's lobes, lying flat and then as the low mound over Nyro from the chin down: [where along the bed,
-  // half the width], twice, then how much thicker. The first lobe is the ember turned-back edge. After them the height of the middle, half the thickness, and how square.
+  // half the width], twice, then how much thicker. The first lobe is the ember turned-back edge. After them the height of the middle, half the thickness, and how square. The last of each lobe is how far it stands up when tucked.
   const QUILT = {
-    lobes: [[-1.345, 0.052, -1.66, 0.08, 0.2], [-1.25, 0.095, -1.5, 0.13, 0.22], [-1.135, 0.095, -1.27, 0.17, 0.22], [-1.02, 0.095, -1.05, 0.14, 0.12]],
+    lobes: [[-1.345, 0.052, -1.39, 0.115, 0.3525, 0.1625], [-1.25, 0.095, -1.28, 0.21, 0.2925, 0.1025], [-1.135, 0.095, -1.15, 0.2, 0.2425, 0.0525], [-1.02, 0.095, -1.03, 0.16, 0.1825, -0.0075]],
     y: 0.435, r: 0.05, round: [0.75, 0.9],
   };
   // The upper pillow, under Nyro's head: the height of the middle of the pillow below it, half its thickness plump, and pressed down under the head.
@@ -1735,6 +1735,7 @@
         const lobe = QUILT.lobes[i];
         h.duvet[i][0] = mix(lobe[0], lobe[2], tuck); h.duvet[i][3] = mix(lobe[1], lobe[3], tuck);
         h.duvet[i][4] = (QUILT.r + lobe[4] * tuck) * swell;
+        h.duvet[i][1] = QUILT.y + lobe[5] * tuck;
         h.duvet[i][13] = mix(QUILT.round[0], QUILT.round[1], tuck);
         h.pleats[i][0] = h.duvet[i][0]; h.pleats[i][3] = h.duvet[i][3] * 1.05;
       }

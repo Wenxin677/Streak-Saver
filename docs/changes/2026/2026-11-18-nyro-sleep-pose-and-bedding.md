@@ -35,3 +35,11 @@ Owner report: the blanket did not cover half of Nyro, and should be a red fire b
 - No new draw calls, instances, assets or dependencies.
 - Looked at on software GL: 2x close-ups cold and warm (heat 0.95), the 1x stage, the wake-up, the awake hop onto the bed. Reduced motion: two captures 3 s apart identical, asleep and awake. Console clean. `node --check`, 75 `streaks` tests and `ruff check .` pass.
 - Not checked: heat levels between 0 and 0.95, a real GPU or phone, frame time. The orange flame streaks on the mound and the ember edge by the chin were judged from screenshots only.
+
+## Third pass: the blanket drapes over Nyro's back
+Owner report: the blanket still did not cover half of Nyro. The pass before covered only the lowest part (Nyro's back and tail showed above it); a first retry overshot into a tall wall that hid the right eye.
+- `QUILT.lobes` has a sixth value per lobe, how far it stands up when tucked (`lift`); the tuck loop sets the lobe's height to `QUILT.y + lift * tuck`. The four lobes now slope down from the ember edge near Nyro's middle to the foot, wide enough to overlap, so the top line follows Nyro's back and hides it to the tail tip, cold and warm.
+- The ember edge starts clearly right of the mouth and right eye and just right of the lowest "z". Awake (flat) values are unchanged.
+- Looked at on software GL: 2x and 1x asleep, cold and warm (heat 0.95), the wake-up frames, awake frames. Reduced motion: captures 3 s apart identical, asleep and awake. Console clean. `node --check`, 75 `streaks` tests and `ruff check .` pass.
+- Not checked: heat levels between 0 and 0.95, a real GPU, whether the blanket peak clips the lowest "z" while it bobs, and a clean capture of the awake hop onto the bed (one frame only, at 1.3 fps).
+- The ember edge is the tallest, steepest part and reads as a fold.
