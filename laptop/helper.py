@@ -59,7 +59,10 @@ except ImportError:  # run as `python laptop/helper.py`
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 21
+HELPER_VERSION = 22
+# CREATE_NO_WINDOW. Never add DETACHED_PROCESS (0x8) to it: that cancels this flag
+# and the new helper's child python opens a visible console.
+WINDOWS_NO_WINDOW = 0x08000000
 HOST = "127.0.0.1"
 DEFAULT_PORT = 18765
 # The body is {"dry_run": true, "handles": [...]}; anything bigger is refused unread.
@@ -1192,18 +1195,42 @@ def restart_command(uv, port, python=None):
 
 
 def restart_helper(
-    command, root, platform=None, execv=os.execv, popen=subprocess.Popen
+    command,
+    root,
+    platform=None,
+    environ=None,
+    execv=os.execv,
+    popen=subprocess.Popen,
 ):
-    """Replace this process with the new helper. Only returns on Windows, where the
-    new one is started on its own and this process then ends."""
+    """Start the new helper and let this one end.
+
+    Windows: start it with no console window and return 0. Mac under launchd:
+    replace this process in place (launchd keeps watching the same process) and
+    only return, with 1, if that fails. Mac from a terminal and Linux: start it in
+    a session of its own, so closing the terminal does not stop it, and return 0.
+    Returns 1 when the new helper could not be started."""
     platform = platform or sys.platform
+    environ = os.environ if environ is None else environ
     os.chdir(root)
-    if platform == "win32":
-        # DETACHED_PROCESS | CREATE_NO_WINDOW: no console window appears.
-        popen(command, cwd=str(root), creationflags=0x08000008, close_fds=True)
+    quiet = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "cwd": str(root),
+        "close_fds": True,
+    }
+    try:
+        if platform == "win32":
+            popen(command, creationflags=WINDOWS_NO_WINDOW, **quiet)
+            return 0
+        if environ.get("XPC_SERVICE_NAME") == LABEL:
+            execv(command[0], command)
+            return 1
+        popen(command, start_new_session=True, **quiet)
         return 0
-    execv(command[0], command)
-    return 1
+    except OSError:
+        print("Nyro could not restart itself. Run the setup again.")
+        return 1
 
 
 def _shut_down(core, server):
