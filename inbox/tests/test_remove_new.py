@@ -251,45 +251,6 @@ class MarkStreakTests(TestCase):
         self.assertEqual(self.client.get(url).status_code, 405)
 
 
-class EditStreakDaysTests(TestCase):
-    def setUp(self):
-        self.account = make_account(connected=False)
-        services.import_chats(self.account, raw("@a"))
-        self.chat = self.account.conversations.get(handle="@a")
-        self.chat.streak_days = 12
-        self.chat.save()
-        self.client.force_login(self.account.owner)
-        self.url = reverse("inbox:edit_streak_days", args=[self.chat.pk])
-
-    def test_only_chats_with_a_streak_get_an_edit_button(self):
-        page = self.client.get(reverse("inbox:inbox"))
-        self.assertContains(page, f'action="{self.url}"')
-        self.chat.streak_days = 0
-        self.chat.save()
-        page = self.client.get(reverse("inbox:inbox"), {"tab": "all"})
-        self.assertNotContains(page, f'action="{self.url}"')
-
-    def test_a_new_number_replaces_the_old_one(self):
-        reply = self.client.post(self.url, {"days": " 120 ", "tab": "all"})
-        self.assertRedirects(reply, reverse("inbox:inbox") + "?tab=all")
-        self.chat.refresh_from_db()
-        self.assertEqual((self.chat.streak_days, self.chat.streak_manual), (120, True))
-
-    def test_bad_numbers_change_nothing(self):
-        for bad in ("", "0", "-3", "abc", "12345", "1.5", "\u0661\u0662"):
-            self.client.post(self.url, {"days": bad})
-            self.chat.refresh_from_db()
-            self.assertEqual(self.chat.streak_days, 12, bad)
-
-    def test_another_owners_chat_is_not_found_and_get_is_refused(self):
-        other = make_account("other", connected=False)
-        services.import_chats(other, raw("@z"))
-        theirs = other.conversations.get(handle="@z")
-        url = reverse("inbox:edit_streak_days", args=[theirs.pk])
-        self.assertEqual(self.client.post(url, {"days": "5"}).status_code, 404)
-        self.assertEqual(self.client.get(self.url).status_code, 405)
-
-
 class NotAChatTests(TestCase):
     def setUp(self):
         self.account = make_account(connected=False)

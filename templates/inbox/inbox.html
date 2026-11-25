@@ -20,6 +20,8 @@
           <div class="panel-head"><h2>Send with Nyro</h2><span class="count">{{ send_handles|length }} chat{{ send_handles|length|pluralize }}</span></div>
           <p class="muted">Sends {% if emoji_only %}&#128293;{% else %}today's message{% endif %} to your streak chats. The streak only goes up on the first send of the day.</p>
           <div class="send-all-bar">{% include "streaks/_send_all.html" %}</div>
+          <div class="read-bar"><button type="button" class="btn lg line" data-read-now>Read chats</button></div>
+          <div class="read-progress" data-read-progress data-known="{{ chat_count }}" hidden role="status" aria-live="polite"><p class="read-progress-line"><span data-read-progress-text>Nyro is reading your chats&hellip;</span><b data-read-progress-count></b></p><progress max="100" aria-label="Nyro is reading your chats" data-read-progress-bar></progress></div>
           {% if tab == 'streaks' and send_handles %}<p class="help side-hint">Tick cards to send to only those.</p>{% endif %}
         </section>
       {% endif %}
@@ -37,7 +39,6 @@
         <section class="panel shortcuts side-panel" aria-labelledby="tips-title">
           <div class="panel-head"><h2 id="tips-title">Tips</h2></div>
           <a href="?tab=all" class="shortcut"><span class="shortcut-text"><b>Pick which chats have a streak</b></span><span class="shortcut-go" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><use href="#i-arrow"/></svg></span></a>
-          <a href="{% url 'inbox:connection' %}" class="shortcut"><span class="shortcut-text"><b>Read your chats again</b></span><span class="shortcut-go" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><use href="#i-arrow"/></svg></span></a>
         </section>
       {% endif %}
       {% if tab == 'all' and scan %}<details class="scan-more"><summary>Last read details</summary><p class="help scan-details">Last read: {{ scan.rows }} row{{ scan.rows|pluralize }} seen, {{ scan.chats }} chat{{ scan.chats|pluralize }} kept{% if scan.same_name %} ({{ scan.same_name }} with a name already used by another chat, kept apart){% endif %}{% if scan.skipped %}, {{ scan.skipped }} nameless row{{ scan.skipped|pluralize }} left out{% endif %}{% if scan.ids is not None %}, {{ scan.ids }} with a TikTok number{% endif %}. {% if scan.stop == "end" %}The list stopped growing after {{ scan.rounds }} scroll{{ scan.rounds|pluralize }}: TikTok showed no more chats.{% elif scan.stop == "limit" %}Stopped at the limit of 1000 chats.{% else %}Stopped after the maximum number of scrolls.{% endif %}</p></details>{% endif %}
@@ -54,7 +55,7 @@
           <b class="chat-name">{{ chat.name }}</b>
           <span class="chat-meta">
             {% if chat.has_streak %}
-              <span class="chat-days"><span class="flame{% if chat.awaiting_reply %} dim{% endif %}"{% if chat.awaiting_reply %} title="They sent something. Reply to light it up."{% endif %}><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg></span><b>{{ chat.streak_days }}</b><small>days</small></span>
+              <span class="chat-days"><span class="flame{% if chat.awaiting_reply %} dim{% endif %}"{% if chat.awaiting_reply %} title="They sent something. Reply to light it up."{% endif %}><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg></span></span>
               <span class="state {% if chat.pk in done %}ok{% endif %}">{% if chat.send_paused %}Paused{% elif chat.awaiting_reply and chat.pk not in done %}Waiting for your reply{% elif chat.pk in done %}Sent today{% else %}Not sent today{% endif %}</span>
             {% else %}
               <span class="state">No streak</span>
@@ -63,13 +64,6 @@
           </span>
           <div class="chat-actions">
             {% if chat.has_streak %}
-              <button type="button" class="btn sm line" popovertarget="days-{{ chat.pk }}" aria-label="Edit {{ chat.name }}">Edit</button>
-              <form method="post" action="{% url 'inbox:edit_streak_days' chat.pk %}" class="days-pop card pad" id="days-{{ chat.pk }}" popover aria-label="Change streak days with {{ chat.name }}">{% csrf_token %}
-                <input type="hidden" name="tab" value="{{ tab }}">
-                <label for="days-input-{{ chat.pk }}"><b>{{ chat.name }}</b><small>Streak days</small></label>
-                <input type="number" class="input" id="days-input-{{ chat.pk }}" name="days" min="1" max="9999" inputmode="numeric" value="{{ chat.streak_days }}" required>
-                <div class="days-actions"><button type="submit" class="btn sm">Save</button><button type="button" class="btn sm line" popovertarget="days-{{ chat.pk }}" popovertargetaction="hide">Cancel</button></div>
-              </form>
             {% endif %}
             <form method="post" action="{% url 'inbox:mark_streak' chat.pk %}" class="mark-streak">{% csrf_token %}<input type="hidden" name="tab" value="{{ tab }}"><input type="hidden" name="streak" value="{% if chat.has_streak %}0{% else %}1{% endif %}"><button type="submit" class="btn sm {% if chat.has_streak %}quiet{% else %}line{% endif %}" aria-label="{% if chat.has_streak %}Not a streak: {{ chat.name }}{% else %}Has a streak: {{ chat.name }}{% endif %}">{% if chat.has_streak %}Not a streak{% else %}<svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg> Has a streak{% endif %}</button></form>
             {% if not chat.has_streak %}<button type="button" class="btn sm quiet remove-chat" data-remove-chat data-url="{% url 'inbox:remove_chat' chat.pk %}" data-csrf="{{ csrf_token }}" data-name="{{ chat.name }}" aria-label="Remove {{ chat.name }} (no streak)">Remove</button>{% endif %}

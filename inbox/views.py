@@ -3,7 +3,6 @@ import json
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Max
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -178,22 +177,6 @@ def dismiss_rename(request, pk):
     return _back_to_list(request)
 
 
-@require_POST
-@login_required
-def edit_streak_days(request, pk):
-    """The Edit button on a chat in the list: fix the number of streak days."""
-    account = services.current_account(request)
-    try:
-        chat = services.set_streak_days(account, pk, request.POST.get("days"))
-    except ValueError as exc:
-        messages.error(request, str(exc))
-    else:
-        if chat is None:
-            raise Http404
-        messages.success(request, f"{chat.name}: streak set to {chat.streak_days}.")
-    return _back_to_list(request)
-
-
 def _string_list(value):
     ok = isinstance(value, list) and len(value) <= services.MAX_IMPORT
     return value if ok and all(isinstance(v, str) for v in value) else None
@@ -337,7 +320,6 @@ def profile(request):
             "account": account,
             "chat_count": account.conversations.filter(removed=False).count(),
             "streak_count": streaks.count(),
-            "best_streak": streaks.aggregate(best=Max("streak_days"))["best"] or 0,
         },
     )
 

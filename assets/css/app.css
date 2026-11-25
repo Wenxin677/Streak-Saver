@@ -465,8 +465,6 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 600; }
 .row-state { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink-3); }
 .row-group { margin-left: -7px; white-space: pre; }
-.row-days { font-size: 20px; font-weight: 650; color: var(--lit); text-align: right; white-space: nowrap; }
-.row-days small { margin-left: 3px; font-size: 13px; font-weight: 400; color: var(--ink-3); }
 .profile-grid small { margin-left: 3px; font-size: 13px; font-weight: 400; color: var(--ink-3); }
 /* Sent: a filled dot. Waiting: a ring. Paused: two bars. */
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
@@ -477,7 +475,6 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .next > .more { justify-self: start; }
 .next-card { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 16px; border-radius: var(--r-lg); background: var(--surface-2); transition: background var(--dur-micro) ease, transform var(--dur-press) var(--ease-out); }
 .next-card:hover { background: var(--soft); }
-.next-card:hover .next-days small { color: var(--ink-2); }
 .next-card:focus-visible { outline-offset: 2px; }
 .next-card:active { transform: scale(.99); }
 .next-card .avatar { width: 56px; height: 56px; font-size: 20px; background: var(--soft); }
@@ -503,9 +500,6 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .next-state { display: flex; align-items: flex-start; gap: 8px; min-width: 0; font-size: 14.5px; color: var(--ink-2); }
 .next-state .dot { margin-top: 6px; }
 .next-state > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.next-days { flex: none; display: grid; justify-items: end; text-align: right; white-space: nowrap; }
-.next-days b { font-size: 32px; line-height: 1.1; font-weight: 700; color: var(--lit); }
-.next-days small { font-size: 13px; color: var(--ink-3); }
 .top .empty { padding: 24px 0; justify-items: start; text-align: left; }
 .nyro-line { font-size: 16px; color: var(--ink-2); }
 .nyro-line b { font-weight: 650; color: var(--ink); }
@@ -525,6 +519,8 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .split-side { grid-column: 2; grid-row: 1; position: sticky; top: var(--stick); display: grid; gap: 12px; }
 .send-card .muted { font-size: 14.5px; color: var(--ink-2); }
 .send-all-bar { margin-top: 18px; }
+.read-bar { margin-top: 10px; }
+.read-bar .btn { width: 100%; height: 46px; font-size: 16px; }
 .send-all-bar .btn { width: 100%; height: 46px; font-size: 16px; }
 .side-panel { padding: 18px 20px; }
 .side-panel .panel-head { margin-bottom: 10px; }
@@ -554,8 +550,6 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .chat-days { display: inline-flex; align-items: baseline; gap: 5px; color: var(--lit); }
 .chat-days .flame { align-self: center; }
 .chat-days .ic-flame { width: 22px; height: 22px; }
-.chat-days b { font-size: 20px; font-weight: 700; line-height: 1.2; }
-.chat-days small { font-size: 13px; color: var(--ink-3); }
 .chat-tags { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; }
 /* Sent today: a tick and green. Anything else: a ring and the plain word. */
 .chat-card .state { display: inline-flex; align-items: flex-start; gap: 8px; font-size: 14px; color: var(--ink-2); }
@@ -574,14 +568,6 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .chat-grid .undo-bar .convo-text { max-width: 100%; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Edit the streak days of one chat from the chat list (a native popover). */
-.days-pop { margin: auto; width: min(340px, calc(100% - 32px)); border: 0; color: var(--ink); box-shadow: var(--float); }
-.days-pop:not(:popover-open) { display: none; }
-.days-pop:popover-open { animation: pop var(--dur-small) var(--ease-out) both; }
-.days-pop::backdrop { background: rgb(8 13 22 / .55); }
-.days-pop label { display: block; margin-bottom: 12px; }
-.days-pop label b { font-size: 20px; font-weight: 700; }
-.days-pop label small { display: block; color: var(--ink-3); }
-.days-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 
 /* Streak picker: one tile per chat. Click the tile to light its flame. */
 .pick-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
@@ -608,9 +594,6 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .pick-opts { display: none; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; }
 .pick-tile:has(.pick-streak:checked) .pick-opts { display: flex; }
 .pick-tile:has(.pick-streak:checked) .remove-chat { display: none; }
-.pick-days { display: inline-flex; align-items: center; gap: 6px; }
-.pick-days input { width: 5.2em; height: 32px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--ink-3); background: var(--surface); color: var(--ink); text-align: center; }
-.pick-days input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 /* The two extra facts about a streak chat: a box to tick, drawn as one. */
 .pick-chip { cursor: pointer; }
 .pick-chip span { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; font-size: 13px; color: var(--ink-2); }
@@ -659,7 +642,6 @@ dialog.profile[open]::backdrop { animation: fade-in var(--dur-small) ease both; 
 .error-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 12px; }
 
 /* ---- Narrow windows ---- */
-@media (max-width: 1640px) { .pet-cap-more { display: none; } }
 @media (max-width: 1400px) { .stage-warmth { display: none; } }
 @media (max-width: 1180px) {
   .dash { grid-template-columns: minmax(0, 1fr) 340px; }
