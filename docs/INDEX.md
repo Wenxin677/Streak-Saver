@@ -45,6 +45,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-25-read-now-without-token.md](changes/2026/2026-11-25-read-now-without-token.md): Read now shows a toast with an Open Settings link when this browser has no saved Nyro token, instead of doing nothing.
 - [changes/2026/2026-11-18-read-now-button.md](changes/2026/2026-11-18-read-now-button.md): a Read now button on the dashboard starts a chat read at once and waits while it runs.
 - [changes/2026/2026-11-18-read-progress-renames-not-found-own-name.md](changes/2026/2026-11-18-read-progress-renames-not-found-own-name.md): a read progress bar on the dashboard; a "Same person?" card replaces Next up; a "Chat not found" pop-up with possible matches; faster sends (helper version 21); the account is named after the signed-in @name.
 - [changes/2026/2026-11-18-nyro-sign-in-living-room.md](changes/2026/2026-11-18-nyro-sign-in-living-room.md): the sign-in page shows Nyro in a living room (desk with a glowing laptop, sideboard, lamp, plants, pouf) drawn by the same renderer; new browser tests.

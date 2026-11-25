@@ -435,3 +435,39 @@ class ReadNowTests(SimpleTestCase):
                 self.assertEqual(check(page), "undefined")
             finally:
                 browser.close()
+
+    def test_read_now_says_so_without_a_saved_token(self):
+        from playwright.sync_api import sync_playwright
+
+        html = (
+            "<!doctype html><html><body>"
+            + PAGE.format(known=0)
+            + "<button data-read-now>Read now</button></body></html>"
+        )
+        with sync_playwright() as pw:
+            try:
+                browser = launch(pw)
+            except Exception as exc:  # noqa: BLE001
+                raise SkipTest(f"no Chromium: {type(exc).__name__}") from exc
+            try:
+                page = browser.new_page()
+                page.route(
+                    "http://site.test/**",
+                    lambda route: route.fulfill(content_type="text/html", body=html),
+                )
+                page.goto("http://site.test/", wait_until="load")
+                page.add_script_tag(path=str(SCRIPT))
+                page.click("[data-read-now]")
+                toast = page.evaluate(
+                    """() => {
+                      const t = document.querySelector(".toast");
+                      const a = t && t.querySelector("a");
+                      if (!t) return null;
+                      return { text: t.textContent, href: a && a.getAttribute("href") };
+                    }"""
+                )
+            finally:
+                browser.close()
+        self.assertIsNotNone(toast)
+        self.assertIn("not connected to Nyro", toast["text"])
+        self.assertEqual(toast["href"], "/inbox/connection/")
