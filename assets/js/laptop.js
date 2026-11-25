@@ -116,7 +116,7 @@
       ? "Nyro is older than this site. Press Update Nyro now; this page tells you when it is done."
       : update
       ? "Nyro is older than this site. Run the setup once; it replaces Nyro with the newest one and keeps your settings. This page notices when it is done."
-      : "Nyro is not set up on this laptop yet. Run the setup once; it starts Nyro whenever you log in. This page notices when it is done.";
+      : "Nyro is not running on this laptop. Run the setup once: it starts Nyro now and whenever you log in, and keeps your settings. This page notices when it is done.";
   }
 
   // After the owner starts the setup, look for the helper every 3 seconds (10 minutes
@@ -180,10 +180,7 @@
   function notRunning() {
     revealSetup(false);
     if (stateEl) fill(stateEl, "Not reachable. It is not running or not set up on this laptop.", "error");
-    show(["Cannot reach Nyro, so it is not set up on this laptop yet. Press ",
-      "the setup steps below, run them once, ",
-      "then press " + connectName() + ". (Running by hand instead: ",
-      { code: box.dataset.start }, ".)"], "error");
+    show("Cannot reach Nyro. It is not running, or not set up on this laptop yet. Run the setup below once (it starts Nyro and keeps your settings), or sign out of the laptop and back in. Then press " + connectName() + ".", "error");
   }
   function notPaired() {
     show(["Nyro did not let this browser connect (you pressed Don't allow, or the prompt was missed). ",

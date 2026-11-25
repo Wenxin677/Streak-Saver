@@ -45,6 +45,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-25-not-reachable-text-points-to-setup.md](changes/2026/2026-11-25-not-reachable-text-points-to-setup.md): when Nyro cannot be reached, Settings points to the setup (hidden, starts at login) instead of the run-by-hand line that ties Nyro to a terminal.
 - [changes/2026/2026-11-18-update-restart-keeps-helper-running.md](changes/2026/2026-11-18-update-restart-keeps-helper-running.md): the update restart no longer opens a console on Windows or ties Nyro to a terminal on Mac and Linux, so closing a window no longer stops Nyro (helper version 22).
 - [changes/2026/2026-11-18-read-now-button.md](changes/2026/2026-11-18-read-now-button.md): a Read now button on the dashboard starts a chat read at once and waits while it runs.
 - [changes/2026/2026-11-18-read-progress-renames-not-found-own-name.md](changes/2026/2026-11-18-read-progress-renames-not-found-own-name.md): a read progress bar on the dashboard; a "Same person?" card replaces Next up; a "Chat not found" pop-up with possible matches; faster sends (helper version 21); the account is named after the signed-in @name.
