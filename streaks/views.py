@@ -58,7 +58,6 @@ def home(request):
             "paused_waiting": states.count("paused"),
             "pet_mood": mood,
             "pet_heat": f"{heat:.2f}",
-            "best_streak": best,
             "pet_level": services.pet_level(best),
             "week": services.week_tracker(chats, today),
             "top_chats": sorted(chats, key=lambda c: -c.streak_days)[:3],

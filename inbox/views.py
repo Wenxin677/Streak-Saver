@@ -3,7 +3,6 @@ import json
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Max
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -321,7 +320,6 @@ def profile(request):
             "account": account,
             "chat_count": account.conversations.filter(removed=False).count(),
             "streak_count": streaks.count(),
-            "best_streak": streaks.aggregate(best=Max("streak_days"))["best"] or 0,
         },
     )
 

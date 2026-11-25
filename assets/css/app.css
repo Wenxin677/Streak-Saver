@@ -519,6 +519,8 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .split-side { grid-column: 2; grid-row: 1; position: sticky; top: var(--stick); display: grid; gap: 12px; }
 .send-card .muted { font-size: 14.5px; color: var(--ink-2); }
 .send-all-bar { margin-top: 18px; }
+.read-bar { margin-top: 10px; }
+.read-bar .btn { width: 100%; height: 46px; font-size: 16px; }
 .send-all-bar .btn { width: 100%; height: 46px; font-size: 16px; }
 .side-panel { padding: 18px 20px; }
 .side-panel .panel-head { margin-bottom: 10px; }
@@ -640,7 +642,6 @@ dialog.profile[open]::backdrop { animation: fade-in var(--dur-small) ease both; 
 .error-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 12px; }
 
 /* ---- Narrow windows ---- */
-@media (max-width: 1640px) { .pet-cap-more { display: none; } }
 @media (max-width: 1400px) { .stage-warmth { display: none; } }
 @media (max-width: 1180px) {
   .dash { grid-template-columns: minmax(0, 1fr) 340px; }

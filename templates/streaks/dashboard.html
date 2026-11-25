@@ -5,7 +5,7 @@
     <section class="pet-stage {{ pet_mood }} rise" aria-label="Nyro" data-pet-remember>
       <div class="stage-hud">
         <p class="stage-line"><span class="pet-mood"><i aria-hidden="true"></i>{% if pet_mood == "happy" %}Happy{% elif pet_mood == "asleep" %}Asleep{% elif pet_mood == "chilly" %}Chilly{% else %}Waiting{% endif %}</span><label class="stage-warmth">Warmth <progress max="1" value="{{ pet_heat }}"></progress></label><span class="stage-level">Level {{ pet_level.index|add:1 }}, {{ pet_level.name }}</span></p>
-        <p class="pet-cap"><b>Nyro</b>{% if best_streak %}, {{ best_streak }} day{{ best_streak|pluralize }} old<span class="pet-cap-more">, like your best streak</span>{% endif %}</p>
+        <p class="pet-cap"><b>Nyro</b></p>
       </div>
       <div class="pet" data-pet data-heat="{{ pet_heat }}" data-room data-locked="{% if pet_locked %}1{% else %}0{% endif %}" data-level="{{ pet_level.index }}">
         <p class="pet-say" aria-hidden="true">{% if pet_locked %}Zzz&hellip; finish today's streaks to wake me.{% elif pet_mood == "happy" %}All safe. I'm on fire!{% elif pet_mood == "asleep" %}Zzz&hellip; Send now wakes me.{% elif pet_mood == "chilly" %}Brr. {{ waiting }} more to go.{% else %}Pick a streak and I'll keep it.{% endif %}</p>
@@ -116,7 +116,7 @@
 
       <section class="nyro rise" aria-labelledby="nyro-h">
         <h2 id="nyro-h" class="sec">Nyro</h2>
-        <p class="nyro-line">Level {{ pet_level.index|add:1 }}, {{ pet_level.name }}.{% if pet_level.next %} <b>{{ pet_level.next.to_go }} day{{ pet_level.next.to_go|pluralize }}</b> to {{ pet_level.next.name }}.{% else %} Top level.{% endif %}</p>
+        <p class="nyro-line">Level {{ pet_level.index|add:1 }}, {{ pet_level.name }}.</p>
       </section>
     </div>
   </div>

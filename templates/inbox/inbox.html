@@ -20,6 +20,8 @@
           <div class="panel-head"><h2>Send with Nyro</h2><span class="count">{{ send_handles|length }} chat{{ send_handles|length|pluralize }}</span></div>
           <p class="muted">Sends {% if emoji_only %}&#128293;{% else %}today's message{% endif %} to your streak chats. The streak only goes up on the first send of the day.</p>
           <div class="send-all-bar">{% include "streaks/_send_all.html" %}</div>
+          <div class="read-bar"><button type="button" class="btn lg line" data-read-now>Read chats</button></div>
+          <div class="read-progress" data-read-progress data-known="{{ chat_count }}" hidden role="status" aria-live="polite"><p class="read-progress-line"><span data-read-progress-text>Nyro is reading your chats&hellip;</span><b data-read-progress-count></b></p><progress max="100" aria-label="Nyro is reading your chats" data-read-progress-bar></progress></div>
           {% if tab == 'streaks' and send_handles %}<p class="help side-hint">Tick cards to send to only those.</p>{% endif %}
         </section>
       {% endif %}
@@ -37,7 +39,6 @@
         <section class="panel shortcuts side-panel" aria-labelledby="tips-title">
           <div class="panel-head"><h2 id="tips-title">Tips</h2></div>
           <a href="?tab=all" class="shortcut"><span class="shortcut-text"><b>Pick which chats have a streak</b></span><span class="shortcut-go" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><use href="#i-arrow"/></svg></span></a>
-          <a href="{% url 'inbox:connection' %}" class="shortcut"><span class="shortcut-text"><b>Read your chats again</b></span><span class="shortcut-go" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><use href="#i-arrow"/></svg></span></a>
         </section>
       {% endif %}
       {% if tab == 'all' and scan %}<details class="scan-more"><summary>Last read details</summary><p class="help scan-details">Last read: {{ scan.rows }} row{{ scan.rows|pluralize }} seen, {{ scan.chats }} chat{{ scan.chats|pluralize }} kept{% if scan.same_name %} ({{ scan.same_name }} with a name already used by another chat, kept apart){% endif %}{% if scan.skipped %}, {{ scan.skipped }} nameless row{{ scan.skipped|pluralize }} left out{% endif %}{% if scan.ids is not None %}, {{ scan.ids }} with a TikTok number{% endif %}. {% if scan.stop == "end" %}The list stopped growing after {{ scan.rounds }} scroll{{ scan.rounds|pluralize }}: TikTok showed no more chats.{% elif scan.stop == "limit" %}Stopped at the limit of 1000 chats.{% else %}Stopped after the maximum number of scrolls.{% endif %}</p></details>{% endif %}
