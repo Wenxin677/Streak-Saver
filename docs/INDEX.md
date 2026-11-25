@@ -85,6 +85,7 @@ These rules were carried over from the Computer Science A project, with its agen
 - [changes/2026/2026-11-05-send-now-finds-chats.md](changes/2026/2026-11-05-send-now-finds-chats.md): Send now finds chats by the same key Connect stored (name read from row text, same-name chats) and scrolls down a step at a time from the top (helper version 7).
 - [changes/2026/2026-11-04-faster-tab-switching.md](changes/2026/2026-11-04-faster-tab-switching.md): `pending()` reads today's sends in one query, not two per chat, so every tab runs about 10-17 queries instead of ~90.
 - [changes/2026/2026-11-04-edit-streak-days.md](changes/2026/2026-11-04-edit-streak-days.md): an Edit button on each streak chat in the list changes its number of days.
+- [changes/2026/2026-11-25-remove-days-counter.md](changes/2026/2026-11-25-remove-days-counter.md): the days counter and the Edit button are removed; a chat just has a streak or not.
 - [changes/2026/2026-11-04-picker-tile-grid.md](changes/2026/2026-11-04-picker-tile-grid.md): the streak picker is a grid of tiles; tap to light a streak, search, All / Lit, sticky Save bar.
 - [changes/2026/2026-11-04-hide-non-chats-on-page-open.md](changes/2026/2026-11-04-hide-non-chats-on-page-open.md): non-chat rows stored earlier are hidden when the Streaks page opens, not only on the next read.
 - [changes/2026/2026-11-04-send-raises-streak-count.md](changes/2026/2026-11-04-send-raises-streak-count.md): a good send raises the chat's streak by one, once per local day.

@@ -115,7 +115,8 @@ class SetStreaksTests(TestCase):
         page = self.client.get(self.tab)
         self.assertContains(page, "Mia")
         self.assertContains(page, "Sam")
-        self.assertContains(page, f'name="days-{self.mia.pk}"')
+        self.assertContains(page, f'name="streak-{self.mia.pk}"')
+        self.assertNotContains(page, f'name="days-{self.mia.pk}"')
 
     def test_a_long_list_of_chats_can_be_saved(self):
         # 1200 chats' worth of fields is over Django's default limit of 1000.

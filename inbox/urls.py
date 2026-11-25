@@ -17,7 +17,6 @@ urlpatterns = [
     path("edit/", views.edit_streaks, name="edit"),
     path("remove/<int:pk>/", views.remove_chat, name="remove_chat"),
     path("streak/<int:pk>/", views.mark_streak, name="mark_streak"),
-    path("streak/<int:pk>/days/", views.edit_streak_days, name="edit_streak_days"),
     path("rename/<int:pk>/merge/", views.confirm_rename, name="confirm_rename"),
     path("rename/<int:pk>/dismiss/", views.dismiss_rename, name="dismiss_rename"),
     path("import/", views.import_chat_list, name="import"),

@@ -513,24 +513,6 @@ def mark_streak(account, pk, has_streak):
     return chat
 
 
-def set_streak_days(account, pk, raw):
-    """Correct the number of streak days on one chat from the chat list, for a
-    number typed wrong. Whole numbers 1 to 9999 only; the chat keeps (or gets) its
-    streak. Returns the chat, or None if it is not this account's. Raises
-    ValueError (text safe to show) for anything else; then nothing is saved."""
-    chat = account.conversations.filter(pk=pk, removed=False).first()
-    if chat is None:
-        return None
-    raw = (raw or "").strip()
-    if not (raw.isascii() and raw.isdigit() and len(raw) <= 4 and int(raw) >= 1):
-        raise ValueError(f"Streak days for {chat.name} must be a number, 1 to 9999.")
-    chat.streak_days = int(raw)
-    chat.streak_manual = True
-    chat.is_new = False
-    chat.save(update_fields=["streak_days", "streak_manual", "is_new"])
-    return chat
-
-
 USERNAME = re.compile(r"[A-Za-z0-9_.]{2,24}")
 
 

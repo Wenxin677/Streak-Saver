@@ -75,7 +75,7 @@
             <span class="avatar" aria-hidden="true">{{ new.name|slice:":1" }}{% if new.avatar_url %}<img src="{{ new.avatar_url }}" alt="" width="56" height="56" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
             <span class="rename-new">{{ new.name }}</span>
           </div>
-          <p class="rename-ask">Is {{ new.name }} the same person as {{ old.name }}? Same {% if new.rename_reason == "picture" %}profile picture{% else %}last message{% endif %}, new name.{% if old.streak_days %} Their {{ old.streak_days }} day streak moves over.{% endif %}</p>
+          <p class="rename-ask">Is {{ new.name }} the same person as {{ old.name }}? Same {% if new.rename_reason == "picture" %}profile picture{% else %}last message{% endif %}, new name.{% if old.streak_days %} Their streak moves over.{% endif %}</p>
           <div class="rename-actions">
             <form method="post" action="{% url 'inbox:confirm_rename' new.pk %}">{% csrf_token %}<input type="hidden" name="back" value="home"><button type="submit" class="btn sm">Yes, same person</button></form>
             <form method="post" action="{% url 'inbox:dismiss_rename' new.pk %}">{% csrf_token %}<input type="hidden" name="back" value="home"><button type="submit" class="btn sm line">No</button></form>
@@ -92,7 +92,6 @@
               <span class="next-name">{{ next_up.name }}</span>
               <span class="next-state"><i class="dot wait" aria-hidden="true"></i><span>{% if next_up.awaiting_reply %}Owes you a reply{% else %}Not sent today{% endif %}{% if next_up.is_group %}, Group{% endif %}</span></span>
             </span>
-            <span class="next-days"><b>{{ next_up.streak_days }}</b><small>day{{ next_up.streak_days|pluralize }} at stake</small></span>
           </a>
           {% if waiting > 1 %}<a class="more" href="{% url 'inbox:inbox' %}">{{ waiting|add:"-1" }} more waiting</a>{% endif %}
         </section>
@@ -108,7 +107,6 @@
                 <span class="row-name">{{ chat.name }}</span>
                 <span class="row-state"><i class="dot{% if chat.today != 'sent' %} {{ chat.today }}{% endif %}" aria-hidden="true"></i>{% if chat.today == "sent" %}Sent today{% elif chat.today == "paused" %}Paused{% elif chat.awaiting_reply %}Owes you a reply{% else %}Not sent today{% endif %}{% if chat.is_group %}<span class="row-group">, Group</span>{% endif %}</span>
               </span>
-              <span class="row-days">{{ chat.streak_days }}<small>days</small></span>
             </a></li>
           {% empty %}
             <li class="empty"><b>Nothing to save</b><p>{% if account.checked_at %}The last check found no chat with a streak.{% else %}Your chats haven't been read yet. <a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p></li>

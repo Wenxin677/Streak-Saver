@@ -54,7 +54,7 @@
           <b class="chat-name">{{ chat.name }}</b>
           <span class="chat-meta">
             {% if chat.has_streak %}
-              <span class="chat-days"><span class="flame{% if chat.awaiting_reply %} dim{% endif %}"{% if chat.awaiting_reply %} title="They sent something. Reply to light it up."{% endif %}><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg></span><b>{{ chat.streak_days }}</b><small>days</small></span>
+              <span class="chat-days"><span class="flame{% if chat.awaiting_reply %} dim{% endif %}"{% if chat.awaiting_reply %} title="They sent something. Reply to light it up."{% endif %}><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg></span></span>
               <span class="state {% if chat.pk in done %}ok{% endif %}">{% if chat.send_paused %}Paused{% elif chat.awaiting_reply and chat.pk not in done %}Waiting for your reply{% elif chat.pk in done %}Sent today{% else %}Not sent today{% endif %}</span>
             {% else %}
               <span class="state">No streak</span>
@@ -63,13 +63,6 @@
           </span>
           <div class="chat-actions">
             {% if chat.has_streak %}
-              <button type="button" class="btn sm line" popovertarget="days-{{ chat.pk }}" aria-label="Edit {{ chat.name }}">Edit</button>
-              <form method="post" action="{% url 'inbox:edit_streak_days' chat.pk %}" class="days-pop card pad" id="days-{{ chat.pk }}" popover aria-label="Change streak days with {{ chat.name }}">{% csrf_token %}
-                <input type="hidden" name="tab" value="{{ tab }}">
-                <label for="days-input-{{ chat.pk }}"><b>{{ chat.name }}</b><small>Streak days</small></label>
-                <input type="number" class="input" id="days-input-{{ chat.pk }}" name="days" min="1" max="9999" inputmode="numeric" value="{{ chat.streak_days }}" required>
-                <div class="days-actions"><button type="submit" class="btn sm">Save</button><button type="button" class="btn sm line" popovertarget="days-{{ chat.pk }}" popovertargetaction="hide">Cancel</button></div>
-              </form>
             {% endif %}
             <form method="post" action="{% url 'inbox:mark_streak' chat.pk %}" class="mark-streak">{% csrf_token %}<input type="hidden" name="tab" value="{{ tab }}"><input type="hidden" name="streak" value="{% if chat.has_streak %}0{% else %}1{% endif %}"><button type="submit" class="btn sm {% if chat.has_streak %}quiet{% else %}line{% endif %}" aria-label="{% if chat.has_streak %}Not a streak: {{ chat.name }}{% else %}Has a streak: {{ chat.name }}{% endif %}">{% if chat.has_streak %}Not a streak{% else %}<svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg> Has a streak{% endif %}</button></form>
             {% if not chat.has_streak %}<button type="button" class="btn sm quiet remove-chat" data-remove-chat data-url="{% url 'inbox:remove_chat' chat.pk %}" data-csrf="{{ csrf_token }}" data-name="{{ chat.name }}" aria-label="Remove {{ chat.name }} (no streak)">Remove</button>{% endif %}

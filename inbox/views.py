@@ -178,22 +178,6 @@ def dismiss_rename(request, pk):
     return _back_to_list(request)
 
 
-@require_POST
-@login_required
-def edit_streak_days(request, pk):
-    """The Edit button on a chat in the list: fix the number of streak days."""
-    account = services.current_account(request)
-    try:
-        chat = services.set_streak_days(account, pk, request.POST.get("days"))
-    except ValueError as exc:
-        messages.error(request, str(exc))
-    else:
-        if chat is None:
-            raise Http404
-        messages.success(request, f"{chat.name}: streak set to {chat.streak_days}.")
-    return _back_to_list(request)
-
-
 def _string_list(value):
     ok = isinstance(value, list) and len(value) <= services.MAX_IMPORT
     return value if ok and all(isinstance(v, str) for v in value) else None

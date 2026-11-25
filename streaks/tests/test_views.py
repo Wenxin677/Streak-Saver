@@ -318,7 +318,7 @@ class RenameCardTests(TestCase):
         page = self.client.get(reverse("home"))
         self.assertContains(page, "Same person?")
         self.assertContains(page, "Is Mia R the same person as Mia?")
-        self.assertContains(page, "9 day streak moves over")
+        self.assertContains(page, "Their streak moves over")
         self.assertNotContains(page, 'id="next-h"')
 
     def test_the_rename_card_posts_back_home(self):

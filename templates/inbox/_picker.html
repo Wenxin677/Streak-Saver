@@ -20,7 +20,6 @@
           <span class="pick-state"><span class="on-text">Streak on</span><span class="off-text">No streak</span>{% if chat.is_new %} <span class="tag new">New</span>{% endif %}</span>
         </label>
         <div class="pick-opts">
-          <label class="pick-days"><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg> <input type="number" name="days-{{ chat.pk }}" min="0" max="9999" inputmode="numeric" placeholder="days"{% if chat.streak_days %} value="{{ chat.streak_days }}"{% endif %} aria-label="Streak days with {{ chat.name }}"></label>
           <label class="pick-chip"><input type="checkbox" name="group-{{ chat.pk }}"{% if chat.is_group %} checked{% endif %}><span>Group</span></label>
           <label class="pick-chip" title="They sent a video and I haven't replied"><input type="checkbox" name="waiting-{{ chat.pk }}"{% if chat.awaiting_reply %} checked{% endif %}><span>Waiting on me</span></label>
         </div>
@@ -29,7 +28,7 @@
     {% endfor %}
   </div>
   <p class="pick-none" data-pick-none hidden>No chats match.</p>
-  <p class="help">Tap a chat to turn its streak on or off. Days are optional. Remove hides a chat that has no streak, with 5 seconds to undo. A chat marked Waiting on me shows a grey flame until the app sends to it.</p>
+  <p class="help">Tap a chat to turn its streak on or off. Remove hides a chat that has no streak, with 5 seconds to undo. A chat marked Waiting on me shows a grey flame until the app sends to it.</p>
   <div class="pick-bar">
     <span class="pick-count"><b data-pick-count>0</b> lit</span>
     <a href="{% url 'inbox:inbox' %}?tab=all" class="btn line">Cancel</a>
