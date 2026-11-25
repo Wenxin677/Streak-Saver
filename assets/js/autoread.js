@@ -34,7 +34,18 @@
   }
 
   var token = get(TOKEN);
-  if (!token) return;
+  if (!token) {
+    // Not paired with Nyro in this browser: Read now must say so, not do nothing.
+    document.addEventListener("click", function (event) {
+      if (!event.target.closest("[data-read-now]")) return;
+      toast(
+        "This browser is not connected to Nyro yet. Open Settings and press Connect.",
+        true,
+        { href: root.dataset.settings, text: "Open Settings" }
+      );
+    });
+    return;
+  }
   var due = get(OFF) !== "off" && Date.now() - Number(get(LAST) || 0) >= EVERY;
 
   function call(method, path, body, seconds) {
