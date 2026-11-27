@@ -124,6 +124,26 @@ class ResumeTests(SimpleTestCase):
 
         self.assertEqual(browse(check), (1, 0))
 
+    def test_a_read_another_tab_already_imported_is_not_imported_again(self):
+        def check(page):
+            # This tab started the read, so it owes the import ...
+            load(page, cfg_for([reading(1), done(2)]))
+            page.add_script_tag(path=str(SCRIPT))
+            tick(page)
+            # ... but another tab got there first: it imports a read by clearing
+            # the shared record and noting the time (what importRead does).
+            page.evaluate(
+                "localStorage.removeItem('autoReadRun');"
+                " localStorage.setItem('autoReadAt1', String(Date.now() + 1000))"
+            )
+            tick(page)
+            page.wait_for_timeout(100)
+            return len(imports(page)), panel(page)
+
+        sent, after = browse(check)
+        self.assertEqual(sent, 0)
+        self.assertTrue(after["hidden"])
+
     def test_a_read_started_elsewhere_shows_as_progress_and_is_not_imported(self):
         def check(page):
             busy = {**IDLE, "scanning": True}

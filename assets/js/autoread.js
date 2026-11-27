@@ -174,10 +174,12 @@
     reading = null;
     busyRead = false;
     polling = false;
+    // Only the page that owes the import clears the shared record; a page that
+    // was just watching must not make the owner lose it.
+    if (ownRead) clearRun();
     ownRead = false;
     misses = 0;
     grace = -1;
-    clearRun();
     paintRead();
   }
 
@@ -253,7 +255,8 @@
           poll();
           return;
         }
-        if (d.chats && d.chats.length && ownRead) { importRead(d); return; }
+        // Look at the shared record again: another tab may have imported this read already.
+        if (d.chats && d.chats.length && ownRead && unsaved(pendingRun())) { importRead(d); return; }
         endRead(); // an error, nothing read, or a read someone else imports
       }, miss);
     }, 2000);
@@ -278,7 +281,7 @@
         poll();
         return true;
       }
-      if (d.chats && d.chats.length && unsaved(rec) && !busyRead) { importRead(d); return true; }
+      if (d.chats && d.chats.length && unsaved(pendingRun()) && !busyRead) { importRead(d); return true; }
       if (rec) clearRun();
       return false;
     }, function () { return false; });

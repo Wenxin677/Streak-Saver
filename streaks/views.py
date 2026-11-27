@@ -25,7 +25,11 @@ def _server_notices(account):
         for c in live.filter(is_new=True, rename_of__isnull=True)
         if not inbox_services.not_a_chat(c.handle)
     ]
-    changed = list(live.filter(renamed_at__isnull=False).order_by("-renamed_at", "-pk"))
+    changed = [
+        c
+        for c in live.filter(renamed_at__isnull=False).order_by("-renamed_at", "-pk")
+        if not inbox_services.not_a_chat(c.handle)
+    ]
     missing = list(
         live.filter(not_found_at__isnull=False, streak_days__gt=0).order_by(
             "-streak_days", "pk"

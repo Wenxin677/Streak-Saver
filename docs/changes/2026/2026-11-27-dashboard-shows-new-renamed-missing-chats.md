@@ -33,3 +33,8 @@
 
 ## Follow-ups
 - "Next up" is still hidden while the "Same person?" card shows (an existing test asserts it).
+
+## Follow-up: two tabs and one read
+- `assets/js/autoread.js` checks the shared read record again right before importing, so two tabs that both saw a read end import it once. Only the tab that owes the import clears the record when a read ends. Test: `test_a_read_another_tab_already_imported_is_not_imported_again`.
+- The "changed" card skips rows that are not chats, as the "new" card does.
+- Known and left alone: a rename found while two rows merge (same TikTok number and handle) is not noticed; a notice that holds both a rename and a picture change is cleared whole when the name changes back; the "more" links open the All chats tab, which shows no notices.
