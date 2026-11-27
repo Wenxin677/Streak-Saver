@@ -213,7 +213,7 @@ class ReadProgressTests(SimpleTestCase):
             page.evaluate(
                 "() => { window.fetch = () => Promise.reject(new Error('down')); }"
             )
-            tick(page)
+            tick(page, 3)  # three failed looks in a row before it gives up
             return panel(page)
 
         self.assertTrue(run([reading(3)], known=5, then=check)["hidden"])
@@ -412,9 +412,9 @@ class ReadNowTests(SimpleTestCase):
             run([reading(1)], storage=self.RECENT, then=check), (True, False)
         )
 
-    def test_read_now_is_missing_without_a_saved_token(self):
+    def test_read_now_declines_without_a_saved_token(self):
         def check(page):
-            return page.evaluate("typeof window.nyroReadNow")
+            return page.evaluate("window.nyroReadNow()")
 
         from playwright.sync_api import sync_playwright
 
@@ -432,7 +432,7 @@ class ReadNowTests(SimpleTestCase):
                 )
                 page.goto("http://site.test/", wait_until="load")
                 page.add_script_tag(path=str(SCRIPT))
-                self.assertEqual(check(page), "undefined")
+                self.assertIs(check(page), False)
             finally:
                 browser.close()
 
