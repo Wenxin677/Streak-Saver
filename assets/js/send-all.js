@@ -74,8 +74,8 @@
   function say(text, bad) { window.showToast(text, bad); }
   function fail(text) { busy(false); say(text, true); }
 
-  function handles() {
-    var node = document.getElementById("send-all-handles");
+  function handles(button) {
+    var node = document.getElementById((button && button.dataset.handles) || "send-all-handles");
     var all = [];
     try { all = JSON.parse(node.textContent); } catch (e) { return []; }
     // Ticked chats (Streaks list) narrow the send to those; none ticked sends to all.
@@ -364,7 +364,7 @@
   }
 
   function start(button) {
-    var list = handles();
+    var list = handles(button);
     if (!list.length) { say("No streak chats to send to."); return; }
     var box = { base: button.dataset.helper, sends: button.dataset.sends, csrf: button.dataset.csrf, account: parseInt(button.dataset.account, 10) || 0, count: list.length };
     var profile = button.dataset.profile || "";

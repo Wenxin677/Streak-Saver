@@ -3,6 +3,7 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from inbox import services
 from inbox.tests.helpers import PASSWORD, chat, make_account, page_text, seed
 
 
@@ -143,6 +144,34 @@ class ProfileCardTests(TestCase):
         self.client.login(username="bob", password=PASSWORD)
         body = self.client.get(reverse("inbox:profile")).content.decode()
         self.assertNotIn("<dd>2</dd>", body)
+
+    def card_context(self, username):
+        self.client.login(username=username, password=PASSWORD)
+        return self.client.get(reverse("inbox:profile")).context
+
+    def test_card_context_lists_every_own_account(self):
+        first = make_account("ana")
+        second = services.add_account(first.owner, "Second")
+        context = self.card_context("ana")
+        self.assertEqual({a.pk for a in context["accounts"]}, {first.pk, second.pk})
+        self.assertEqual(context["max_accounts"], services.MAX_ACCOUNTS)
+
+    def test_card_does_not_list_another_users_accounts(self):
+        make_account("ana")
+        other = make_account("bob")
+        context = self.card_context("ana")
+        self.assertNotIn(other.pk, [a.pk for a in context["accounts"]])
+
+    def test_card_context_has_send_handles_for_the_account_in_use(self):
+        first = make_account("ana")
+        seed(first, [chat("@mia", 5)])
+        second = services.add_account(first.owner, "Second")
+        seed(second, [chat("@sam", 3)])
+        self.client.login(username="ana", password=PASSWORD)
+        self.client.post(reverse("inbox:account_switch", args=[second.pk]))
+        context = self.client.get(reverse("inbox:profile")).context
+        self.assertEqual(context["send_handles"], ["@sam"])
+        self.assertIn("emoji_only", context)
 
     def test_other_pages_do_not_run_the_profile_queries(self):
         make_account("ana")

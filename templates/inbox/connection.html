@@ -124,13 +124,13 @@
           <h2 id="set-accounts-title" class="sr-only" tabindex="-1">TikTok accounts</h2>
           <div class="set-grid">
             {% for item in accounts %}
-              <div class="set-card set-acct" role="group" aria-label="{{ item.label }}{% if item.pk == account.pk %} (Active){% endif %}">
+              <div class="set-card set-acct" role="group" aria-label="{{ item.label }}{% if item.pk == account.pk %} (In use){% endif %}">
                 <div class="set-acct-head">
                   <span class="set-avatar" aria-hidden="true">{{ item.label|first|upper }}</span>
-                  <span class="set-acct-name">{{ item.label }}</span>{% if item.pk == account.pk %}<span class="set-chip is-accent"><span class="set-dot" aria-hidden="true"></span>Active</span>{% endif %}
+                  <span class="set-acct-name">{{ item.label }}</span>{% if item.pk == account.pk %}<span class="set-chip is-accent"><span class="set-dot" aria-hidden="true"></span>In use</span>{% endif %}
                 </div>
                 <p class="set-meta set-acct-line">
-                  {% if item.linked %}<span class="set-ring is-on" aria-hidden="true"></span>Chats read{% if item.checked_at %} {{ item.checked_at|timesince }} ago{% endif %}.{% else %}<span class="set-ring" aria-hidden="true"></span>{% if item.pk == account.pk %}Not connected yet. Press Connect under Nyro.{% else %}Not connected yet. Make it Active, then press Connect under Nyro.{% endif %}{% endif %}
+                  {% if item.linked %}<span class="set-ring is-on" aria-hidden="true"></span>Chats read{% if item.checked_at %} {{ item.checked_at|timesince }} ago{% endif %}.{% else %}<span class="set-ring" aria-hidden="true"></span>{% if item.pk == account.pk %}Not connected yet. Press Connect under Nyro.{% else %}Not connected yet. Press Use this account, then press Connect under Nyro.{% endif %}{% endif %}
                 </p>
                 <div class="set-actions">
                   {% if item.pk != account.pk %}

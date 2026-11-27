@@ -307,6 +307,12 @@ def account_switch(request, pk):
     if account is None:
         raise Http404
     messages.success(request, f"Now using {account.label}.")
+    if request.headers.get("HX-Request"):
+        # The profile card switches by htmx; a full reload makes every page
+        # script pick up the new account.
+        response = HttpResponse(status=204)
+        response["HX-Refresh"] = "true"
+        return response
     return _back_to_accounts()
 
 
@@ -338,6 +344,9 @@ def profile(request):
             "account": account,
             "chat_count": account.conversations.filter(removed=False).count(),
             "streak_count": streaks.count(),
+            "accounts": services.owner_accounts(request),
+            "max_accounts": services.MAX_ACCOUNTS,
+            **streak_services.send_all_context(account),
         },
     )
 
