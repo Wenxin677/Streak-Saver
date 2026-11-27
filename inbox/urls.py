@@ -19,6 +19,10 @@ urlpatterns = [
     path("streak/<int:pk>/", views.mark_streak, name="mark_streak"),
     path("rename/<int:pk>/merge/", views.confirm_rename, name="confirm_rename"),
     path("rename/<int:pk>/dismiss/", views.dismiss_rename, name="dismiss_rename"),
+    path("change/<int:pk>/dismiss/", views.dismiss_change, name="dismiss_change"),
+    path(
+        "notfound/<int:pk>/dismiss/", views.dismiss_not_found, name="dismiss_not_found"
+    ),
     path("import/", views.import_chat_list, name="import"),
     path("sends/", views.record_laptop_sends, name="record_sends"),
 ]

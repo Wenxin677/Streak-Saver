@@ -165,6 +165,9 @@ def record_laptop_sends(account, day, sent, emoji, failed):
             made += 1
             if ok:
                 changed = []
+                if chat.not_found_at is not None:  # it was there after all
+                    chat.not_found_at = None
+                    changed.append("not_found_at")
                 if chat.awaiting_reply:
                     chat.awaiting_reply = False
                     changed.append("awaiting_reply")

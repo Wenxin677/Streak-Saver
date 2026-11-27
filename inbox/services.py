@@ -198,6 +198,7 @@ def merge_chats(keep, drop):
     keep.tiktok_id = drop.tiktok_id or keep.tiktok_id
     keep.is_new = False
     keep.rename_of = None
+    keep.not_found_at = None  # the merged chat was just listed
     drop.delete()  # frees the handle before keep takes it
     keep.save()
     return keep
@@ -227,6 +228,29 @@ def _match(known, by_uid, chat, uid):
 
 
 MAX_CHANGES = 20
+
+
+def _change_notice(old, name, avatar, now):
+    """The `renamed_*` fields to store when this read found a stored chat under a
+    new name or with a new picture; {} when nothing changed (an earlier notice the
+    owner has not dismissed stays as it is). The picture counts as new when its file
+    differs (the size and expiry TikTok adds to the link do not count). A second
+    name change keeps the ORIGINAL old name; a change back to it drops the name part."""
+    renamed = bool(old.name and name and old.name != name)
+    repicked = bool(
+        avatar
+        and old.avatar_url
+        and picture_file(avatar) != picture_file(old.avatar_url)
+    )
+    if not (renamed or repicked):
+        return {}
+    original = old.renamed_from if old.renamed_at else ""
+    before = (original or old.name) if renamed else original
+    if before == name:  # back to the name it had before the notice
+        before = ""
+        if not repicked:
+            return {"renamed_from": "", "renamed_at": None}
+    return {"renamed_from": before[:200], "renamed_at": now}
 
 
 @transaction.atomic
@@ -265,6 +289,7 @@ def _store(account, chats, changes=None):
             "streak_manual": manual,
             "seen_at": now,
             "position": place,
+            "not_found_at": None,  # this read lists the chat
         }
         if chat.unread and streak.looks_like_video(chat.preview):
             defaults["awaiting_reply"] = True  # cleared by a send or by the owner
@@ -273,6 +298,8 @@ def _store(account, chats, changes=None):
             defaults["avatar_url"] = avatar
         if uid:
             defaults["tiktok_id"] = uid
+        if old is not None:
+            defaults.update(_change_notice(old, chat.name, avatar, now))
         if old is None:
             if not first_read:
                 defaults["is_new"] = True  # not the first read: tell the owner
@@ -383,6 +410,26 @@ MAX_MISSING = 20
 MAX_CANDIDATES = 3
 
 
+def _candidates(account, missing):
+    """{pk: look-alike chats} for `missing` chats, read-only: the account's other
+    chats with the same identifying picture, else the same last message."""
+    skip = {m.pk for m in missing}
+    others = [
+        c
+        for c in account.conversations.filter(removed=False).exclude(pk__in=skip)
+        if not not_a_chat(c.handle)
+    ]
+    shared = _picture_counts(account)
+    return {m.pk: _look_alikes(shared, m, others) for m in missing}
+
+
+def look_alikes_for(account, missing):
+    """{pk: up to 3 chats each of `missing` may have become}. Read-only, so the
+    dashboard can show it on every load without creating rename suggestions."""
+    found = _candidates(account, missing) if missing else {}
+    return {pk: cands[:MAX_CANDIDATES] for pk, cands in found.items()}
+
+
 @transaction.atomic
 def not_found_candidates(account, handles):
     """For the streak chats Send now could not find in TikTok's inbox (`handles`),
@@ -397,7 +444,9 @@ def not_found_candidates(account, handles):
     suggestion yet, and no other missing chat claims it, it is suggested as a
     rename so the dashboard asks the owner, but only for a missing chat the latest
     read did not list (`seen_at` older than `account.checked_at`, which `_store`
-    sets to the read time). Nothing is merged here."""
+    sets to the read time). Nothing is merged here. Each missing chat also gets
+    `not_found_at`, which the dashboard shows until a read lists it again, a send
+    to it works, or the owner dismisses it."""
     handles = [h for h in handles if isinstance(h, str)]
     missing = list(
         account.conversations.filter(
@@ -406,14 +455,10 @@ def not_found_candidates(account, handles):
     )
     if not missing:
         return []
-    skip = {m.pk for m in missing}
-    others = [
-        c
-        for c in account.conversations.filter(removed=False).exclude(pk__in=skip)
-        if not not_a_chat(c.handle)
-    ]
-    shared = _picture_counts(account)
-    found = {m.pk: _look_alikes(shared, m, others) for m in missing}
+    account.conversations.filter(pk__in=[m.pk for m in missing]).update(
+        not_found_at=timezone.now()
+    )
+    found = _candidates(account, missing)
     claims = Counter(c.pk for cands in found.values() for c in cands)
     for m in missing:
         cands = found[m.pk]
@@ -612,5 +657,20 @@ def remove_chat(account, pk):
         raise ValueError("A chat with a streak cannot be removed.")
     chat.removed = True
     chat.is_new = False
-    chat.save(update_fields=["removed", "is_new"])
+    chat.not_found_at = None
+    chat.save(update_fields=["removed", "is_new", "not_found_at"])
     return True
+
+
+def dismiss_change(account, pk):
+    """The owner has seen that a contact's name or picture changed. Returns False
+    if it is not this account's chat."""
+    return (
+        account.conversations.filter(pk=pk).update(renamed_from="", renamed_at=None) > 0
+    )
+
+
+def dismiss_not_found(account, pk):
+    """The owner dismisses "Chat not found". Returns False if it is not this
+    account's chat."""
+    return account.conversations.filter(pk=pk).update(not_found_at=None) > 0

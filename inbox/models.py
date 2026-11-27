@@ -88,6 +88,17 @@ class Conversation(models.Model):
         on_delete=models.SET_NULL,
         related_name="possible_renames",
     )
+    # When a send reported this streak chat missing from TikTok's inbox. Cleared
+    # when a read lists the chat again, a send to it works, it is removed, or the
+    # owner dismisses the notice on the dashboard.
+    not_found_at = models.DateTimeField(null=True, blank=True)
+    # The name this contact had before a read found a new one. Kept as the ORIGINAL
+    # name while the owner has not dismissed the notice; empty when only the
+    # picture changed.
+    renamed_from = models.CharField(max_length=200, blank=True)
+    # When a read found a changed name or picture for this contact. Cleared when
+    # the owner dismisses the notice on the dashboard.
+    renamed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-streak_days", "position", "-last_message_at", "-pk"]
