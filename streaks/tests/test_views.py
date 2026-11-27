@@ -3,7 +3,10 @@ from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
+from inbox import services as services_inbox
+from inbox.adapters.base import Chat
 from inbox.tests.helpers import PASSWORD, chat, make_account, seed
 from streaks import services
 from streaks.models import Schedule, Send
@@ -376,3 +379,124 @@ class RenameCardTests(TestCase):
         self.new.save()
         page = self.client.get(reverse("home"))
         self.assertNotContains(page, "<b>x</b>")
+
+
+PIC = "https://p16-sign.tiktokcdn.com/tos-avt/abc123~tplv-100x100.jpeg?x-expires=1"
+PIC_NEW = "https://p16-sign.tiktokcdn.com/tos-avt/zzz999~tplv-100x100.jpeg"
+
+
+def read(account, *chats):
+    services_inbox._store(account, list(chats))
+
+
+class ServerNoticeTests(TestCase):
+    """The dashboard says new, changed and not-found chats from stored state."""
+
+    def setUp(self):
+        self.account = make_account("ana")
+        self.client.login(username="ana", password=PASSWORD)
+        read(
+            self.account,
+            Chat("@mia", "Mia", "hi", uid="11111", avatar=PIC),
+            Chat("@sam", "Sam", "yo"),
+        )
+
+    def home(self):
+        return self.client.get(reverse("home"))
+
+    def test_a_new_chat_shows_with_both_buttons(self):
+        read(self.account, Chat("@lee", "Lee", "hey"), Chat("@sam", "Sam", "yo"))
+        lee = self.account.conversations.get(handle="@lee")
+        page = self.home()
+        self.assertContains(page, "New chats")
+        self.assertContains(page, "Has a streak")
+        self.assertContains(page, "Not a streak")
+        self.assertContains(page, reverse("inbox:mark_streak", args=[lee.pk]))
+        self.assertEqual([c.pk for c in page.context["new_chats"]], [lee.pk])
+
+    def test_marking_a_new_chat_from_the_dashboard_removes_the_card(self):
+        read(self.account, Chat("@lee", "Lee", "hey"))
+        lee = self.account.conversations.get(handle="@lee")
+        resp = self.client.post(
+            reverse("inbox:mark_streak", args=[lee.pk]), {"streak": "1", "back": "home"}
+        )
+        self.assertRedirects(resp, reverse("home"), fetch_redirect_response=False)
+        page = self.home()
+        self.assertEqual(page.context["new_chats"], [])
+        self.assertNotContains(page, "New chats")
+        lee.refresh_from_db()
+        self.assertEqual(lee.streak_days, 1)
+
+    def test_only_five_new_chats_show_and_the_rest_are_counted(self):
+        read(self.account, *[Chat(f"@n{i}", f"N{i}", "x") for i in range(7)])
+        page = self.home()
+        self.assertEqual(len(page.context["new_chats"]), 5)
+        self.assertEqual(page.context["new_more"], 2)
+
+    def test_a_new_chat_with_a_rename_suggestion_is_not_listed_as_new(self):
+        read(self.account, Chat("@mia2", "Mia R", "hi", avatar=PIC))
+        new = self.account.conversations.get(handle="@mia2")
+        new.rename_of = self.account.conversations.get(handle="@mia")
+        new.save()
+        self.assertEqual(self.home().context["new_chats"], [])
+
+    def test_a_number_matched_rename_shows_the_changed_card(self):
+        read(self.account, Chat("@mia.new", "Mia R", "hi", uid="11111", avatar=PIC))
+        page = self.home()
+        self.assertContains(page, "<b>Mia</b> is now <b>Mia R</b>.", html=False)
+        self.assertEqual(page.context["new_chats"], [])
+        mia = self.account.conversations.get(tiktok_id="11111")
+        resp = self.client.post(
+            reverse("inbox:dismiss_change", args=[mia.pk]), {"back": "home"}
+        )
+        self.assertRedirects(resp, reverse("home"), fetch_redirect_response=False)
+        self.assertEqual(self.home().context["changed_chats"], [])
+        self.assertNotContains(self.home(), "is now")
+
+    def test_a_picture_only_change_shows_the_changed_card(self):
+        read(self.account, Chat("@mia", "Mia", "hi", uid="11111", avatar=PIC_NEW))
+        page = self.home()
+        self.assertContains(page, "<b>Mia</b> changed their picture.")
+
+    def test_a_chat_sends_could_not_find_shows_with_matches_and_read_button(self):
+        read(self.account, Chat("@mia2", "Mia R", "hi", avatar=PIC))
+        self.account.conversations.filter(handle="@mia").update(
+            streak_days=4, streak_manual=True
+        )
+        self.client.post(
+            reverse("inbox:record_sends"),
+            '{"missing": ["@mia"]}',
+            content_type="application/json",
+        )
+        page = self.home()
+        self.assertContains(page, "Chat not found")
+        self.assertContains(page, "Nyro could not find Mia in your TikTok inbox.")
+        self.assertContains(page, "Possible matches: <b>Mia R</b>.")
+        self.assertContains(page, "Read my chats")
+        self.assertEqual(page.content.decode().count("data-read-now"), 2)
+
+    def test_the_dashboard_render_makes_no_rename_suggestions(self):
+        read(
+            self.account, Chat("@mia2", "Mia R", "hi", avatar=PIC), Chat("@mia", "Mia")
+        )
+        self.account.conversations.update(rename_of=None)
+        self.account.conversations.filter(handle="@mia").update(
+            streak_days=4, streak_manual=True, not_found_at=timezone.now()
+        )
+        self.home()
+        self.assertFalse(
+            self.account.conversations.filter(rename_of__isnull=False).exists()
+        )
+
+    def test_names_are_escaped(self):
+        read(self.account, Chat("@x", "<script>alert(1)</script>", "hey"))
+        body = self.home().content.decode()
+        self.assertNotIn("<script>alert(1)</script>", body)
+        self.assertIn("&lt;script&gt;", body)
+
+    def test_nothing_shows_before_the_account_is_linked(self):
+        make_account("bo", connected=False)
+        self.client.login(username="bo", password=PASSWORD)
+        page = self.home()
+        for key in ("new_chats", "changed_chats", "not_found_chats"):
+            self.assertEqual(page.context[key], [])

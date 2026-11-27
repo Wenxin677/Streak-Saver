@@ -10,6 +10,8 @@
   var RUN_KEY = "sendRun"; // the run in this tab, so a page change or reload keeps showing it
   var working = false;
   var run = null; // {total, done, known}: what the progress panel shows
+  var polling = false; // one status loop at a time
+  var misses = 0; // failed /status calls in a row
 
   function load() {
     try { return window.localStorage.getItem(KEY) || ""; } catch (e) { return ""; }
@@ -66,7 +68,7 @@
   }
   function busy(on) {
     working = on;
-    if (!on) { run = null; saveRun(null); }
+    if (!on) { run = null; polling = false; misses = 0; saveRun(null); }
     paint();
   }
   function say(text, bad) { window.showToast(text, bad); }
@@ -98,7 +100,7 @@
   document.addEventListener("change", function (event) {
     if (event.target.closest && event.target.closest("[data-pick-send]")) relabel();
   });
-  document.body.addEventListener("htmx:afterSwap", paint);
+  document.body.addEventListener("htmx:afterSwap", function () { paint(); adopt(); });
   document.body.addEventListener("htmx:afterSettle", function () { paint(); relabel(); });
 
   function call(base, method, path, token, body, seconds) {
@@ -246,12 +248,14 @@
   }
 
   function finish(box, last) {
+    polling = false;
     var sent = (last.sent_handles || []).length + (last.emoji_handles || []).length;
     var failed = (last.failed_handles || []).length;
     var which = "";
     var missing = [];
     var recorded = Promise.resolve();
-    if (sent || failed) {
+    // Only the tab that started the run records it; one that merely watched does not.
+    if (box && (sent || failed)) {
       recorded = fetch(box.sends, {
         method: "POST",
         credentials: "same-origin",
@@ -263,11 +267,12 @@
         missing = cleanMissing(data);
       }).catch(function () { /* sent; only the page note is missing */ });
     }
-    working = false;
+    // Still working (busy button, panel) until recorded and the page is refreshed.
     saveRun(null); // recorded below; a reload from here on must not record it twice
-    recorded.then(refresh).then(function () {
+    recorded.then(refresh).catch(function () { /* the page note is missing only */ }).then(function () {
       busy(false);
       relabel();
+      if (!box) return; // another tab's run: nothing to announce here
       if (last.problem && !sent) say(last.problem, true);
       else if (last.problem) say("Sent to " + sent + (failed ? ", " + failed + " could not be sent" + which : "") + ". " + last.problem, true);
       else if (failed) say("Sent to " + sent + ", " + failed + " could not be sent" + which + ". Press Send now again to retry them; if they still fail, press Read chats on Settings.", true);
@@ -280,34 +285,82 @@
   // stop, and if it still does not end, tell the owner instead of waiting forever.
   var SECONDS_BASE = 60, SECONDS_PER_CHAT = 20, SECONDS_AFTER_STOP = 60;
 
-  function poll(box, tok) {
-    if (!box.deadline) { box.deadline = Date.now() + (SECONDS_BASE + SECONDS_PER_CHAT * box.count) * 1000; saveRun(box); }
-    if (Date.now() > box.deadline) {
-      if (box.stopped) { fail("The send is stuck. Close the TikTok window, then press Send now again."); return; }
-      box.stopped = true;
-      box.deadline = Date.now() + SECONDS_AFTER_STOP * 1000;
-      saveRun(box);
-      say("This is taking too long. Stopping.", true);
-      call(box.base, "POST", "/stop", tok).catch(function () { /* the next poll reports it */ });
+  function progress(p) {
+    // Nyro version 20 and later reports how far it is
+    if (p && typeof p.done === "number" && typeof p.total === "number" && p.total > 0) {
+      run = { total: p.total, done: p.done, known: true };
     }
+  }
+
+  function miss(box, tok) {
+    misses += 1;
+    if (misses >= 3) fail("Lost contact with Nyro. Is the laptop awake and Nyro still running?");
+    else poll(box, tok);
+  }
+
+  // `box` is null for a run another tab (or Settings) started: watched, not recorded.
+  function poll(box, tok) {
+    polling = true;
+    if (box && box.count) {
+      if (!box.deadline) { box.deadline = Date.now() + (SECONDS_BASE + SECONDS_PER_CHAT * box.count) * 1000; saveRun(box); }
+      if (Date.now() > box.deadline) {
+        if (box.stopped) { fail("The send is stuck. Close the TikTok window, then press Send now again."); return; }
+        box.stopped = true;
+        box.deadline = Date.now() + SECONDS_AFTER_STOP * 1000;
+        saveRun(box);
+        say("This is taking too long. Stopping.", true);
+        call(box.base, "POST", "/stop", tok).catch(function () { /* the next poll reports it */ });
+      }
+    }
+    var base = box ? box.base : watching;
     setTimeout(function () {
-      call(box.base, "GET", "/status", tok).then(function (res) {
+      call(base, "GET", "/status", tok).then(function (res) {
         if (res.status === 200 && res.data && res.data.running) {
-          var p = res.data.progress; // Nyro version 20 and later reports how far it is
-          if (p && typeof p.done === "number" && typeof p.total === "number" && p.total > 0) {
-            run = { total: p.total, done: p.done, known: true };
-          }
+          misses = 0;
+          progress(res.data.progress);
           paint();
           poll(box, tok);
           return;
         }
-        if (res.status === 200 && res.data && res.data.last) { finish(box, res.data.last); return; }
         if (res.status === 403) { save(""); fail("Nyro no longer trusts this browser. Press Read chats on Settings."); return; }
+        if (res.status !== 200 || !res.data) { miss(box, tok); return; }
+        if (res.data.last) { finish(box, res.data.last); return; }
         fail("The send ended without a result. Look at Nyro's window.");
-      }, function () {
-        fail("Lost contact with Nyro. Is the laptop awake and Nyro still running?");
-      });
+      }, function () { miss(box, tok); });
     }, 2000);
+  }
+  var watching = ""; // the helper address of a run another tab started
+
+  // Picks up a run this page did not start: after a full load, or a tab change
+  // that brought a fresh page body. The helper says whether one is going.
+  function adopt() {
+    if (working || polling) return;
+    var tok = load();
+    var box = savedRun();
+    var first = buttons()[0];
+    var base = box ? box.base : first && first.dataset.helper;
+    if (!tok || !base) return;
+    if (box && !box.pending) {
+      // This tab's run was accepted before the page was left: go on with it.
+      working = true;
+      run = { total: box.count, done: 0, known: false };
+      paint();
+      poll(box, tok);
+      return;
+    }
+    call(base, "GET", "/status", tok).then(function (res) {
+      if (working || polling) return;
+      if (res.status === 200 && res.data && res.data.running) {
+        working = true;
+        watching = base;
+        run = { total: box ? box.count : 0, done: 0, known: false };
+        progress(res.data.progress);
+        paint();
+        poll(box, tok); // a pending box (this tab's own start) is still recorded
+      } else if (box) {
+        saveRun(null); // the start that left this box never reached the helper
+      }
+    }, function () { /* the helper is not running; stay quiet */ });
   }
 
   function start(button) {
@@ -319,6 +372,8 @@
     if (profile) body.profile = profile; // another account's browser folder on the laptop
     if (button.dataset.emoji === "1") body.emoji = true; // the fire emoji is the default message
     run = { total: list.length, done: 0, known: false };
+    box.pending = true; // not accepted yet: a page load during the Allow prompt still shows it
+    saveRun(box);
     busy(true);
     token(box.base).then(function (tok) {
       if (!tok) return;
@@ -329,7 +384,7 @@
       return safe.then(function (ok) {
         if (!ok) { fail("Nyro on this laptop is out of date for a second account. Open Settings and press Check Nyro, then Update."); return; }
         return call(box.base, "POST", "/run", tok, body).then(function (res) {
-        if (res.status === 202) { say("Sending in the TikTok window. Leave it open."); saveRun(box); poll(box, tok); return; }
+        if (res.status === 202) { say("Sending in the TikTok window. Leave it open."); delete box.pending; saveRun(box); poll(box, tok); return; }
         if (res.status === 403) { save(""); fail("Nyro no longer trusts this browser. Press Read chats on Settings."); }
         else if (res.status === 409) fail("Nyro is busy with another run. Try again in a minute.");
         else if (res.status === 422 && res.data && res.data.missing) fail("Nyro on this laptop is out of date. Open Settings and press Check Nyro, then Update.");
@@ -344,13 +399,7 @@
   }
 
   // A full page load (not a tab change) lost the loop above: pick the run up again.
-  var resumed = savedRun();
-  if (resumed && load()) {
-    working = true;
-    run = { total: resumed.count, done: 0, known: false };
-    paint();
-    poll(resumed, load());
-  }
+  adopt();
 
   document.addEventListener("click", function (event) {
     var button = event.target.closest("[data-send-all]");

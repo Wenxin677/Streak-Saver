@@ -10,6 +10,36 @@ from streaks import services
 from streaks.forms import SendSettingsForm
 from streaks.models import Send
 
+NOTICES = 5  # cards shown per kind; the rest are counted
+
+
+def _server_notices(account):
+    """What the dashboard says from stored state, so a reload keeps it: new chats
+    the owner has not answered, contacts whose name or picture changed, and streak
+    chats a send could not find (with up to 3 look-alikes each). Read-only."""
+    if not account.linked:
+        return [], [], []
+    live = account.conversations.filter(removed=False)
+    new = [
+        c
+        for c in live.filter(is_new=True, rename_of__isnull=True)
+        if not inbox_services.not_a_chat(c.handle)
+    ]
+    changed = [
+        c
+        for c in live.filter(renamed_at__isnull=False).order_by("-renamed_at", "-pk")
+        if not inbox_services.not_a_chat(c.handle)
+    ]
+    missing = list(
+        live.filter(not_found_at__isnull=False, streak_days__gt=0).order_by(
+            "-streak_days", "pk"
+        )
+    )
+    matches = inbox_services.look_alikes_for(account, missing[:NOTICES])
+    for chat in missing:
+        chat.candidates = matches.get(chat.pk, [])
+    return new, changed, missing
+
 
 @login_required
 def home(request):
@@ -40,6 +70,7 @@ def home(request):
         key=lambda c: (not c.awaiting_reply, -c.streak_days),
     )
     renames = inbox_services.rename_suggestions(account) if account.linked else []
+    new_chats, changed_chats, not_found_chats = _server_notices(account)
     return render(
         request,
         "streaks/dashboard.html",
@@ -53,6 +84,12 @@ def home(request):
             "pet_locked": waiting > 0,
             "renames": renames,
             "rename_more": max(len(renames) - 1, 0),
+            "new_chats": new_chats[:NOTICES],
+            "new_more": max(len(new_chats) - NOTICES, 0),
+            "changed_chats": changed_chats[:NOTICES],
+            "changed_more": max(len(changed_chats) - NOTICES, 0),
+            "not_found_chats": not_found_chats[:NOTICES],
+            "not_found_more": max(len(not_found_chats) - NOTICES, 0),
             "chat_count": account.conversations.count(),
             "next_up": needs[0] if needs else None,
             "paused_waiting": states.count("paused"),

@@ -97,6 +97,53 @@
         </section>
       {% endif %}
 
+      {% if account.linked and not_found_chats %}
+        <section class="next rise" aria-labelledby="notfound-h">
+          <h2 id="notfound-h" class="sec">Chat not found</h2>
+          {% for chat in not_found_chats %}
+            <div>
+              <p class="rename-ask">Nyro could not find {{ chat.name }} in your TikTok inbox. Did they change their username or picture?{% if chat.candidates %} Possible matches: {% for c in chat.candidates %}<b>{{ c.name }}</b>{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}</p>
+              <div class="rename-actions">
+                <button type="button" class="btn sm" data-read-now>Read my chats</button>
+                <form method="post" action="{% url 'inbox:dismiss_not_found' chat.pk %}">{% csrf_token %}<input type="hidden" name="back" value="home"><button type="submit" class="btn sm line" aria-label="Dismiss: {{ chat.name }} not found">Dismiss</button></form>
+              </div>
+            </div>
+          {% endfor %}
+          {% if not_found_more %}<a class="more" href="{% url 'inbox:inbox' %}">{{ not_found_more }} more not found</a>{% endif %}
+        </section>
+      {% endif %}
+
+      {% if account.linked and changed_chats %}
+        <section class="next rise" aria-labelledby="changed-h">
+          <h2 id="changed-h" class="sec">Changed</h2>
+          {% for chat in changed_chats %}
+            <div>
+              <p class="rename-ask">{% if chat.renamed_from %}<b>{{ chat.renamed_from }}</b> is now <b>{{ chat.name }}</b>.{% else %}<b>{{ chat.name }}</b> changed their picture.{% endif %}</p>
+              <div class="rename-actions">
+                <form method="post" action="{% url 'inbox:dismiss_change' chat.pk %}">{% csrf_token %}<input type="hidden" name="back" value="home"><button type="submit" class="btn sm line" aria-label="Dismiss: {{ chat.name }} changed">Dismiss</button></form>
+              </div>
+            </div>
+          {% endfor %}
+          {% if changed_more %}<a class="more" href="{% url 'inbox:inbox' %}?tab=all">{{ changed_more }} more changed</a>{% endif %}
+        </section>
+      {% endif %}
+
+      {% if account.linked and new_chats %}
+        <section class="next rise" aria-labelledby="new-h">
+          <h2 id="new-h" class="sec">New chats</h2>
+          {% for chat in new_chats %}
+            <div>
+              <p class="rename-ask"><b>{{ chat.name }}</b> is a new chat. Do you have a streak with them?</p>
+              <div class="rename-actions">
+                <form method="post" action="{% url 'inbox:mark_streak' chat.pk %}">{% csrf_token %}<input type="hidden" name="back" value="home"><input type="hidden" name="streak" value="1"><button type="submit" class="btn sm" aria-label="Has a streak: {{ chat.name }}">Has a streak</button></form>
+                <form method="post" action="{% url 'inbox:mark_streak' chat.pk %}">{% csrf_token %}<input type="hidden" name="back" value="home"><input type="hidden" name="streak" value="0"><button type="submit" class="btn sm line" aria-label="Not a streak: {{ chat.name }}">Not a streak</button></form>
+              </div>
+            </div>
+          {% endfor %}
+          {% if new_more %}<a class="more" href="{% url 'inbox:inbox' %}?tab=all">{{ new_more }} more new</a>{% endif %}
+        </section>
+      {% endif %}
+
       <section class="top rise" aria-labelledby="top-h">
         <h2 id="top-h" class="sec">Top streaks {% if total %}<a class="more" href="{% url 'inbox:inbox' %}">All {{ total }}</a>{% endif %}</h2>
         <ol class="rows">
