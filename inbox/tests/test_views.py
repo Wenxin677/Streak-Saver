@@ -173,6 +173,29 @@ class ProfileCardTests(TestCase):
         self.assertEqual(context["send_handles"], ["@sam"])
         self.assertIn("emoji_only", context)
 
+    def test_card_send_now_comes_with_its_own_hidden_progress_panel(self):
+        make_account("ana")
+        self.client.login(username="ana", password=PASSWORD)
+        body = self.client.get(reverse("inbox:profile")).content.decode()
+        self.assertEqual(body.count("data-send-all "), 1)
+        self.assertEqual(body.count("data-send-progress "), 1)
+        self.assertEqual(body.count("data-send-progress-bar"), 1)
+        panel = body[body.index("data-send-progress ") :]
+        self.assertIn("hidden", panel[: panel.index(">")])
+
+    def test_card_switch_button_says_use_and_keeps_the_name_for_screen_readers(self):
+        first = make_account("ana")
+        services.add_account(first.owner, "Second")
+        self.client.login(username="ana", password=PASSWORD)
+        body = self.client.get(reverse("inbox:profile")).content.decode()
+        self.assertIn('>Use<span class="sr-only"> Second</span></button>', body)
+
+    def test_card_has_no_progress_panel_when_there_is_nothing_to_send_from(self):
+        make_account("ana", connected=False)
+        self.client.login(username="ana", password=PASSWORD)
+        body = self.client.get(reverse("inbox:profile")).content.decode()
+        self.assertNotIn("data-send-progress", body)
+
     def test_other_pages_do_not_run_the_profile_queries(self):
         make_account("ana")
         self.client.login(username="ana", password=PASSWORD)
