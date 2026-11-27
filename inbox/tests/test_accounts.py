@@ -3,7 +3,8 @@ account's chats, sends and imports apart."""
 
 import json
 
-from django.test import TestCase
+from django.contrib.messages import get_messages
+from django.test import Client, TestCase
 from django.urls import reverse
 
 from inbox import services
@@ -78,6 +79,49 @@ class AccountTests(TestCase):
         url = reverse("inbox:account_switch", args=[other.pk])
         self.assertEqual(self.client.post(url).status_code, 404)
 
+    def test_switch_from_the_card_asks_htmx_to_reload(self):
+        second = services.add_account(self.user, "Second")
+        url = reverse("inbox:account_switch", args=[second.pk])
+        response = self.client.post(url, headers={"HX-Request": "true"})
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response["HX-Refresh"], "true")
+        self.assertEqual(self.client.session[services.SESSION_KEY], second.pk)
+        self.assertEqual(
+            [str(m) for m in get_messages(response.wsgi_request)],
+            ["Now using Second."],
+        )
+
+    def test_switch_without_htmx_still_goes_to_settings(self):
+        second = services.add_account(self.user, "Second")
+        url = reverse("inbox:account_switch", args=[second.pk])
+        response = self.client.post(url)
+        self.assertRedirects(
+            response,
+            reverse("inbox:connection") + "#accounts",
+            fetch_redirect_response=False,
+        )
+        self.assertNotIn("HX-Refresh", response)
+
+    def test_switch_to_another_users_account_is_404_from_htmx_too(self):
+        other = make_account("bob")
+        url = reverse("inbox:account_switch", args=[other.pk])
+        response = self.client.post(url, headers={"HX-Request": "true"})
+        self.assertEqual(response.status_code, 404)
+        self.assertNotIn("HX-Refresh", response)
+
+    def test_switch_needs_post(self):
+        url = reverse("inbox:account_switch", args=[self.first.pk])
+        self.assertEqual(
+            self.client.get(url, headers={"HX-Request": "true"}).status_code, 405
+        )
+
+    def test_switch_needs_csrf(self):
+        client = Client(enforce_csrf_checks=True)
+        client.login(username="ana", password=PASSWORD)
+        url = reverse("inbox:account_switch", args=[self.first.pk])
+        response = client.post(url, headers={"HX-Request": "true"})
+        self.assertEqual(response.status_code, 403)
+
     def test_removing_someone_elses_account_is_a_404_and_changes_nothing(self):
         self.add()
         other = make_account("bob")
@@ -114,7 +158,7 @@ class AccountTests(TestCase):
     def test_settings_lists_the_accounts_and_the_active_one(self):
         self.add()
         body = self.client.get(reverse("inbox:connection")).content.decode()
-        self.assertIn("Second (Active)", body)
+        self.assertIn("Second (In use)", body)
         self.assertIn("Use this account", body)
         self.assertIn(f'data-profile="{self.second().profile}"', body)
 
