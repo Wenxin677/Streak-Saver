@@ -122,6 +122,18 @@ class PageTransitionTests(StaticLiveServerTestCase):
             page.wait_for_timeout(100)
         self.fail(f"the tab pill did not settle on {section} after {label}: {box}")
 
+    def test_a_new_tab_opens_on_the_dashboard_and_a_refresh_stays(self):
+        def check(page):
+            page.evaluate("sessionStorage.clear()")
+            page.goto(self.urls["inbox"])
+            self._at(page, "home")
+            page.goto(self.urls["inbox"])  # same tab, later visit: stays
+            self._at(page, "inbox")
+            page.reload()
+            self._at(page, "inbox")
+
+        self._run(check)
+
     def test_back_and_forward_swap_only_the_page_and_keep_the_header_working(self):
         def check(page):
             self._tab(page, "inbox").click()
