@@ -281,6 +281,7 @@ p a:hover, .help a:hover, .lead a:hover, .sub a:hover { text-decoration-thicknes
 [data-send-all]:disabled { opacity: .8; cursor: progress; }
 .send-progress { flex: 1 1 100%; min-width: 220px; margin-top: 4px; }
 .send-progress[hidden] { display: none; }
+.pet-cta .send-progress { order: 1; }
 .send-progress-line { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 6px; font-size: 13.5px; color: var(--ink-2); }
 .send-progress-line b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .send-progress progress { width: 100%; height: 8px; border-radius: 4px; }
