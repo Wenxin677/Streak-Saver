@@ -28,6 +28,23 @@
 
   const main = () => document.getElementById("main");
 
+  // The first page this tab opens is the dashboard. A refresh, Back and Forward
+  // keep whatever page they are on; so does any later visit in the same tab.
+  const OPENED = "nav-opened";
+  try {
+    const type = (performance.getEntriesByType("navigation")[0] || {}).type;
+    const first = !sessionStorage.getItem(OPENED);
+    sessionStorage.setItem(OPENED, "1");
+    const home = document.querySelector(".brand");
+    const homePath = home && new URL(home.href, location.href).pathname;
+    const onTab = Array.from(document.querySelectorAll(TABS)).some((a) => new URL(a.href, location.href).pathname === location.pathname);
+    if (first && type === "navigate" && homePath && onTab && location.pathname !== homePath) {
+      location.replace(homePath);
+    }
+  } catch (error) {
+    // storage blocked: the page stays where it was opened
+  }
+
   // The server answers a tab request with the whole page; the same headers
   // htmx sends for a tab click are used so it answers alike.
   function fetchPage(url, signal) {
