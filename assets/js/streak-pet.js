@@ -957,11 +957,13 @@
   // Asleep in the incubator Nyro floats: this far clear of the rings at the lowest, and bobbing this
   // much further up and down, once every so many seconds (in metres and seconds; still under reduced motion).
   const FLOAT = { gap: 0.05, travel: 0.14, period: 9 };
-  // A slow device steps down: pixel ratio cap, flame shells, particle counts.
+  // A slow device steps down: pixel ratio cap, flame shells, particle counts, the
+  // incubator's soft glows and its mesh (coarse: a quarter of the steps round, and
+  // one layer of glass).
   const TIERS = [
-    { dpr: 2, shells: [3, 2, 1], part: 1, flies: 12, motes: 16 },
-    { dpr: 1.5, shells: [3, 2, 1], part: 0.5, flies: 6, motes: 8 },
-    { dpr: 1, shells: [3, 1], part: 0.5, flies: 0, motes: 0 },
+    { dpr: 2, shells: [3, 2, 1], part: 1, flies: 12, motes: 16, glows: true, coarse: false },
+    { dpr: 1.5, shells: [3, 2, 1], part: 0.5, flies: 6, motes: 8, glows: true, coarse: false },
+    { dpr: 1, shells: [3, 1], part: 0.5, flies: 0, motes: 0, glows: false, coarse: true },
   ];
   const STALE_MS = 10 * 60 * 1000;
 
@@ -1359,7 +1361,7 @@
     const waking = room && !locked && wasLocked && !still;
 
     // ---- GL resources, built again after a lost context ----
-    let mesh, sparks, rooms, meshVao, sparkVao, boxVao, ballVao, shadeVao, podVao, glassVao, instances, packed, count = 0;
+    let mesh, sparks, rooms, meshVao, sparkVao, boxVao, ballVao, shadeVao, podVao, glassVao, podVaoLow, glassVaoLow, instances, packed, count = 0;
     let owned = [];
     const grid = (U, V) => {
       const uv = [], idx = [];
@@ -1370,7 +1372,7 @@
       }
       return { points: new Float32Array(uv), size: 2, idx: new Uint16Array(idx) };
     };
-    const BODY = grid(56, 48), BALL = grid(24, 14), POD = grid(POD_U, POD_V);
+    const BODY = grid(56, 48), BALL = grid(24, 14), POD = grid(POD_U, POD_V), POD_LOW = grid(POD_U / 4, POD_V);
     const CUBE = {
       points: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1]), size: 3,
       idx: new Uint16Array([0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]),
@@ -1403,7 +1405,7 @@
     };
     function build() {
       owned = [];
-      for (const shape of [BODY, BALL, CUBE, POD]) { shape.vbo = null; shape.ibo = null; }
+      for (const shape of [BODY, BALL, CUBE, POD, POD_LOW]) { shape.vbo = null; shape.ibo = null; }
       mesh = program(gl, VS, FS, ["a_uv"]);
       sparks = program(gl, SPARK_VS, SPARK_FS, ["a_seed"]);
       owned.push(mesh.drop, sparks.drop);
@@ -1430,6 +1432,9 @@
       shadeVao = shapeVao(BALL, runs[0] + runs[1]);
       podVao = shapeVao(POD, runs[0] + runs[1] + runs[2]);
       glassVao = shapeVao(POD, count - home.glass.length);
+      podVaoLow = shapeVao(POD_LOW, runs[0] + runs[1] + runs[2]);
+      // (Coarse, the body's glass is one layer: the outer one, first of the glass, is left out.)
+      glassVaoLow = shapeVao(POD_LOW, count - home.glass.length + 1);
       gl.bindVertexArray(null);
     }
     build();
@@ -1448,7 +1453,16 @@
     const jolt = { lift: 0, squash: 1, spin: 0, air: 0 };
     const mood = { amb: 1, lamp: 1, fire: 1, gold: 1, glow: 1 };
     let now = { name: "idle", run: null };
-    let tier = 0, lost = false, sayTimer = 0;
+    let tier = 0, lost = false, sayTimer = 0, crawling = false;
+    // Without a graphics card (a software renderer) start on the cheapest tier, and
+    // crawl: draw at most twice a second (see frame()).
+    // ?petTier=0|1|2 in the address fixes the tier, for a look at one.
+    const pin = new URLSearchParams(location.search).get("petTier"), pinned = /^[0-2]$/.test(pin || "") ? Number(pin) : -1;
+    if (pinned >= 0) tier = pinned;
+    else {
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      if (/swiftshader|llvmpipe|softpipe|software/i.test(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)))) { tier = TIERS.length - 1; crawling = true; }
+    }
 
     // ---- The hour of the day, in the room only ----
     // From the browser's clock, read again about once a minute while the room is
@@ -2142,8 +2156,9 @@
         gl.drawElementsInstanced(gl.TRIANGLES, (i ? BALL : CUBE).idx.length, gl.UNSIGNED_SHORT, 0, (i === 0 ? h.boxes : i === 1 ? h.balls : h.shades).length);
         if (i === 1 && h.pods.length) {
           p.f("u_kind", 2);
-          gl.bindVertexArray(podVao);
-          gl.drawElementsInstanced(gl.TRIANGLES, POD.idx.length, gl.UNSIGNED_SHORT, 0, h.pods.length);
+          const coarse = TIERS[tier].coarse;
+          gl.bindVertexArray(coarse ? podVaoLow : podVao);
+          gl.drawElementsInstanced(gl.TRIANGLES, (coarse ? POD_LOW : POD).idx.length, gl.UNSIGNED_SHORT, 0, h.pods.length);
         }
       }
     }
@@ -2189,7 +2204,7 @@
         // By day the glows are fainter, and the fireflies are gone until dusk.
         const faint = sky.v[TOD.glow], dusk = sky.v[TOD.flies];
         if (home.toy) disc([home.toy[0], home.toy[1], home.toy[2]], 0.3, 0.5 * (0.3 + 0.7 * mood.glow) * faint, [1, 0.58, 0.14]);
-        if (home.bedShade) {
+        if (home.bedShade && q.glows) {
           // In the incubator: a soft light under its cap, and a faint warm-white glow behind Nyro asleep,
           // so it reads against the dim wall through the clear glass.
           disc([BED.x, 1.13, BED.z - 0.1], 0.32, 0.18 * (0.4 + 0.6 * faint), [1, 0.96, 0.88]);
@@ -2264,8 +2279,8 @@
       if (room && home.glass.length) {
         // The incubator's glass, over Nyro (the balls' shader is still set for its pieces).
         rooms[1].use();
-        gl.bindVertexArray(glassVao);
-        gl.drawElementsInstanced(gl.TRIANGLES, POD.idx.length, gl.UNSIGNED_SHORT, 0, home.glass.length);
+        gl.bindVertexArray(q.coarse ? glassVaoLow : glassVao);
+        gl.drawElementsInstanced(gl.TRIANGLES, (q.coarse ? POD_LOW : POD).idx.length, gl.UNSIGNED_SHORT, 0, home.glass.length - (q.coarse ? 1 : 0));
       }
       frameUniforms(sparks, a);
       sparks.f("u_heat", s.heat * a.lively);
@@ -2328,7 +2343,7 @@
     }
 
     // ---- The loop ----
-    let last = 0, raf = 0, slow = 0, frames = 0, resumed = true;
+    let last = 0, raf = 0, slow = 0, frames = 0, crawl = 0, drawnAt = -1e9, resumed = true;
     const watchers = [];
     function stop() {
       if (!live.delete(pet)) return;
@@ -2343,10 +2358,15 @@
       const lose = gl.getExtension("WEBGL_lose_context");
       if (lose) lose.loseContext();
     }
-    // Slow frames, measured over sixty of them, step the quality down. It never steps back up.
+    // Slow frames, measured over sixty of them, step the quality down; so do four
+    // very slow ones in a row (a fifth of a second or more each), and on the last
+    // tier those make it crawl. It never steps back up.
     function tune(seconds) {
       // The first frame after a pause measures the pause, not the device.
       if (resumed) { resumed = false; return; }
+      if (pinned >= 0) return;
+      crawl = seconds > 0.2 ? crawl + 1 : 0;
+      if (crawl >= 4) { if (tier < TIERS.length - 1) tier++; else crawling = true; crawl = 0; slow = 0; frames = 0; return; }
       slow += Math.min(seconds, 0.25);
       if (++frames < 60) return;
       if (slow / frames > 0.024 && tier < TIERS.length - 1) tier++;
@@ -2362,7 +2382,9 @@
       if (sky && !sky.fixed && (resumed || time - sky.readAt > 60000)) { sky.readAt = time; sky.to = clockHour(); }
       tune(seconds);
       step(Math.max(0, Math.min(seconds, 0.05)));
-      draw();
+      // Crawling (no graphics card, or frames of a fifth of a second or more), draw at
+      // most twice a second: drawing every frame would keep the browser too busy for the page.
+      if (!crawling || time - drawnAt >= 499) { drawnAt = time; draw(); }
       if (s.visible && !document.hidden && !lost) raf = requestAnimationFrame(frame);
     }
     function wake() {
