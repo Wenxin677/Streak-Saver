@@ -45,6 +45,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-27-nyro-incubator-pod.md](changes/2026/2026-11-27-nyro-incubator-pod.md): Nyro sleeps standing in a capsule incubator (after the Pokémon GO Egg Incubator) with a glass door that opens as it walks in and closes once it sleeps, dark instead of lit; the bed is gone; more things in the room.
 - [changes/2026/2026-11-25-read-now-without-token.md](changes/2026/2026-11-25-read-now-without-token.md): Read now shows a toast with an Open Settings link when this browser has no saved Nyro token, instead of doing nothing.
 - [changes/2026/2026-11-18-update-restart-keeps-helper-running.md](changes/2026/2026-11-18-update-restart-keeps-helper-running.md): the update restart no longer opens a console on Windows or ties Nyro to a terminal on Mac and Linux, so closing a window no longer stops Nyro (helper version 22).
 - [changes/2026/2026-11-18-read-now-button.md](changes/2026/2026-11-18-read-now-button.md): a Read now button on the dashboard starts a chat read at once and waits while it runs.
