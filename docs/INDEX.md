@@ -45,6 +45,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-11-27-nyro-incubator-pod.md](changes/2026/2026-11-27-nyro-incubator-pod.md): Nyro sleeps standing in a capsule incubator (after the Pokémon GO Egg Incubator) with a glass door that opens as it walks in and closes once it sleeps, dark instead of lit; the bed is gone; more things in the room.
 - [changes/2026/2026-11-28-open-on-dashboard.md](changes/2026/2026-11-28-open-on-dashboard.md): a fresh tab opens on the dashboard; a refresh stays on the same page.
 - [changes/2026/2026-11-27-profile-card-account-switcher.md](changes/2026/2026-11-27-profile-card-account-switcher.md): the profile card lists your TikTok accounts with an In use marker and switches in one tap (page reloads, card reopens); also Add account, Read chats, Send now, a Nyro status line, and Theme / Log out; Settings says In use.
 - [changes/2026/2026-11-27-dashboard-shows-new-renamed-missing-chats.md](changes/2026/2026-11-27-dashboard-shows-new-renamed-missing-chats.md): the dashboard shows new chats, changed names or pictures and "Chat not found" from stored state (migration `inbox/0010`), so a reload keeps them.

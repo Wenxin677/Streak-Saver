@@ -127,7 +127,7 @@
     uniform float u_time, u_heat, u_layer, u_part, u_open, u_smile, u_joy, u_blaze, u_squint, u_blush, u_level;
     // u_lid lowers a sleepy eyelid, u_doze closes the eyes into two sleeping curves,
     // u_lod drops the finest flame noise on a slow device.
-    uniform float u_lid, u_doze, u_lod;
+    uniform float u_lid, u_doze, u_lod, u_out;
     uniform vec2 u_look;
     out vec4 o;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -176,6 +176,9 @@
       c += vec3(1.0, 0.5, 0.1) * pow(fr, 2.5) * 0.35 * clamp(u_blaze, 0.0, 1.0);
       // Cold: the colour drains to a blue-grey ash.
       vec3 ash = vec3(dot(c, vec3(0.3, 0.59, 0.11))) * vec3(0.7, 0.76, 0.9);
+      // Put out (asleep in the incubator): dark charcoal, with only a faint ember deep inside.
+      ash *= 1.0 - 0.62 * u_out;
+      ash += vec3(0.42, 0.1, 0.03) * u_out * (0.1 + 0.07 * sin(u_time * 1.3)) * (1.0 - k);
       c = mix(ash, c, smoothstep(0.0, 0.6, u_heat));
 
       if (u_part < 0.5) {
@@ -324,7 +327,8 @@
       o = vec4(col * a, a);
     }`;
 
-  // The room: every piece is one instance of a box or of an ellipsoid. An
+  // The room: every piece is one instance of a box, of an ellipsoid, or (the
+  // incubator) of a smooth slab or tube, see pod() below. An
   // instance carries its centre, its radii, its colour with a material number
   // (i_col.a), and i_fx: how much it glows, its turn about the upright, and
   // what drives the glow (0 always, 1 the lamps, 2 the fire, 3 today's progress).
@@ -337,6 +341,10 @@
       f = f * f * (3.0 - 2.0 * f);
       return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
     }`;
+  // The incubator's grid: POD_K steps round each corner (4 * (POD_K + 1) round an oval), and POD_V across.
+  const POD_K = 23, POD_U = 4 * (POD_K + 1), POD_V = 19;
+  // The capsule's oval, in plan: its half width and half depth.
+  const OVAL = [0.52, 0.48];
   const ROOM_VS = `#version 300 es
     precision highp float;
     in vec3 a_p;
@@ -347,9 +355,66 @@
     flat out float v_flick;
     ${COMMON}
     ${NOISE}
+    // The incubator's smooth pieces (u_kind 2), on a grid of POD_U steps round and
+    // POD_V across. Lying flat (i_fx.w > 0) a piece is an oval, its half widths
+    // i_r.x and i_r.z and i_r.y high, with its edges bevelled by i_fx.z (or 0.6 of
+    // its half height if that is 0). Standing upright (i_fx.w < 0) it is a rounded
+    // rectangle, half sides i_r.x and i_r.y, corners rounded by -i_fx.w, i_r.z deep,
+    // and it is bent to wrap the front of the capsule's oval (OVAL) about its own
+    // middle: a solid slab, or with i_fx.z > 0 a ring of tube that thick.
+    // (i_fx.z stays under 0.5, so as a glow's drive it reads 0: always on.)
+    const float POD_K = ${POD_K}.0, POD_U = ${POD_U}.0, POD_V = ${POD_V}.0;
+    const vec2 OVAL = vec2(${OVAL[0]}, ${OVAL[1]});
+    void pod(out vec3 q, out vec3 n) {
+      bool up = i_fx.w < 0.0, tube = up && i_fx.z > 0.0;
+      vec2 ext = up ? i_r.xy : i_r.xz;
+      float deep = up ? i_r.z : i_r.y, i = floor(a_p.x * POD_U + 0.5);
+      // Across: once round the tube, or from the middle of the bottom, over its
+      // bevel, up the side and over the top bevel to the middle of the top.
+      float j = floor(a_p.y * POD_V + 0.5), m = (POD_V - 3.0) * 0.5;
+      float rc = -i_fx.w, rb, phi, h, fill = 1.0;
+      if (tube) {
+        rb = i_fx.z; phi = j / POD_V * TAU - TAU * 0.5; h = 0.0;
+      } else {
+        rb = up ? min(0.6 * deep, rc) : min(i_fx.z > 0.0 ? i_fx.z : 0.6 * deep, 0.9 * min(ext.x, ext.y));
+        bool top = j > m + 1.5;
+        phi = clamp((top ? j - m - 2.0 : j - 1.0 - m) / m, -1.0, 1.0) * TAU * 0.25;
+        h = (top ? 1.0 : -1.0) * (deep - rb);
+        if (j < 0.5 || j > POD_V - 0.5) fill = 0.0;
+      }
+      h += rb * sin(phi);
+      vec2 plan, out2;
+      if (up) {
+        // A rounded rectangle: a quarter circle at each corner, joined by the straight sides.
+        float quarter = floor(i / (POD_K + 1.0));
+        float a = (quarter + (i - quarter * (POD_K + 1.0)) / POD_K) * TAU * 0.25, mid = (quarter + 0.5) * TAU * 0.25;
+        out2 = vec2(cos(a), sin(a));
+        plan = sign(vec2(cos(mid), sin(mid))) * (ext - rc) + out2 * (rc - (tube ? 0.0 : rb) + rb * cos(phi));
+      } else {
+        // An oval, and round it the bevel.
+        float a = i / POD_U * TAU;
+        vec2 inner = ext - rb;
+        out2 = normalize(vec2(cos(a) / inner.x, sin(a) / inner.y));
+        plan = inner * vec2(cos(a), sin(a)) + out2 * rb * cos(phi);
+      }
+      plan *= fill;
+      vec2 pn = out2 * cos(phi) * fill;
+      float hn = fill > 0.5 ? sin(phi) : sign(h);
+      q = up ? vec3(plan, h) : vec3(plan.x, h, plan.y);
+      n = up ? vec3(pn, hn) : vec3(pn.x, hn, pn.y);
+      if (up) {
+        // Wrap it round the oval: across becomes along the oval's front, deep becomes out from it.
+        float x = clamp(q.x, -0.98 * OVAL.x, 0.98 * OVAL.x), zc = OVAL.y * sqrt(1.0 - x * x / (OVAL.x * OVAL.x));
+        vec2 N = normalize(vec2(x / (OVAL.x * OVAL.x), zc / (OVAL.y * OVAL.y))), T = vec2(N.y, -N.x);
+        q = vec3(x + q.z * N.x, q.y, zc - OVAL.y + q.z * N.y);
+        n = vec3(n.x * T.x + n.z * N.x, n.y, n.x * T.y + n.z * N.y);
+      }
+    }
     void main() {
       vec3 unit;
-      if (u_kind < 0.5) {
+      if (u_kind > 1.5) {
+        unit = vec3(0.0);
+      } else if (u_kind < 0.5) {
         float th = a_p.x * TAU, ph = (a_p.y - 0.5) * 3.14159;
         unit = vec3(cos(ph) * cos(th), sin(ph), cos(ph) * sin(th));
       } else {
@@ -375,6 +440,10 @@
         v_l = side * e;
         q = i_r * v_l;
       }
+      if (u_kind > 1.5) {
+        pod(q, n);
+        v_l = q / i_r;
+      }
       v_q = q;
       // The plain ball position and the radii, so a cloth can shape itself per pixel.
       v_u = unit; v_r = i_r;
@@ -391,7 +460,9 @@
   // lights, picture), 3 the fireplace, 4 a striped blanket, 5 a lamp shade, 6 the
   // fireball toy, 7 a soft shadow on the floor, 8 the quilted duvet, 9 cotton
   // (sheet, pillows), 10 the knitted throw, 11 the mattress, 12 wood with a grain,
-  // 13 a laptop's lid with the chat list painted on its screen.
+  // 13 a laptop's lid with the chat list painted on its screen. The incubator: 14
+  // glossy plastic, 15 glass (drawn blended, after Nyro), 17 the rings of its floor,
+  // 18 its cap with the vent.
   // u_mood: how bright the room is, the lamps, the fire, and how golden.
   // u_tuck: how far Nyro is tucked into bed.
   // The hour of the day comes in as light, worked out once per frame in sunlight().
@@ -467,7 +538,7 @@
       int m = int(v_col.a + 0.5);
       vec3 c = v_col.rgb, glow = vec3(0.0);
       float drive = v_fx.z < 0.5 ? 1.0 : v_fx.z < 1.5 ? u_mood.y : v_fx.z < 2.5 ? u_mood.z : u_glow;
-      float self = v_fx.x * drive;
+      float self = v_fx.x * drive, see = 1.0;
 
       if (m == 12) {
         // Wood: the grain runs the long way of the piece, and its edges are worn light.
@@ -646,7 +717,52 @@
       } else if (m == 6) {
         c = fire(0.4 + 0.55 * noise(v_l.xy * 3.0 + u_time * 1.5)) * (0.45 + 0.55 * u_glow);
         self = 1.0;
-      } else if (m >= 8) {
+      } else if (m == 15) {
+        // Glass, in two layers a little apart, so its edges show its thickness: clear
+        // face on and bright and misted towards the edges, with a cool tint, the room
+        // and the sky faintly in it, and two streaks of light down the door. The body's
+        // glass leaves out the front, where the door is (drawn clear, not discarded,
+        // so the other pieces drawn with this shader keep their early depth test).
+        vec3 eye = normalize(u_eye - v_w), r = reflect(-eye, n);
+        float edge = 1.0 - abs(dot(n, eye)), f = edge * edge * edge;
+        vec3 sky = three(u_sky.y), room = vec3(0.22, 0.15, 0.13) * three(u_mood.x);
+        vec3 env = mix(room, sky * (0.3 + 0.7 * three(u_tod.x).x) + 0.04, smoothstep(-0.1, 0.6, r.y));
+        c = mix(c * (0.55 + 0.45 * three(u_mood.x)), env, 0.35 + 0.4 * f);
+        self = 1.0;
+        see = 0.05 + 0.75 * f;
+        if (v_fx.w > 0.0 && v_q.z > 0.0 && abs(v_q.x) < 0.445) see = 0.0;
+        if (v_fx.w < 0.0) {
+          float slant = v_l.x + 0.25 * v_l.y;
+          float streak = (1.0 - smoothstep(0.0, 0.05, abs(slant + 0.62))) + 0.6 * (1.0 - smoothstep(0.0, 0.025, abs(slant + 0.44)));
+          see += 0.25 * streak * (1.0 - smoothstep(0.3, 0.8, abs(v_l.y - 0.2)));
+          // While the door moves, a shimmer runs across its pane (i_fx.x: how far through the move).
+          float sweep = v_l.x * 0.8 + v_l.y * 0.35 - mix(-1.4, 1.4, v_fx.x);
+          see += 0.3 * sin(3.14159 * v_fx.x) * (1.0 - smoothstep(0.0, 0.18, abs(sweep)));
+        }
+      } else if (m == 17) {
+        // The floor: rings of light, orange, white, yellow and orange in the middle,
+        // with a fine dark line between them.
+        float r = length(v_q.xz) / v_r.x, fw = fwidth(r) + 0.004;
+        vec3 ring = vec3(1.0, 0.58, 0.12);
+        ring = mix(ring, vec3(1.0, 0.97, 0.9), 1.0 - smoothstep(0.75 - fw, 0.75 + fw, r));
+        ring = mix(ring, vec3(1.0, 0.8, 0.26), 1.0 - smoothstep(0.53 - fw, 0.53 + fw, r));
+        ring = mix(ring, vec3(1.0, 0.56, 0.1), 1.0 - smoothstep(0.27 - fw, 0.27 + fw, r));
+        float gap = min(min(abs(r - 0.75), abs(r - 0.53)), abs(r - 0.27));
+        ring *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.012 + fw, gap));
+        c = n.y > 0.5 ? ring * (1.0 + 0.25 * (1.0 - r)) : vec3(1.0, 0.55, 0.12);
+        self = 0.9;
+      } else if (m == 18) {
+        // The cap: on top, a round vent with a groove round it and slots across it.
+        if (n.y > 0.8) {
+          float d = length(v_q.xz), fd = fwidth(d) + 0.002;
+          float plate = 1.0 - smoothstep(0.15 - fd, 0.15 + fd, d);
+          float groove = 1.0 - smoothstep(0.0, 0.006 + fd, abs(d - 0.158));
+          float z = (fract(v_q.z / 0.045 + 0.5) - 0.5) * 0.045, fz = fwidth(v_q.z) + 0.001;
+          float slot = (1.0 - smoothstep(0.007 - fz, 0.007 + fz, abs(z))) * (1.0 - smoothstep(0.12 - fd, 0.12 + fd, d));
+          c = mix(c, vec3(0.74, 0.8, 0.9), plate);
+          c = mix(c, vec3(0.32, 0.38, 0.5), max(slot, groove * 0.7));
+        }
+      } else if (m >= 8 && m < 14) {
         // Bedding. Every pattern is laid out on the piece's own shape, so it
         // stays put while the duvet rises: along the piece, and across it (or
         // down it, for a piece that hangs).
@@ -769,7 +885,24 @@
       light += vec3(1.0, 0.5, 0.2) * 1.5 * u_mood.z * v_flick * reach(vec3(1.35, 0.4, -0.5), n, 0.6);
       light += vec3(1.0, 0.76, 0.45) * (u_lamps.x * reach(vec3(-1.95, 0.98, 0.5), n, 1.0) + u_lamps.y * reach(vec3(2.0, 0.98, -0.15), n, 1.0));
       light += vec3(1.0, 0.55, 0.18) * u_nyro.w * reach(u_nyro.xyz, n, 2.4);
-      o = vec4(mix(c * light, c, clamp(self, 0.0, 1.0)) + glow, 1.0);
+      vec3 shine = vec3(0.0);
+    #if SHAPE == 0
+      if ((m == 14 || m == 15 || m == 18) && see > 0.0) {
+        // Gloss on the incubator's plastic and glass: the light from one side, the near
+        // lamp and, on the glass, a soft glint of the window's light.
+        vec3 eye = normalize(u_eye - v_w), toLamp = vec3(-1.95, 0.98, 0.5) - v_w;
+        float sharp = m == 15 ? 3.0 : 1.0;
+        float key = pow(max(dot(n, normalize(eye + normalize(vec3(0.2, 0.8, 0.55)))), 0.0), 50.0 * sharp);
+        float lamp = pow(max(dot(n, normalize(eye + normalize(toLamp))), 0.0), 80.0 * sharp) / (1.0 + dot(toLamp, toLamp));
+        shine = (three(u_mood.w) * key + vec3(1.0, 0.8, 0.55) * 2.0 * u_lamps.x * lamp) * (m == 15 ? 0.9 : 0.35);
+        if (m == 15) {
+          vec3 toWin = normalize(vec3(-0.2, 1.3, -1.25) - v_w);
+          float win = pow(max(dot(n, normalize(eye + toWin)), 0.0), 40.0) * step(0.0, dot(n, toWin));
+          shine += three(u_sky.y) * three(u_tod.x).x * 0.5 * win;
+        }
+      }
+    #endif
+      o = vec4((mix(c * light, c, clamp(self, 0.0, 1.0)) + glow) * see + shine, min(see + dot(shine, vec3(0.33)), 1.0));
     #endif
     }`;
 
@@ -789,16 +922,16 @@
   const HOME = { view: [8, 0.3, 0.7], lens: [5.7, 1.68], scale: 0.6 };
   const SIZE = HOME.scale, GIRTH = 0.24;
   const BOUNDS = { x: 2.0, back: -0.85, front: 1.1 };
-  // In bed: where the feet go, how far Nyro leans over (nearly flat, head left), and how far it is lifted so its head rests on the pillows.
-  const BED = { x: -1.36, y: 0.46, z: -0.58, side: [-0.42, -0.5], lie: 1.58, raise: 0.4 };
-  // The duvet's lobes, lying flat and then as the mound over Nyro: [where along the bed, half the width],
-  // twice, then how much thicker. After them the height of the middle, half the thickness, and how square.
-  const QUILT = {
-    lobes: [[-1.345, 0.052, -1.4, 0.06, 0.17], [-1.25, 0.095, -1.315, 0.15, 0.25], [-1.135, 0.095, -1.21, 0.14, 0.2], [-1.02, 0.095, -1.07, 0.095, 0.015]],
-    y: 0.435, r: 0.05, round: [0.75, 0.9],
-  };
-  // The upper pillow, under Nyro's head: the top of the pillow below it, half its thickness plump, and pressed down under the head.
-  const PILLOW = [0.5, 0.075, 0.05];
+  // In the incubator: where the feet go on the rings, where Nyro steps in from (in front of the door, so
+  // the hop goes straight through the doorway clear of the base and the cap), and where it hops out to.
+  // Hops in and out of it stay low (0.3), so the head passes under the cap.
+  // Clear of the incubator door's swing, for Nyro to wait at.
+  const CLEAR = [-0.6, 0.5];
+  const BED = { x: -1.38, y: 0.26, z: -0.6, side: [-1.27, 0.24], hop: -1.38 };
+  // How far the glass door swings open, in radians, and how long it takes to open and to close, in seconds.
+  const DOOR_OPEN = 1.35, DOOR = { opening: 1.2, closing: 1.0 };
+  // A swing that runs a little past where it stops (3%) and settles back (for 0..1 in, 0..1 out).
+  const overshoot = (k) => 1 + 1.9 * (k - 1) ** 3 + 0.9 * (k - 1) ** 2;
   const START = [0.1, 0.35], TOY_HOME = [0.55, 0.66, -0.4], LAMP = [1.0, 0.8, 0.5];
   // What can be clicked: where it is, how wide the click may land, where Nyro stands for it.
   const SPOTS = {
@@ -807,8 +940,7 @@
     lampL: { at: [-1.95, 0.92, 0.5], r: 0.22, stand: [-1.5, 0.62] },
     lampR: { at: [2.0, 0.92, -0.15], r: 0.22, stand: [1.55, 0.05] },
     plant: { at: [1.9, 0.36, 0.8], r: 0.3, stand: [1.42, 0.8] },
-    shelf: { at: [-1.45, 1.38, -1.1], r: 0.42, stand: [-0.42, -0.3] },
-    bed: { at: [-1.4, 0.42, -0.6], r: 0.6, stand: BED.side },
+    bed: { at: [-1.38, 0.6, -0.6], r: 0.6, stand: BED.side },
     fire: { at: [1.35, 0.42, -0.9], r: 0.55, stand: [1.3, -0.3] },
     window: { at: [-0.2, 1.3, -1.25], r: 0.5, stand: [-0.2, -0.7] },
   };
@@ -819,14 +951,19 @@
   // values frame by frame; the pose moves towards them at the rates below.
   const REST = {
     open: 1, lid: 0, doze: 0, smile: 0, joy: 0, squint: 0, blush: 0, squash: 1, roll: 0, pitch: 0, peek: 0,
-    armL: 0, armR: 0, armOut: 0, wave: 0, cheer: 0, sit: 0, lift: 0, energy: 1, sway: 1, gaze: 1, tuck: 0, dim: 0, perch: 0,
+    armL: 0, armR: 0, armOut: 0, wave: 0, cheer: 0, sit: 0, lift: 0, energy: 1, sway: 1, gaze: 1, tuck: 0, dim: 0, perch: 0, hover: 0,
   };
-  const RATE = { dim: 1.1, energy: 2, tuck: 3, lift: 9 };
-  // A slow device steps down: pixel ratio cap, flame shells, particle counts.
+  const RATE = { dim: 1.1, energy: 2, tuck: 3, lift: 9, hover: 0.8 };
+  // Asleep in the incubator Nyro floats: this far clear of the rings at the lowest, and bobbing this
+  // much further up and down, once every so many seconds (in metres and seconds; still under reduced motion).
+  const FLOAT = { gap: 0.05, travel: 0.14, period: 9 };
+  // A slow device steps down: pixel ratio cap, flame shells, particle counts, the
+  // incubator's soft glows and its mesh (coarse: a quarter of the steps round, and
+  // one layer of glass).
   const TIERS = [
-    { dpr: 2, shells: [3, 2, 1], part: 1, flies: 12, motes: 16 },
-    { dpr: 1.5, shells: [3, 2, 1], part: 0.5, flies: 6, motes: 8 },
-    { dpr: 1, shells: [3, 1], part: 0.5, flies: 0, motes: 0 },
+    { dpr: 2, shells: [3, 2, 1], part: 1, flies: 12, motes: 16, glows: true, coarse: false },
+    { dpr: 1.5, shells: [3, 2, 1], part: 0.5, flies: 6, motes: 8, glows: true, coarse: false },
+    { dpr: 1, shells: [3, 1], part: 0.5, flies: 0, motes: 0, glows: false, coarse: true },
   ];
   const STALE_MS = 10 * 60 * 1000;
 
@@ -919,14 +1056,16 @@
 
   // The pieces of the room for this level, as instances, and what blocks the way.
   function furnish(level, variant = "") {
-    const boxes = [], balls = [], shades = [], blocks = [], lamps = [];
+    const boxes = [], balls = [], shades = [], pods = [], glass = [], blocks = [], lamps = [], doors = [];
     const piece = (list) => (c, r, col, o = {}) => {
       const it = [...c, ...r, ...col, o.mat || 0, o.glow || 0, o.yaw || 0, o.drive || 0, o.round || 0];
       list.push(it);
       return it;
     };
     const box = piece(boxes), ball = piece(balls);
-    const shade = (x, z, rx, rz, dark) => piece(shades)([x, 0.004, z], [rx, 0.004, rz], [0, 0, 0], { mat: 7, glow: dark });
+    // The incubator's smooth pieces: a slab or a tube (see pod() in ROOM_VS), solid or glass.
+    const slab = (c, r, col, o = {}) => piece(o.mat === 15 ? glass : pods)(c, r, col, { mat: 14, ...o, drive: o.tube || o.bevel || 0, round: o.up ? -o.corner : 1 });
+    const shade = (x, z, rx, rz, dark, y = 0.004) => piece(shades)([x, y, z], [rx, 0.004, rz], [0, 0, 0], { mat: 7, glow: dark });
     const wood = [0.46, 0.28, 0.16], dark = [0.3, 0.19, 0.12], wall = [0.33, 0.25, 0.38];
 
     box([0, -0.1, 2.3], [9, 0.1, 3.7], wood, { mat: 1 });
@@ -935,46 +1074,8 @@
     box([5.55, 3, 2.3], [3, 3, 3.7], wall, { mat: 2 });
     if (variant === "login") return lounge({ box, ball, shade, boxes, balls, shades, blocks, lamps });
 
-    // The bed, in the back on the left: the head to the left, the foot to the right.
-    // The frame stands on four rounded posts, with a rail down each side.
-    const timber = (list, c, r, col, seed, runs, round) => list(c, r, col, { mat: 12, glow: seed, drive: runs, round });
-    for (const z of [-1.03, -0.17]) {
-      timber(ball, [-2.06, 0.43, z], [0.047, 0.43, 0.047], wood, 0.1 - z, 1, 0.3);
-      timber(ball, [-2.06, 0.885, z], [0.052, 0.045, 0.052], wood, 0.5, 1, 0.8);
-      timber(ball, [-0.76, 0.25, z], [0.047, 0.25, 0.047], wood, 0.7 - z, 1, 0.3);
-      timber(box, [-1.41, 0.16, z], [0.61, 0.065, 0.03], wood, 0.3 - z, 0, 0);
-    }
-    box([-1.41, 0.17, -0.6], [0.61, 0.025, 0.4], dark);
-    timber(ball, [-2.07, 0.47, -0.6], [0.028, 0.29, 0.4], dark, 0.2, 2, 0.25);
-    timber(ball, [-2.07, 0.79, -0.6], [0.042, 0.038, 0.45], wood, 0.6, 2, 0.4);
-    timber(ball, [-0.76, 0.26, -0.6], [0.028, 0.16, 0.4], dark, 0.9, 2, 0.25);
-    timber(ball, [-0.76, 0.45, -0.6], [0.042, 0.033, 0.45], wood, 0.4, 2, 0.4);
-    // The bedding, from the top layer down. On a piece of cloth "glow" tells it
-    // from the next piece (and on one that hangs, where its pattern starts), and
-    // "drive" 1 marks a piece that hangs.
-    const sheet = [0.9, 0.87, 0.8], teal = [0.3, 0.6, 0.64], cream = [0.93, 0.9, 0.82], ochre = [0.86, 0.56, 0.24];
-    // A throw across the foot, hanging lower than the duvet.
-    ball([-0.905, 0.484, -0.6], [0.08, 0.024, 0.455], ochre, { mat: 10, round: 0.5 });
-    ball([-0.905, 0.28, -0.134], [0.08, 0.18, 0.03], ochre, { mat: 10, round: 0.5, glow: 0.635, drive: 1 });
-    // The duvet: long lobes across the bed, the first one its turned-back edge.
-    // They rise into a mound when Nyro is tucked in. Each one hangs on down the
-    // open side as a pleat, and none reaches the footboard.
-    const duvet = QUILT.lobes.map(([x, rx], i) => {
-      const col = i ? teal : cream, hangs = [0.3 + 0.006 * (i % 2), 0.16 - 0.005 * (i % 3)];
-      ball([x, hangs[0], -0.152 + 0.008 * (i % 2)], [rx * 1.05, hangs[1], 0.036], col, { mat: 8, round: 0.7, yaw: 0.08 * (i % 2) - 0.04, glow: 0.03 + 0.01 * i, drive: 1 });
-      return ball([x, QUILT.y, -0.59], [rx, QUILT.r, 0.42], col, { mat: 8, round: QUILT.round[0], glow: 0.1 * i });
-    });
-    ball([-0.9, 0.3, -0.156], [0.09, 0.15, 0.03], teal, { mat: 8, round: 0.5, glow: 0.08, drive: 1 });
-    ball([-1.1, 0.42, -0.59], [0.29, 0.035, 0.425], teal, { mat: 8, round: 0.5, glow: 0.5 });
-    // Two pillows, stacked under where Nyro's head rests: a wide flat one, and a smaller one on it.
-    const pillow = ball([-1.7, PILLOW[0] + 0.35 * PILLOW[1], -0.58], [0.24, PILLOW[1], 0.3], [0.8, 0.86, 0.92], { mat: 9, round: 0.6, yaw: -0.1, glow: 1 });
-    ball([-1.72, 0.452, -0.6], [0.3, 0.055, 0.34], [0.95, 0.92, 0.86], { mat: 9, round: 0.6, yaw: 0.04, glow: 0.4 });
-    // The sheet over the top of the mattress, and the mattress.
-    ball([-1.41, 0.363, -0.6], [0.614, 0.044, 0.417], sheet, { mat: 9, round: 0.35 });
-    ball([-1.41, 0.285, -0.6], [0.6, 0.09, 0.4], [0.74, 0.69, 0.63], { mat: 11, round: 0.3 });
-    shade(-1.41, -0.52, 0.9, 0.64, 0.5);
-    shade(-1.41, -0.6, 0.74, 0.5, 0.5);
-    blocks.push({ box: [-2.3, -0.68, -1.4, -0.06] });
+    // The incubator, in the back on the left, where Nyro sleeps.
+    const bedShade = incubator({ slab, shade, blocks, doors });
 
     // The fireplace, in the back on the right.
     box([1.35, 0.5, -1.08], [0.56, 0.5, 0.17], [0.56, 0.3, 0.24], { mat: 3 });
@@ -985,13 +1086,6 @@
     box([1.02, 1.085, -1.03], [0.04, 0.02, 0.04], [0.7, 0.38, 0.25]);
     ball([1.62, 1.15, -1.03], [0.085, 0.085, 0.03], [0.9, 0.86, 0.76]);
     blocks.push({ box: [0.7, 2.0, -1.4, -0.6] });
-
-    // The shelf over the bed, with books and a vase.
-    box([-1.45, 1.26, -1.14], [0.46, 0.022, 0.11], dark);
-    box([-1.76, 1.385, -1.14], [0.03, 0.1, 0.08], [0.62, 0.2, 0.18]);
-    box([-1.69, 1.37, -1.14], [0.03, 0.085, 0.08], [0.2, 0.32, 0.58]);
-    box([-1.62, 1.38, -1.14], [0.03, 0.095, 0.08], [0.24, 0.5, 0.3]);
-    ball([-1.36, 1.37, -1.14], [0.055, 0.09, 0.055], [0.82, 0.72, 0.52]);
 
     // Two lamps.
     for (const [x, z] of [[-1.95, 0.5], [2.0, -0.15]]) {
@@ -1024,19 +1118,91 @@
     const toyShade = shade(TOY_HOME[0], TOY_HOME[2], 0.12, 0.12, 0.25);
     const nyroShade = shade(0, 0, 0.3, 0.26, 0.45);
 
-    // What the levels add: a cup on the shelf, then candles on the mantel.
+    // What the levels add: candles on the mantel.
     // (The string of lights, the portrait and the aurora are painted on the wall.)
-    if (level >= 2) {
-      box([-1.14, 1.3, -1.14], [0.04, 0.018, 0.04], dark);
-      ball([-1.14, 1.39, -1.14], [0.05, 0.07, 0.05], [1.0, 0.78, 0.28], { glow: 0.7, drive: 3 });
-    }
     if (level >= 3) {
       for (const x of [1.25, 1.42]) {
         box([x, 1.12, -0.98], [0.016, 0.05, 0.016], [0.92, 0.88, 0.8]);
         ball([x, 1.195, -0.98], [0.016, 0.03, 0.016], [1.0, 0.75, 0.3], { glow: 1, drive: 2 });
       }
     }
-    return { boxes, balls, shades, blocks, lamps, duvet, pillow, leaves, toy, toyShade, nyroShade };
+    more({ box, ball, shade, blocks });
+    return { boxes, balls, shades, pods, glass, blocks, lamps, doors, leaves, toy, toyShade, nyroShade, bedShade };
+  }
+
+  // The incubator where Nyro sleeps, after the capsule incubator in Pokémon GO: a white capsule with blue bands,
+  // a clear glass body, a floor of glowing orange, white and yellow rings to stand on, a vented cap and three
+  // orange lights on the base. Every piece is a smooth slab or tube (see
+  // pod() in ROOM_VS); the glass is drawn last, over Nyro. In front stands one glass door, hinged on the left, that
+  // swings open for Nyro to go in and closes once it sleeps (see s.door). Returns the soft shadow on its floor.
+  function incubator({ slab, shade, blocks, doors }) {
+    const white = [0.93, 0.95, 0.98], blue = [0.3, 0.6, 0.95], pale = [0.78, 0.88, 1.0], grey = [0.66, 0.72, 0.8], C = [-1.38, -0.6];
+    // One oval for the whole capsule (OVAL); a point on its front and the way out from it there.
+    const [A, B] = OVAL, front = (x) => B * Math.sqrt(1 - (x * x) / (A * A));
+    const out = (x) => { const nx = x / (A * A), nz = front(x) / (B * B), l = Math.hypot(nx, nz); return [nx / l, nz / l]; };
+    const band = (y) => slab([C[0], y, C[1]], [A + 0.008, 0.022, B + 0.008], blue, { bevel: 0.021 });
+    // the base with a band round its top and three lights on its front, and the floor of rings on it
+    slab([C[0], 0.11, C[1]], [A, 0.11, B], white);
+    band(0.216);
+    for (const dx of [-0.12, 0, 0.12]) {
+      const [nx, nz] = out(dx);
+      slab([C[0] + dx, 0.1, C[1] + front(dx) - 0.002], [0.035, 0.013, 0.008], [1.0, 0.62, 0.15], { up: true, corner: 0.013, glow: 1, yaw: Math.atan2(nx, nz) });
+    }
+    slab([C[0], 0.25, C[1]], [0.42, 0.008, 0.38], [1.0, 0.6, 0.12], { mat: 17 });
+    // the glass all round, clear, in two layers (open at the front for the door), and the doorway's
+    // frame; the cap's band and the cap with its vent
+    for (const t of [0.005, 0.02]) slab([C[0], 0.745, C[1]], [A - t, 0.525, B - t], pale, { mat: 15, bevel: 0.01 });
+    slab([C[0], 0.74, C[1] + B], [0.455, 0.5, 0.012], white, { up: true, corner: 0.13, tube: 0.012 });
+    band(1.26);
+    slab([C[0], 1.35, C[1]], [A, 0.09, B], white, { mat: 18, bevel: 0.07 });
+    // the glass door, bent to the oval's front: a rim of tube round a pane of glass, a handle and two
+    // hinges, all turning about the hinge on its left edge
+    const W = 0.42, HX = C[0] - W, HZ = C[1] + front(W), Y = 0.74, drop = B - front(W);
+    const part = (lx, lz, y, r, col, opt, role) => doors.push({ it: slab([HX + lx, y, HZ + lz], r, col, opt), hx: HX, hz: HZ, lx, lz, role });
+    part(W, drop, Y, [W, 0.47, 0.016], [0.9, 0.94, 1.0], { up: true, corner: 0.12, tube: 0.016 });
+    part(W, drop, Y, [W - 0.01, 0.46, 0.005], pale, { up: true, corner: 0.11, mat: 15 }, "pane");
+    const [hx, hz] = out(W);
+    part(2 * W + 0.022 * hx, 0.022 * hz, Y, [0.014, 0.07, 0.014], [1.0, 0.65, 0.2], { glow: 1 }, "handle");
+    for (const y of [Y - 0.33, Y + 0.33]) part(0.012, 0, y, [0.022, 0.045, 0.022], grey);
+    shade(C[0], C[1] + 0.05, 0.7, 0.6, 0.5);
+    blocks.push({ box: [-1.91, -0.85, -1.0, -0.12] });
+    return shade(C[0], C[1], 0.2, 0.17, 0, 0.262);
+  }
+
+  // More for the room: logs by the fire, a telescope, a side table, frames on the wall.
+  function more({ box, ball, shade, blocks }) {
+    const wood = [0.46, 0.28, 0.16], dark = [0.3, 0.19, 0.12], bark = [0.4, 0.26, 0.17];
+    // a basket of logs by the fireplace
+    ball([0.7, 0.13, -0.78], [0.2, 0.13, 0.16], [0.7, 0.55, 0.32], { mat: 10, round: 0.5 });
+    for (const [dx, dy, dz, yaw] of [[-0.07, 0.3, -0.02, 0.2], [0.07, 0.3, 0.03, -0.3], [0, 0.36, 0.02, 0.1]]) ball([0.7 + dx, dy, -0.78 + dz], [0.15, 0.05, 0.05], bark, { mat: 12, glow: 0.2 + dx, drive: 1, round: 0.6, yaw });
+    blocks.push({ at: [0.7, -0.78], r: 0.2 });
+    shade(0.7, -0.78, 0.26, 0.2, 0.4);
+    // a small telescope on a tripod, by the window
+    for (const [x, z] of [[0.28, -0.92], [0.52, -0.92], [0.4, -0.7]]) box([x, 0.3, z], [0.011, 0.3, 0.011], dark);
+    ball([0.42, 0.68, -0.88], [0.17, 0.035, 0.035], [0.86, 0.7, 0.3], { round: 0.9, yaw: 0.35 });
+    ball([0.5, 0.71, -0.91], [0.03, 0.04, 0.04], [0.3, 0.3, 0.38], { round: 0.9, yaw: 0.35 });
+    ball([0.31, 0.66, -0.86], [0.04, 0.04, 0.04], [0.25, 0.25, 0.32], { round: 0.9 });
+    blocks.push({ at: [0.4, -0.85], r: 0.2 });
+    shade(0.4, -0.84, 0.3, 0.22, 0.35);
+    // a round side table by the incubator, with a mug, a little book and a candle
+    box([-0.35, 0.275, -0.55], [0.014, 0.275, 0.014], dark);
+    ball([-0.35, 0.56, -0.55], [0.2, 0.025, 0.2], wood, { mat: 12, glow: 0.6, drive: 0, round: 0.4 });
+    ball([-0.35, 0.03, -0.55], [0.14, 0.03, 0.14], dark, { round: 0.6 });
+    ball([-0.42, 0.625, -0.52], [0.045, 0.05, 0.045], [0.92, 0.87, 0.78], { round: 0.4 });
+    box([-0.3, 0.598, -0.6], [0.07, 0.014, 0.05], [0.2, 0.32, 0.58]);
+    box([-0.3, 0.62, -0.6], [0.065, 0.014, 0.045], [0.62, 0.2, 0.18]);
+    ball([-0.32, 0.66, -0.48], [0.02, 0.04, 0.02], [0.92, 0.88, 0.8], { round: 0.7 });
+    ball([-0.32, 0.71, -0.48], [0.011, 0.02, 0.011], [1.0, 0.75, 0.3], { glow: 1, drive: 2, round: 1 });
+    blocks.push({ at: [-0.35, -0.55], r: 0.22 });
+    shade(-0.35, -0.55, 0.26, 0.26, 0.4);
+    // frames on the wall: two beside the window and a small round clock
+    const frame = (x, y, w, h, col, inner) => { box([x, y, -1.235], [w, h, 0.014], wood); box([x, y, -1.22], [w - 0.025, h - 0.025, 0.012], inner); box([x + 0.03, y - 0.02, -1.212], [w * 0.4, h * 0.35, 0.006], col); };
+    frame(-2.16, 1.3, 0.12, 0.15, [0.82, 0.66, 0.4], [0.9, 0.86, 0.76]);
+    frame(-2.16, 1.62, 0.09, 0.11, [0.4, 0.6, 0.7], [0.9, 0.86, 0.76]);
+    ball([0.7, 1.58, -1.225], [0.11, 0.11, 0.02], wood, { round: 0.9 });
+    ball([0.7, 1.58, -1.205], [0.095, 0.095, 0.012], [0.93, 0.9, 0.82], { round: 0.9 });
+    box([0.7, 1.615, -1.195], [0.006, 0.04, 0.004], dark);
+    box([0.73, 1.58, -1.195], [0.03, 0.006, 0.004], dark);
   }
 
   // The living room of the sign-in page: a desk with a laptop and a chair, a
@@ -1123,7 +1289,7 @@
     shade(1.2, 0.72, 0.42, 0.4, 0.4);
 
     const nyroShade = shade(0, 0, 0.3, 0.26, 0.45);
-    return { boxes, balls, shades, blocks, lamps, duvet: [], pillow: null, leaves: [], toy: null, toyShade: null, nyroShade, screen };
+    return { boxes, balls, shades, pods: [], glass: [], blocks, lamps, doors: [], leaves: [], toy: null, toyShade: null, nyroShade, screen };
   }
 
   function program(gl, vs, fs, attributes) {
@@ -1165,6 +1331,7 @@
     const heat = clamp01(Number(host.dataset.heat) || 0);
     const level = Math.max(0, Math.min(4, Math.round(Number(host.dataset.level) || 0)));
     const stage = host.closest(".pet-stage") || host;
+    const bed = BED;
     const home = room ? furnish(level, login ? "login" : "") : null;
     const spots = login ? LOGIN_SPOTS : SPOTS;
     const listeners = new AbortController();
@@ -1194,7 +1361,7 @@
     const waking = room && !locked && wasLocked && !still;
 
     // ---- GL resources, built again after a lost context ----
-    let mesh, sparks, rooms, meshVao, sparkVao, boxVao, ballVao, shadeVao, instances, packed, count = 0;
+    let mesh, sparks, rooms, meshVao, sparkVao, boxVao, ballVao, shadeVao, podVao, glassVao, podVaoLow, glassVaoLow, instances, packed, count = 0;
     let owned = [];
     const grid = (U, V) => {
       const uv = [], idx = [];
@@ -1205,7 +1372,7 @@
       }
       return { points: new Float32Array(uv), size: 2, idx: new Uint16Array(idx) };
     };
-    const BODY = grid(56, 48), BALL = grid(24, 14);
+    const BODY = grid(56, 48), BALL = grid(24, 14), POD = grid(POD_U, POD_V), POD_LOW = grid(POD_U / 4, POD_V);
     const CUBE = {
       points: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1]), size: 3,
       idx: new Uint16Array([0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5]),
@@ -1238,7 +1405,7 @@
     };
     function build() {
       owned = [];
-      for (const shape of [BODY, BALL, CUBE]) { shape.vbo = null; shape.ibo = null; }
+      for (const shape of [BODY, BALL, CUBE, POD, POD_LOW]) { shape.vbo = null; shape.ibo = null; }
       mesh = program(gl, VS, FS, ["a_uv"]);
       sparks = program(gl, SPARK_VS, SPARK_FS, ["a_seed"]);
       owned.push(mesh.drop, sparks.drop);
@@ -1252,15 +1419,22 @@
       gl.enableVertexAttribArray(0);
       gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
       if (!room) return;
-      // The boxes, the balls, then the shadows: each with its own shader.
+      // The boxes, the balls, then the shadows: each with its own shader. The incubator's
+      // smooth pieces and its glass come after them and use the balls' shader.
       rooms = [1, 0, 2].map((shape) => program(gl, ROOM_VS, ROOM_FS(shape), ["a_p", "i_c", "i_r", "i_col", "i_fx"]));
       rooms.forEach((p) => owned.push(p.drop));
-      count = home.boxes.length + home.balls.length + home.shades.length;
+      const runs = [home.boxes, home.balls, home.shades, home.pods].map((list) => list.length);
+      count = runs.reduce((a, b) => a + b) + home.glass.length;
       packed = new Float32Array(count * 14);
       instances = buffer(gl.ARRAY_BUFFER, packed, gl.DYNAMIC_DRAW);
       boxVao = shapeVao(CUBE, 0);
-      ballVao = shapeVao(BALL, home.boxes.length);
-      shadeVao = shapeVao(BALL, home.boxes.length + home.balls.length);
+      ballVao = shapeVao(BALL, runs[0]);
+      shadeVao = shapeVao(BALL, runs[0] + runs[1]);
+      podVao = shapeVao(POD, runs[0] + runs[1] + runs[2]);
+      glassVao = shapeVao(POD, count - home.glass.length);
+      podVaoLow = shapeVao(POD_LOW, runs[0] + runs[1] + runs[2]);
+      // (Coarse, the body's glass is one layer: the outer one, first of the glass, is left out.)
+      glassVaoLow = shapeVao(POD_LOW, count - home.glass.length + 1);
       gl.bindVertexArray(null);
     }
     build();
@@ -1272,14 +1446,23 @@
       turn: 0, tilt: 0, spinV: 0, lean: 0, look: [0, 0], lookTo: [0, 0],
       press: null, drag: null, moved: 0, carrying: false, carryTo: START, petting: 0,
       burst: -1, love: -1, ring: -1, rain: -1, pulse: 0, flare: 0, rustle: 0, shh: 0,
-      toy: TOY_HOME.slice(), toyTo: TOY_HOME, lamps: login ? [0, 1] : [1, 1], lampNow: login ? [0, 1] : [1, 1],
+      door: 0, doorTo: 0, doorGoal: 0, doorFrom: 0, doorT: 9, doorFlare: 0, doorShine: 0, useDoor: false, toy: TOY_HOME.slice(), toyTo: TOY_HOME, lamps: login ? [0, 1] : [1, 1], lampNow: login ? [0, 1] : [1, 1],
     };
     const want = { ...REST }, pose = { ...REST };
     // What a state sets straight, with no smoothing: a hop's arc.
     const jolt = { lift: 0, squash: 1, spin: 0, air: 0 };
     const mood = { amb: 1, lamp: 1, fire: 1, gold: 1, glow: 1 };
     let now = { name: "idle", run: null };
-    let tier = 0, lost = false, sayTimer = 0;
+    let tier = 0, lost = false, sayTimer = 0, crawling = false;
+    // Without a graphics card (a software renderer) start on the cheapest tier, and
+    // crawl: draw at most twice a second (see frame()).
+    // ?petTier=0|1|2 in the address fixes the tier, for a look at one.
+    const pin = new URLSearchParams(location.search).get("petTier"), pinned = /^[0-2]$/.test(pin || "") ? Number(pin) : -1;
+    if (pinned >= 0) tier = pinned;
+    else {
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      if (/swiftshader|llvmpipe|softpipe|software/i.test(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)))) { tier = TIERS.length - 1; crawling = true; }
+    }
 
     // ---- The hour of the day, in the room only ----
     // From the browser's clock, read again about once a minute while the room is
@@ -1480,11 +1663,45 @@
     // ---- Asleep ----
     function sleepPose() {
       want.doze = 1; want.open = 0.08; want.energy = 0.1; want.sway = 0; want.gaze = 0; want.smile = 0.3;
-      want.roll = BED.lie; want.lift = BED.raise; want.tuck = 1; want.dim = 1; want.perch = 1;
+      want.tuck = 1; want.dim = 1; want.perch = 1; want.hover = 1;
     }
-    function inBed() { s.x = BED.x; s.y = BED.y; s.z = BED.z; s.face = 0; }
+    function inBed() { s.x = bed.x; s.y = bed.y; s.z = bed.z; s.face = 0; }
+
+    // ---- The incubator's door ----
+    // Shut unless a state holds it open (s.useDoor, cleared by go() on any change of
+    // state). Once open it stays open while Nyro is where it swings, or inside but
+    // not asleep, so it never shuts on Nyro or shuts it in.
+    const inPod = () => Math.hypot(s.x - bed.x, s.z - bed.z) < 0.45;
+    function inSwing() {
+      const { hx, hz } = home.doors[0], dx = s.x - hx, dz = s.z - hz, a = Math.atan2(dz, dx);
+      return Math.hypot(dx, dz) < 1.3 && a > -0.25 && a < 1.9;
+    }
+    // Each change plays out in full: opening, a small give as the latch lets go, then
+    // the swing, past its stop and back; closing, a slowing swing and a small bounce
+    // as it seats. The handle's light flares as it unlatches and latches.
+    function swingDoor(dt) {
+      const keep = s.doorTo === 1 && (inSwing() || (inPod() && now.name !== "sleep"));
+      s.doorTo = s.useDoor || keep ? 1 : 0;
+      if (s.doorTo !== s.doorGoal) { s.doorGoal = s.doorTo; s.doorFrom = s.door; s.doorT = 0; }
+      s.doorT += dt;
+      const from = s.doorFrom, open = s.doorGoal === 1, t = clamp01(s.doorT / (open ? DOOR.opening : DOOR.closing));
+      if (open) {
+        s.door = t < 0.12 ? from + 0.02 * ease(t / 0.12) : from + 0.02 + (1 - from - 0.02) * overshoot(ease((t - 0.12) / 0.88));
+        s.doorFlare = t < 0.3 ? Math.sin(Math.PI * t / 0.3) : 0;
+      } else {
+        s.door = t < 0.85 ? from * (1 - ease(t / 0.85)) : 0.012 * from * Math.sin(Math.PI * (t - 0.85) / 0.15);
+        s.doorFlare = t > 0.75 ? Math.sin(Math.PI * (t - 0.75) / 0.25) * Math.min(1, from * 4) : 0;
+      }
+      s.doorShine = t < 1 && from !== s.doorGoal ? t : 0;
+    }
+    // Waits until the door is all the way open.
+    function* doorOpen() {
+      s.useDoor = true;
+      while (s.doorGoal !== 1 || s.doorT < DOOR.opening) yield;
+    }
     function* sleep(already) {
       if (!already) {
+        s.useDoor = true;
         const drowsy = () => { want.lid = 0.5; want.open = 0.85; want.energy = 0.45; want.dim = 0.5; want.gaze = 0; };
         // A yawn, then off to bed.
         yield* pause(1.4, (u) => {
@@ -1492,21 +1709,22 @@
           drowsy();
           want.squash = 1 + 0.1 * k; want.armL = want.armR = 0.2 * k; want.joy = k > 0.5 ? 1 : 0;
         });
-        yield* walkTo(BED.side[0], BED.side[1], 0.42, drowsy);
+        yield* walkTo(bed.side[0], bed.side[1], 0.42, drowsy);
         yield* turnTo(0, drowsy);
-        yield* hopTo(BED.x, BED.y, BED.z, 0.9, 0.3, (u) => { drowsy(); want.roll = BED.lie * u; want.lift = BED.raise * u; want.tuck = u; });
+        yield* doorOpen();
+        yield* hopTo(bed.x, bed.y, bed.z, 0.9, 0.3, (u) => { drowsy(); want.tuck = u; });
+        s.useDoor = false;
         // Settling: a wriggle while the eyes close.
         yield* pause(1.6, (u) => {
           sleepPose();
           want.doze = u > 0.6 ? 1 : 0; want.lid = 0.6; want.open = mix(0.8, 0.1, u);
-          want.roll = BED.lie + 0.07 * Math.sin(u * TAU * 2) * (1 - u);
         });
       }
       inBed();
       for (;;) {
         sleepPose();
         // Touched: a sleepy shuffle, and it sleeps on.
-        if (s.shh > 0) want.roll = BED.lie + 0.05 * Math.sin(s.time * 9) * s.shh;
+        if (s.shh > 0) want.roll = 0.05 * Math.sin(s.time * 9) * s.shh;
         yield;
       }
     }
@@ -1535,14 +1753,17 @@
       yield* pause(1.8, (u) => {
         sleepPose();
         want.doze = u < 0.35 ? 1 : 0; want.lid = 0.6; want.open = 0.1 + 0.6 * ease(u) * (u > 0.7 && u < 0.8 ? 0.2 : 1);
+        // It sinks slowly back onto the rings as it wakes, well before the hop out.
+        want.hover = 1 - ease(u);
         want.dim = 1 - 0.25 * u; want.energy = 0.1 + 0.15 * u;
       });
-      // Sitting up into a long stretch and a yawn.
+      // Sitting up into a long stretch and a yawn; the door swings open.
+      s.useDoor = true;
       yield* pause(1.6, (u) => {
         const k = Math.sin(Math.PI * u);
         want.perch = 1; want.sway = 0; want.gaze = 0;
-        want.roll = BED.lie * (1 - ease(u)); want.lift = BED.raise * (1 - ease(u)); want.tuck = 1 - u;
-        s.x = mix(BED.x, -1.15, ease(u));
+        want.tuck = 1 - u;
+        s.x = mix(bed.x, bed.hop, ease(u));
         want.squash = 1 + 0.18 * k; want.armL = want.armR = 0.26 * k; want.joy = k > 0.6 ? 1 : 0;
         want.open = 0.75; want.lid = 0.35 * (1 - u); want.energy = 0.25 + 0.35 * u; want.dim = 0.75 - 0.35 * u;
         warmTo(0.4 * u);
@@ -1553,8 +1774,11 @@
         want.energy = 0.6 + 0.3 * u; want.dim = 0.4 - 0.25 * u;
         warmTo(0.4 + 0.4 * u);
       });
+      yield* doorOpen();
       s.burst = 0;
-      yield* hopTo(BED.side[0], 0, BED.side[1], 0.7, 0.4, (u) => { want.smile = 1; want.dim = 0.15 * (1 - u); warmTo(0.8 + 0.2 * u); });
+      yield* hopTo(bed.side[0], 0, bed.side[1], 0.7, 0.3, (u) => { want.smile = 1; want.dim = 0.15 * (1 - u); warmTo(0.8 + 0.2 * u); });
+      // Out: the door shuts once Nyro has walked clear of it.
+      s.useDoor = false;
       s.heat = heat;
       s.flare = 1;
       yield* walkTo(START[0], START[1], 1.4, () => { want.smile = 1; });
@@ -1565,9 +1789,14 @@
     // ---- Answers to a click on something in the room ----
     const visits = {
       *bed() {
-        yield* hopTo(-1.12, BED.y, BED.z, 0.6, 0.4);
-        for (let i = 0; i < 3; i++) yield* jump(1.3, i === 2, () => { want.perch = 1; want.smile = 1; want.joy = 1; });
-        yield* hopTo(BED.side[0], 0, BED.side[1], 0.6, 0.35);
+        yield* doorOpen();
+        yield* hopTo(bed.hop, bed.y, bed.z, 0.6, 0.3);
+        for (let i = 0; i < 3; i++) yield* jump(0.55, i === 2, () => { want.perch = 1; want.smile = 1; want.joy = 1; });
+        yield* hopTo(bed.side[0], 0, bed.side[1], 0.6, 0.3);
+        // Out, and a few steps away so the door can shut.
+        s.useDoor = false;
+        yield* walkTo(CLEAR[0], CLEAR[1], 0.8);
+        yield* turnTo(0);
       },
       *fire() {
         yield* turnTo(Math.PI);
@@ -1583,12 +1812,6 @@
         s.lamps[which] = s.lamps[which] ? 0 : 1;
         yield* jump(0.6, false, () => { want.open = 1.3; });
         yield* turnTo(0);
-      },
-      *shelf() {
-        yield* turnTo(facing(-1.45, -1.1));
-        for (let i = 0; i < 2; i++) yield* jump(1.5, false, () => { want.pitch = -0.2; want.armL = want.armR = 0.26; });
-        yield* turnTo(0);
-        yield* moves.tilt();
       },
       *bowl() {
         yield* turnTo(0);
@@ -1629,6 +1852,11 @@
     };
     function* visit(name) {
       const spot = spots[name];
+      if (name === "bed") {
+        // The door opens as Nyro sets off, from where its swing cannot touch it.
+        if (inSwing()) yield* walkTo(CLEAR[0], CLEAR[1], 0.95);
+        s.useDoor = true;
+      }
       yield* walkTo(spot.stand[0], spot.stand[1], 0.95, () => { want.open = 1.1; });
       if (name === "lampL" || name === "lampR") yield* visits.lamp(name === "lampR" ? 1 : 0);
       else yield* visits[name]();
@@ -1705,6 +1933,7 @@
     function go(name, run) {
       if (still || RANK[name] < RANK[now.name]) return false;
       now = { name, run };
+      s.useDoor = false;
       return true;
     }
     const awake = () => now.name !== "sleep" && !(locked && room);
@@ -1765,6 +1994,7 @@
       const follow = Math.min(1, dt * 6);
       s.look[0] += (s.lookTo[0] - s.look[0]) * follow;
       s.look[1] += (s.lookTo[1] - s.look[1]) * follow;
+      if (home && home.doors.length) swingDoor(dt);
       for (const i of [0, 1, 2]) s.toy[i] += (s.toyTo[i] - s.toy[i]) * Math.min(1, dt * 3.5);
       if (sky) {
         // The shorter way round the clock to the hour it is now.
@@ -1798,12 +2028,15 @@
       const beat = s.time % 3.6, twice = Math.floor(s.time / 3.6) % 3 === 2 ? beat - 0.3 : -1;
       const blink = beat < 0.14 ? Math.abs(beat - 0.07) / 0.07 : twice >= 0 && twice < 0.14 ? Math.abs(twice - 0.07) / 0.07 : 1;
       const stride = Math.sin(s.stride);
+      // Floating asleep: a slow bob above the rings (held halfway under reduced motion).
+      const bob = FLOAT.gap + FLOAT.travel * (still ? 0.5 : 0.5 - 0.5 * Math.cos(s.time * TAU / FLOAT.period));
       const curious = !locked && s.hover ? 0.15 * p.gaze : 0;
       return {
         yaw: s.face + 0.25 * Math.sin(s.time * 0.7) * up * p.sway + s.look[0] * (room ? 0.22 : 0.45) * p.gaze + s.turn + jolt.spin + p.peek,
         pitch: 0.08 + s.look[1] * 0.2 * p.gaze + s.tilt + p.pitch + 0.06 * (1 - up) * Math.sin(s.time * 0.6),
         roll: p.roll + 0.05 * gait * stride,
-        lift: jolt.lift + p.lift + 0.03 * gait * Math.abs(stride),
+        lift: jolt.lift + p.lift + 0.03 * gait * Math.abs(stride) + p.hover * bob / SIZE,
+        float: p.hover * bob / SIZE,
         squash: jolt.squash * breath * p.squash * (1 - 0.1 * p.sit),
         shake: chilly ? 0.012 * Math.sin(s.time * 42) : 0,
         grow: 1 + 2.7 * g * g * g + 1.7 * g * g,
@@ -1865,33 +2098,36 @@
         h.toy[0] = s.toy[0]; h.toy[1] = s.toy[1] + bob - 0.2 * pose.dim; h.toy[2] = s.toy[2];
         h.toyShade[0] = s.toy[0]; h.toyShade[2] = s.toy[2];
       }
-      const tuck = pose.tuck, swell = 1 + 0.06 * tuck * a.wave;
-      // Tucked in, the duvet's lobes rise into a mound over Nyro's feet and belly,
-      // and breathe with it; the pillow gives under its head.
-      for (let i = 0; i < h.duvet.length; i++) {
-        const lobe = QUILT.lobes[i];
-        h.duvet[i][0] = mix(lobe[0], lobe[2], tuck); h.duvet[i][3] = mix(lobe[1], lobe[3], tuck);
-        h.duvet[i][4] = (QUILT.r + lobe[4] * tuck) * swell;
-        h.duvet[i][13] = mix(QUILT.round[0], QUILT.round[1], tuck);
-      }
-      if (h.pillow) {
-        h.pillow[4] = mix(PILLOW[1], PILLOW[2], tuck) - 0.003 * tuck * a.wave;
-        h.pillow[1] = PILLOW[0] + 0.35 * h.pillow[4];
+      const tuck = pose.tuck;
+      // The glass door swings about its hinge: each piece of it is centred at (lx, lz) from the hinge.
+      const swing = -DOOR_OPEN * s.door, cs = Math.cos(swing), sn = Math.sin(swing);
+      for (const { it, hx, hz, lx, lz, role } of h.doors) {
+        it[0] = hx + cs * lx + sn * lz; it[2] = hz - sn * lx + cs * lz; it[11] = swing;
+        // The handle's light flares as it latches and unlatches; a shimmer runs over the pane as it moves.
+        if (role === "handle") it[10] = 1 + 1.6 * s.doorFlare;
+        if (role === "pane") it[10] = s.doorShine;
       }
       h.leaves.forEach((leaf, i) => { leaf[11] = (i - 1.5) * 0.5 + 0.25 * s.rustle * Math.sin(s.time * 17 + i * 2); });
       const high = clamp01((s.y + a.lift * SIZE) / 0.6);
       h.nyroShade[0] = s.x; h.nyroShade[2] = s.z;
       h.nyroShade[3] = 0.3 * (1 - 0.3 * high); h.nyroShade[5] = 0.26 * (1 - 0.3 * high);
       h.nyroShade[10] = 0.45 * (1 - 0.5 * high) * (1 - clamp01(s.y / 0.25));
+      if (h.bedShade) {
+        // On the incubator's floor, under Nyro: smaller and fainter the higher it floats.
+        const inside = Math.hypot(s.x - BED.x, s.z - BED.z) < 0.15 && s.y > 0.2, up = clamp01(a.lift * SIZE / 0.25);
+        h.bedShade[0] = s.x; h.bedShade[2] = s.z;
+        h.bedShade[3] = 0.22 * (1 - 0.35 * up); h.bedShade[5] = 0.18 * (1 - 0.35 * up);
+        h.bedShade[10] = inside ? 0.3 * (1 - 0.6 * up) : 0;
+      }
       let at = 0;
-      for (const list of [h.boxes, h.balls, h.shades]) for (const it of list) { packed.set(it, at); at += 14; }
+      for (const list of [h.boxes, h.balls, h.shades, h.pods, h.glass]) for (const it of list) { packed.set(it, at); at += 14; }
       gl.bindBuffer(gl.ARRAY_BUFFER, instances);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, packed);
 
       const [dist, tilt, look] = cam.view;
       const eye = [0, look + Math.sin(tilt) * dist, Math.cos(tilt) * dist];
       const nyro = [s.x, s.y + 0.35, s.z, ((0.25 * s.heat + 0.5 * Math.min(a.blaze, 1.2)) * a.lively + 0.4 * s.pulse) * sky.v[TOD.glow]];
-      // Three draws: the boxes, the balls, then the shadows blended over the floor.
+      // Three draws: the boxes, the balls (and after them the incubator), then the shadows blended over the floor.
       for (let i = 0; i < 3; i++) {
         const p = rooms[i];
         p.use();
@@ -1909,17 +2145,21 @@
           p.v("u_eye", eye);
           p.v("u_nyro", nyro);
           p.v("u_beam", sky.beam);
-          if (i === 0) {
-            // The window is on a wall, and the walls are boxes.
-            p.v("u_sky", sky.window);
-            p.v("u_tod", sky.tod);
-          }
+          // The window is on a wall (a box); the incubator's glass (a ball's shader) reflects the sky.
+          p.v("u_sky", sky.window);
+          p.v("u_tod", sky.tod);
         } else {
           gl.enable(gl.BLEND);
           gl.depthMask(false);
         }
         gl.bindVertexArray(i === 0 ? boxVao : i === 1 ? ballVao : shadeVao);
         gl.drawElementsInstanced(gl.TRIANGLES, (i ? BALL : CUBE).idx.length, gl.UNSIGNED_SHORT, 0, (i === 0 ? h.boxes : i === 1 ? h.balls : h.shades).length);
+        if (i === 1 && h.pods.length) {
+          p.f("u_kind", 2);
+          const coarse = TIERS[tier].coarse;
+          gl.bindVertexArray(coarse ? podVaoLow : podVao);
+          gl.drawElementsInstanced(gl.TRIANGLES, (coarse ? POD_LOW : POD).idx.length, gl.UNSIGNED_SHORT, 0, h.pods.length);
+        }
       }
     }
 
@@ -1964,6 +2204,12 @@
         // By day the glows are fainter, and the fireflies are gone until dusk.
         const faint = sky.v[TOD.glow], dusk = sky.v[TOD.flies];
         if (home.toy) disc([home.toy[0], home.toy[1], home.toy[2]], 0.3, 0.5 * (0.3 + 0.7 * mood.glow) * faint, [1, 0.58, 0.14]);
+        if (home.bedShade && q.glows) {
+          // In the incubator: a soft light under its cap, and a faint warm-white glow behind Nyro asleep,
+          // so it reads against the dim wall through the clear glass.
+          disc([BED.x, 1.13, BED.z - 0.1], 0.32, 0.18 * (0.4 + 0.6 * faint), [1, 0.96, 0.88]);
+          disc([BED.x, 0.62, BED.z - 0.3], 0.55, (0.08 + 0.22 * pose.tuck) * (0.4 + 0.6 * faint), [1, 0.9, 0.78]);
+        }
         if (home.screen) disc(home.screen, 0.34, 0.1 + 0.14 * (1 - sky.v[TOD.day]), [0.62, 0.74, 1.0]);
         const flies = Math.round(q.flies * mix(1, 0.25 + 0.4 * heat, pose.dim) * Math.min(1, dusk * 2));
         if (flies) {
@@ -1977,7 +2223,7 @@
           const glow = (0.3 + 0.7 * a.lively) * (0.75 + 0.25 * Math.sin(s.time * 1.7)) + 0.9 * s.pulse;
           frameUniforms(sparks, a);
           sparks.f("u_px", px);
-          disc([0, -0.12, 0], (1.25 + 0.5 * s.pulse) * SIZE, 0.34 * glow * faint, [1, 0.52, 0.12]);
+          disc([0, -0.12, 0], (1.25 + 0.5 * s.pulse) * SIZE, 0.34 * glow * faint * (1 - 0.9 * pose.tuck), [1, 0.52, 0.12]);
           if (q.motes) {
             sparks.f("u_mode", 7);
             sparks.f("u_age", s.pulse);
@@ -1989,13 +2235,16 @@
         gl.disable(gl.BLEND);
       }
 
+      // In the incubator Nyro is put out, not just dimmed: the colour drains to ash while it is tucked in.
+      const snuff = pose.tuck;
       frameUniforms(mesh, a);
-      mesh.f("u_heat", s.heat);
+      mesh.f("u_heat", s.heat * (1 - snuff));
       mesh.f("u_squash", a.squash);
       mesh.f("u_open", a.open);
       mesh.f("u_lid", a.lid);
       mesh.f("u_doze", a.doze);
       mesh.f("u_lod", tier ? 1 : 0);
+      mesh.f("u_out", snuff);
       mesh.f("u_smile", a.smile);
       mesh.f("u_joy", a.joy);
       mesh.f("u_blaze", a.blaze);
@@ -2027,6 +2276,12 @@
 
       gl.enable(gl.BLEND);
       gl.depthMask(false);
+      if (room && home.glass.length) {
+        // The incubator's glass, over Nyro (the balls' shader is still set for its pieces).
+        rooms[1].use();
+        gl.bindVertexArray(q.coarse ? glassVaoLow : glassVao);
+        gl.drawElementsInstanced(gl.TRIANGLES, (q.coarse ? POD_LOW : POD).idx.length, gl.UNSIGNED_SHORT, 0, home.glass.length - (q.coarse ? 1 : 0));
+      }
       frameUniforms(sparks, a);
       sparks.f("u_heat", s.heat * a.lively);
       sparks.f("u_px", px);
@@ -2066,7 +2321,8 @@
       }
       if (room && pose.doze > 0.5) {
         sparks.f("u_mode", 8);
-        sparks.v("u_c", [0.05, -0.15, 0.45]);
+        // (Floating, they start lower on Nyro, so they stay clear of the incubator's cap.)
+        sparks.v("u_c", [0.05, -0.15 - a.float - 0.2 * pose.hover, 0.45]);
         sparks.f("u_gain", clamp01(pose.doze * 2 - 1));
         gl.drawArrays(gl.POINTS, 0, 3);
       }
@@ -2087,7 +2343,7 @@
     }
 
     // ---- The loop ----
-    let last = 0, raf = 0, slow = 0, frames = 0, resumed = true;
+    let last = 0, raf = 0, slow = 0, frames = 0, crawl = 0, drawnAt = -1e9, resumed = true;
     const watchers = [];
     function stop() {
       if (!live.delete(pet)) return;
@@ -2102,10 +2358,15 @@
       const lose = gl.getExtension("WEBGL_lose_context");
       if (lose) lose.loseContext();
     }
-    // Slow frames, measured over sixty of them, step the quality down. It never steps back up.
+    // Slow frames, measured over sixty of them, step the quality down; so do four
+    // very slow ones in a row (a fifth of a second or more each), and on the last
+    // tier those make it crawl. It never steps back up.
     function tune(seconds) {
       // The first frame after a pause measures the pause, not the device.
       if (resumed) { resumed = false; return; }
+      if (pinned >= 0) return;
+      crawl = seconds > 0.2 ? crawl + 1 : 0;
+      if (crawl >= 4) { if (tier < TIERS.length - 1) tier++; else crawling = true; crawl = 0; slow = 0; frames = 0; return; }
       slow += Math.min(seconds, 0.25);
       if (++frames < 60) return;
       if (slow / frames > 0.024 && tier < TIERS.length - 1) tier++;
@@ -2121,7 +2382,9 @@
       if (sky && !sky.fixed && (resumed || time - sky.readAt > 60000)) { sky.readAt = time; sky.to = clockHour(); }
       tune(seconds);
       step(Math.max(0, Math.min(seconds, 0.05)));
-      draw();
+      // Crawling (no graphics card, or frames of a fifth of a second or more), draw at
+      // most twice a second: drawing every frame would keep the browser too busy for the page.
+      if (!crawling || time - drawnAt >= 499) { drawnAt = time; draw(); }
       if (s.visible && !document.hidden && !lost) raf = requestAnimationFrame(frame);
     }
     function wake() {
