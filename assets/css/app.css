@@ -281,6 +281,7 @@ p a:hover, .help a:hover, .lead a:hover, .sub a:hover { text-decoration-thicknes
 [data-send-all]:disabled { opacity: .8; cursor: progress; }
 .send-progress { flex: 1 1 100%; min-width: 220px; margin-top: 4px; }
 .send-progress[hidden] { display: none; }
+.pet-cta .send-progress { order: 1; }
 .send-progress-line { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 6px; font-size: 13.5px; color: var(--ink-2); }
 .send-progress-line b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .send-progress progress { width: 100%; height: 8px; border-radius: 4px; }
@@ -611,11 +612,12 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .pick-count b { font-size: 20px; font-weight: 700; color: var(--lit); }
 
 /* ---- Profile card ---- */
-dialog.profile { width: min(400px, calc(100% - 32px)); padding: 24px; border: 0; border-radius: var(--r-lg); background: var(--surface); color: var(--ink); box-shadow: var(--float); }
+dialog.profile { width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; padding: 24px; border: 0; border-radius: var(--r-lg); background: var(--surface); color: var(--ink); box-shadow: var(--float); }
 dialog.profile[open] { animation: pop var(--dur-small) var(--ease-out) both; }
 dialog.profile::backdrop { background: rgb(8 13 22 / .55); }
 dialog.profile[open]::backdrop { animation: fade-in var(--dur-small) ease both; }
-.profile-close { position: absolute; top: 14px; right: 14px; }
+.profile-close { position: sticky; top: 0; z-index: 1; display: flex; justify-content: flex-end; height: 0; }
+.profile-close .card-close { margin: -14px -14px 0 0; background: var(--surface-2); }
 .profile-head { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
 .profile-head h2 { font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
 .profile-state { margin-bottom: 18px; font-size: 14.5px; }
@@ -624,6 +626,43 @@ dialog.profile[open]::backdrop { animation: fade-in var(--dur-small) ease both; 
 .profile-grid dt { order: 2; font-size: 13px; color: var(--ink-3); }
 .profile-grid dd { font-size: 20px; font-weight: 650; }
 .profile .help { margin-bottom: 16px; }
+.profile-run { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.profile-run[hidden], .profile .help[hidden] { display: none; }
+.profile-nyro { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 20px; font-size: 14.5px; color: var(--ink-2); }
+.profile-nyro a { color: var(--accent-text); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.profile-nyro .shape { flex: none; width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--ink-3); }
+.profile-nyro[data-state="ok"] { color: var(--ok); }
+.profile-nyro[data-state="ok"] .shape { width: 10px; height: 6px; border-radius: 0; box-shadow: none; border: solid var(--ok); border-width: 0 0 2px 2px; transform: translateY(-2px) rotate(-45deg); }
+.profile-nyro[data-state="warn"] { color: var(--warn); }
+.profile-nyro[data-state="warn"] .shape { background: var(--warn); box-shadow: none; }
+.profile-nyro[data-state="bad"] { color: var(--bad); }
+.profile-nyro[data-state="bad"] .shape { border-radius: 0; background: none; box-shadow: inset 2px 0 0 var(--bad), inset -2px 0 0 var(--bad); }
+.profile-accounts-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.profile-accounts-head h3 { font-size: 16px; font-weight: 650; }
+.profile-accounts { display: grid; gap: 4px; margin-bottom: 12px; padding: 0; list-style: none; }
+.profile-accounts li { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px; border-radius: var(--r-sm); }
+.profile-accounts li.in-use { background: var(--accent-soft); }
+.profile-accounts .acct-text { display: grid; flex: 1; min-width: 0; line-height: 1.35; }
+.profile-accounts .acct-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.profile-accounts .acct-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--ink-3); }
+.profile-accounts .acct-use { display: inline-flex; align-items: center; gap: 7px; flex: none; font-size: 13px; font-weight: 650; color: var(--ink); }
+.profile-accounts form { flex: none; max-width: 45%; }
+.profile-accounts .btn { min-height: 44px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+[data-card-add] .btn { min-height: 44px; }
+.profile-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.profile-foot .btn { min-height: 44px; }
+.profile-foot form { display: contents; }
+.profile-foot .icon-sun, .profile-foot [data-mode="dark"] .icon-moon { display: none; }
+.profile-foot .to-light, .profile-foot [data-mode="dark"] .to-dark { display: none; }
+.profile-foot [data-mode="dark"] .to-light { display: inline; }
+.profile-run .btn, .profile [data-card-busy] .btn { min-height: 44px; }
+.profile-close .card-close { min-width: 44px; min-height: 44px; }
+.profile-foot [data-mode="dark"] .icon-sun { display: block; }
+.profile [data-card-busy] { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.profile [data-card-busy][hidden] { display: none; }
+@media (max-width: 560px) {
+  dialog.profile { padding: 20px 16px; }
+}
 
 /* ---- Sign in and sign up: the form beside Nyro ---- */
 .auth { display: grid; grid-template-columns: minmax(420px, 5fr) 7fr; gap: 24px; min-height: 100vh; padding: 24px; }

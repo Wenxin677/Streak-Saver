@@ -13,8 +13,9 @@
   "use strict";
   var root = document.getElementById("autoread");
   if (!root || root.dataset.linked !== "1") return;
-  // Settings has its own Connect button and status line; leave it to that.
-  if (document.getElementById("helper-connect")) return;
+  // Settings has its own Connect button and status line. It is left to those for
+  // the automatic read and the update warning (checked when /status answers), but
+  // this script still shows a read in progress and answers Read now there.
 
   var TOKEN = "laptopHelperToken";
   var OFF = "autoReadChats";
@@ -25,6 +26,7 @@
   var LAST = "autoReadAt" + ACCOUNT; // each account has its own 30 minute clock
   var WANT = parseInt(root.dataset.version, 10) || 0; // the helper version the site hands out
   var NOTICE = "helperUpdateNoticed"; // sessionStorage: warned already in this tab
+  var RUN = "autoReadRun"; // {account, startedAt}: a read started here that is not imported yet
 
   function get(key) {
     try { return window.localStorage.getItem(key) || ""; } catch (e) { return ""; }
@@ -33,22 +35,12 @@
     try { window.localStorage.setItem(key, value); } catch (e) { /* works without storage */ }
   }
 
-  var token = get(TOKEN);
-  if (!token) {
-    // Not paired with Nyro in this browser: Read now must say so, not do nothing.
-    document.addEventListener("click", function (event) {
-      if (!event.target.closest("[data-read-now]")) return;
-      toast(
-        "This browser is not connected to Nyro yet. Open Settings and press Connect.",
-        true,
-        { href: root.dataset.settings, text: "Open Settings" }
-      );
-    });
-    return;
-  }
+  // Read each time: pairing on Settings then changing tab must work without a reload.
   var due = get(OFF) !== "off" && Date.now() - Number(get(LAST) || 0) >= EVERY;
 
   function call(method, path, body, seconds) {
+    var token = get(TOKEN);
+    if (!token) return Promise.reject(new Error("not connected"));
     var controller = new AbortController();
     var stop = setTimeout(function () { controller.abort(); }, (seconds || 4) * 1000);
     var options = { method: method, signal: controller.signal, headers: { Authorization: "Bearer " + token } };
@@ -114,7 +106,7 @@
   function refreshPage() {
     var path = window.location.pathname;
     if ((path === "/" || path === "/inbox/") && window.htmx) {
-      window.htmx.ajax("GET", path + window.location.search, { target: "#main", select: "#main", swap: "innerHTML" });
+      window.htmx.ajax("GET", path + window.location.search, { target: "#main", select: "#main", swap: "outerHTML" });
     }
   }
 
@@ -136,17 +128,18 @@
   function paintRead() {
     // The dashboard's Read now button waits while a read is going.
     document.querySelectorAll("[data-read-now]").forEach(function (b) { b.disabled = busyRead || !!reading; });
-    var panel = document.querySelector("[data-read-progress]");
-    if (!panel) return;
+    document.querySelectorAll("[data-read-progress]").forEach(paintPanel);
+  }
+  function paintPanel(panel) {
     panel.hidden = !reading;
     if (!reading) return;
     var label = panel.querySelector("[data-read-progress-text]");
     var tally = panel.querySelector("[data-read-progress-count]");
     var bar = panel.querySelector("[data-read-progress-bar]");
     var words, number = "";
-    if (reading.saving) words = "Saving your chats…";
-    else if (reading.phase === "opening") words = "Nyro is opening TikTok…";
-    else words = "Nyro is reading your chats…";
+    if (reading.saving) words = "Saving your chats\u2026";
+    else if (reading.phase === "opening") words = "Nyro is opening TikTok\u2026";
+    else words = "Nyro is reading your chats\u2026";
     if (!reading.saving && reading.found) number = reading.found + " found";
     var known = parseInt(panel.dataset.known, 10) || 0;
     if (reading.saving) bar.value = 100;
@@ -155,11 +148,38 @@
     if (label && label.textContent !== words) label.textContent = words;
     if (tally && tally.textContent !== number) tally.textContent = number;
   }
+  document.body.addEventListener("htmx:afterSwap", paintRead);
   document.body.addEventListener("htmx:afterSettle", paintRead);
+
+  // The read this page started or picked up, kept in localStorage so a page that
+  // was left does not lose its chats: the next page imports them (once).
+  var polling = false; // one poll loop at a time
+  var ownRead = false; // this page owes the site an import of the read in progress
+  var misses = 0; // failed /scan calls in a row
+  var grace = -1; // polls left after the 4 minute limit
+
+  function pendingRun() {
+    try {
+      var rec = JSON.parse(get(RUN) || "null");
+      if (rec && rec.account === ACCOUNT && typeof rec.startedAt === "number") return rec;
+    } catch (e) { /* none */ }
+    return null;
+  }
+  function unsaved(rec) { return !!rec && Number(get(LAST) || 0) < rec.startedAt; }
+  function clearRun() {
+    try { window.localStorage.removeItem(RUN); } catch (e) { /* works without storage */ }
+  }
 
   function endRead() {
     reading = null;
     busyRead = false;
+    polling = false;
+    // Only the page that owes the import clears the shared record; a page that
+    // was just watching must not make the owner lose it.
+    if (ownRead) clearRun();
+    ownRead = false;
+    misses = 0;
+    grace = -1;
     paintRead();
   }
 
@@ -189,11 +209,29 @@
     });
   }
 
+  // The chats are read: import them, once.
+  function importRead(d) {
+    clearRun(); // a second page must not import the same read again
+    ownRead = false;
+    busyRead = true;
+    reading = { phase: "done", found: count(d.found), saving: true };
+    paintRead();
+    return save(d.chats, d.me).then(endRead, endRead);
+  }
+
+  function miss() {
+    misses += 1;
+    if (misses >= 3) endRead(); // the helper went away; try again on the next visit
+    else poll();
+  }
+
   function poll() {
+    polling = true;
     setTimeout(function () {
       call("GET", "/scan").then(function (res) {
         var d = res.data;
-        if (res.status !== 200 || !d) { endRead(); return; }
+        if (res.status !== 200 || !d) { miss(); return; }
+        misses = 0;
         if (d.running && d.phase === "login") {
           // Signed out of TikTok: do not leave a window waiting; say what to do.
           call("POST", "/stop").catch(function () { /* nothing to undo */ });
@@ -202,21 +240,51 @@
           return;
         }
         if (d.running) {
-          if (Date.now() >= deadline) { endRead(); return; }
+          if (Date.now() >= deadline) {
+            // Over the limit: a few more looks for a finished result, then say so.
+            if (grace < 0) grace = 2;
+            if (grace === 0) {
+              toast("Reading your chats is taking too long. Check Nyro on your laptop, then press Read now.", true);
+              endRead();
+              return;
+            }
+            grace -= 1;
+          }
           reading = { phase: text(d.phase, 20), found: count(d.found), saving: false };
           paintRead();
           poll();
           return;
         }
-        if (d.chats && d.chats.length) {
-          reading = { phase: "done", found: count(d.found), saving: true };
-          paintRead();
-          save(d.chats, d.me).then(endRead, endRead);
-          return;
-        }
-        endRead(); // an error, or nothing read
-      }, function () { endRead(); /* the helper went away; try again on the next visit */ });
+        // Look at the shared record again: another tab may have imported this read already.
+        if (d.chats && d.chats.length && ownRead && unsaved(pendingRun())) { importRead(d); return; }
+        endRead(); // an error, nothing read, or a read someone else imports
+      }, miss);
     }, 2000);
+  }
+
+  // A read already going (or finished while the page was away) when this page
+  // opens. Resolves to true if it took the read over.
+  function resume(s) {
+    var rec = pendingRun();
+    var may = s.scanning || s.running;
+    if (!may && !unsaved(rec)) { if (rec) clearRun(); return Promise.resolve(false); }
+    return call("GET", "/scan").then(function (res) {
+      var d = res.data;
+      if (res.status !== 200 || !d) return false;
+      if (d.running) {
+        if (polling || busyRead) return true;
+        busyRead = true;
+        ownRead = unsaved(rec);
+        deadline = (rec ? rec.startedAt : Date.now()) + 4 * 60 * 1000;
+        reading = { phase: text(d.phase, 20), found: count(d.found), saving: false };
+        paintRead();
+        poll();
+        return true;
+      }
+      if (d.chats && d.chats.length && unsaved(pendingRun()) && !busyRead) { importRead(d); return true; }
+      if (rec) clearRun();
+      return false;
+    }, function () { return false; });
   }
 
   // Starts a read when the helper at hand can take one; resolves to true if it did.
@@ -231,6 +299,8 @@
     return call("POST", "/scan", body).then(function (started) {
       if (started.status !== 202) return false;
       deadline = Date.now() + 4 * 60 * 1000;
+      ownRead = true;
+      put(RUN, JSON.stringify({ account: ACCOUNT, startedAt: Date.now() }));
       reading = { phase: "opening", found: 0, saving: false };
       paintRead();
       poll();
@@ -241,7 +311,7 @@
   // For other scripts (the "chat not found" pop-up): read the chats now, whatever
   // the 30 minute clock or the Settings switch say. Resolves to true if a read began.
   window.nyroReadNow = function () {
-    if (busyRead) return Promise.resolve(false);
+    if (busyRead || polling || !get(TOKEN)) return Promise.resolve(false);
     busyRead = true;
     return call("GET", "/status").then(function (res) {
       if (res.status !== 200 || !res.data) return false;
@@ -256,18 +326,32 @@
   document.addEventListener("click", function (event) {
     var button = event.target.closest("[data-read-now]");
     if (!button || button.disabled) return;
+    if (!get(TOKEN)) {
+      // Not paired with Nyro in this browser: say so, not nothing.
+      toast(
+        "This browser is not connected to Nyro yet. Open Settings and press Connect.",
+        true,
+        { href: root.dataset.settings, text: "Open Settings" }
+      );
+      return;
+    }
     var fail = function () { toast("Nyro could not start reading. Is Nyro running on your laptop? Check Settings.", true); paintRead(); };
     window.nyroReadNow().then(function (started) {
       if (started) paintRead(); else fail();
     }, fail);
     paintRead();
   });
+  if (!get(TOKEN)) return;
   call("GET", "/status").then(function (res) {
     var s = res.data;
     if (res.status !== 200 || !s) return;
-    warnOutdated(s.version || 0); // a helper without a version is the oldest
-    if (!due || busyRead) return;
-    busyRead = true;
-    return begin(s).then(function (started) { if (!started) busyRead = false; });
+    // Settings has its own status line, Connect button and read; leave those to it.
+    var settings = !!document.getElementById("helper-connect");
+    if (!settings) warnOutdated(s.version || 0); // a helper without a version is the oldest
+    return resume(s).then(function (taken) {
+      if (taken || settings || !due || busyRead) return;
+      busyRead = true;
+      return begin(s).then(function (started) { if (!started) busyRead = false; });
+    });
   }, function () { /* the helper is not running; stay quiet */ });
 })();

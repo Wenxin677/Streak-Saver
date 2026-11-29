@@ -177,6 +177,24 @@ def dismiss_rename(request, pk):
     return _back_to_list(request)
 
 
+@require_POST
+@login_required
+def dismiss_change(request, pk):
+    """The Dismiss button on "name or picture changed"."""
+    if not services.dismiss_change(services.current_account(request), pk):
+        raise Http404
+    return _back_to_list(request)
+
+
+@require_POST
+@login_required
+def dismiss_not_found(request, pk):
+    """The Dismiss button on "Chat not found"."""
+    if not services.dismiss_not_found(services.current_account(request), pk):
+        raise Http404
+    return _back_to_list(request)
+
+
 def _string_list(value):
     ok = isinstance(value, list) and len(value) <= services.MAX_IMPORT
     return value if ok and all(isinstance(v, str) for v in value) else None
@@ -289,6 +307,12 @@ def account_switch(request, pk):
     if account is None:
         raise Http404
     messages.success(request, f"Now using {account.label}.")
+    if request.headers.get("HX-Request"):
+        # The profile card switches by htmx; a full reload makes every page
+        # script pick up the new account.
+        response = HttpResponse(status=204)
+        response["HX-Refresh"] = "true"
+        return response
     return _back_to_accounts()
 
 
@@ -320,6 +344,9 @@ def profile(request):
             "account": account,
             "chat_count": account.conversations.filter(removed=False).count(),
             "streak_count": streaks.count(),
+            "accounts": services.owner_accounts(request),
+            "max_accounts": services.MAX_ACCOUNTS,
+            **streak_services.send_all_context(account),
         },
     )
 
