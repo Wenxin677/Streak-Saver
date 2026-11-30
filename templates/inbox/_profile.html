@@ -1,44 +1,40 @@
 <div class="profile-card" data-card-account="{{ account.pk }}">
-  <p class="muted profile-state">{{ account.label }}: {% if account.linked %}TikTok connected{% else %}Not connected yet{% endif %}</p>
-  <dl class="profile-grid">
-    <div><dt>Streaks</dt><dd>{{ streak_count }}</dd></div>
-    <div><dt>Chats</dt><dd>{{ chat_count }}</dd></div>
-    <div><dt>Last checked</dt><dd>{% if account.checked_at %}{{ account.checked_at|timesince }} ago{% else %}Never{% endif %}</dd></div>
-  </dl>
+  <p class="muted profile-state">{{ account.label }} &middot; {% if account.linked %}TikTok connected{% else %}Not connected yet{% endif %}</p>
+  <div class="profile-hero">
+    <p class="hero-count"><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg><span>{{ streak_count }}</span></p>
+    <p class="hero-text"><b>{{ streak_count|pluralize:"streak alive,streaks alive" }}</b><br>across {{ chat_count }} chat{{ chat_count|pluralize }}</p>
+    <p class="hero-meta">{% if account.checked_at %}Chats last read {{ account.checked_at|timesince }} ago{% else %}Chats not read yet{% endif %}</p>
+    <div class="profile-nyro" data-card-nyro data-url="http://127.0.0.1:{{ helper_port }}" data-version="{{ helper_version }}" data-settings="{% url 'inbox:connection' %}" role="status"><span class="shape" aria-hidden="true"></span><span data-card-nyro-text>Checking Nyro&hellip;</span> <a data-card-nyro-link href="{% url 'inbox:connection' %}" hidden>Update in Settings</a></div>
+  </div>
   <div class="profile-run" data-card-run>
     {% if account.linked %}
       {{ send_handles|json_script:"profile-send-handles" }}
-      <button type="button" class="btn line" data-read-now>Read chats</button>
       <button type="button" class="btn" data-send-all data-handles="profile-send-handles" data-account="{{ account.pk }}" data-profile="{{ account.profile }}" data-helper="http://127.0.0.1:{{ helper_port }}" data-sends="{% url 'inbox:record_sends' %}" data-csrf="{{ csrf_token }}" data-emoji="{{ emoji_only|yesno:'1,' }}">Send now</button>
+      <button type="button" class="btn line" data-read-now>Read chats</button>
     {% else %}
       <a href="{% url 'inbox:connection' %}" class="btn">Connect on Settings</a>
     {% endif %}
   </div>
   <p class="help" data-card-run-hint hidden></p>
-  <div class="profile-nyro" data-card-nyro data-url="http://127.0.0.1:{{ helper_port }}" data-version="{{ helper_version }}" data-settings="{% url 'inbox:connection' %}" role="status"><span class="shape" aria-hidden="true"></span><span data-card-nyro-text>Checking Nyro&hellip;</span> <a data-card-nyro-link href="{% url 'inbox:connection' %}" hidden>Update in Settings</a></div>
   <div class="profile-accounts-head">
     <h3>TikTok accounts</h3>
     <span class="count">{{ accounts|length }} of {{ max_accounts }}</span>
   </div>
   <ul class="profile-accounts">
     {% for item in accounts %}
-      <li{% if item.pk == account.pk %} class="in-use" aria-current="true"{% endif %}>
-        <span class="avatar sm" aria-hidden="true">{{ item.label|first|upper }}</span>
-        <span class="acct-text">
-          <span class="acct-name" title="{{ item.label }}">{{ item.label }}</span>
-          <span class="acct-meta">{% if item.linked %}Chats read{% if item.checked_at %} {{ item.checked_at|timesince }} ago{% endif %}{% else %}Not connected yet{% endif %}</span>
-        </span>
+      <li>
         {% if item.pk == account.pk %}
-          <span class="acct-use"><span class="dot" aria-hidden="true"></span>In use</span>
+          <span class="acct-chip in-use" aria-current="true" title="{{ item.label }}"><span class="avatar sm" aria-hidden="true">{{ item.label|first|upper }}</span><span class="acct-name">{{ item.label }}</span><span class="sr-only"> (In use)</span></span>
         {% else %}
-          <form method="post" action="{% url 'inbox:account_switch' item.pk %}" hx-post="{% url 'inbox:account_switch' item.pk %}" hx-swap="none" data-card-switch>{% csrf_token %}<button type="submit" class="btn sm line">Use {{ item.label }}</button></form>
+          <form method="post" action="{% url 'inbox:account_switch' item.pk %}" hx-post="{% url 'inbox:account_switch' item.pk %}" hx-swap="none" data-card-switch>{% csrf_token %}<button type="submit" class="acct-chip" title="{{ item.label }}" aria-label="Use {{ item.label }}"><span class="avatar sm" aria-hidden="true">{{ item.label|first|upper }}</span><span class="acct-name">{{ item.label }}</span></button></form>
         {% endif %}
       </li>
     {% endfor %}
+    {% if accounts|length < max_accounts %}
+      <li><form method="post" action="{% url 'inbox:account_add' %}" data-card-add>{% csrf_token %}<button type="submit" class="acct-chip add" aria-label="Add account"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add</span></button></form></li>
+    {% endif %}
   </ul>
-  {% if accounts|length < max_accounts %}
-    <form method="post" action="{% url 'inbox:account_add' %}" data-card-add>{% csrf_token %}<button type="submit" class="btn sm line">Add account</button></form>
-  {% else %}
+  {% if accounts|length >= max_accounts %}
     <p class="help">You have linked {{ max_accounts }} accounts, the most allowed.</p>
   {% endif %}
   <p class="help" data-card-busy hidden></p>
