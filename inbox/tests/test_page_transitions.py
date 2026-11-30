@@ -156,6 +156,18 @@ class PageTransitionTests(StaticLiveServerTestCase):
 
         self._run(check)
 
+    def test_the_profile_card_is_filled_in_before_the_chip_is_clicked(self):
+        def check(page):
+            # No click yet: the card loads by itself shortly after the page.
+            page.wait_for_selector("#profile-body .profile-card", state="attached")
+            page.locator("[data-profile-open]").click()
+            page.wait_for_selector("dialog#profile[open]")
+            # Filled in the moment it opens, not a "Loading" line.
+            self.assertNotIn("Loading", page.locator("#profile-body").inner_text())
+            self.assertEqual(page.locator("#profile-body .profile-card").count(), 1)
+
+        self._run(check)
+
     def test_back_returns_to_where_the_page_was_scrolled(self):
         def check(page):
             self._tab(page, "inbox").click()

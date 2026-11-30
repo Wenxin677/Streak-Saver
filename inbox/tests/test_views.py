@@ -138,12 +138,12 @@ class ProfileCardTests(TestCase):
         make_account("bob")
         self.client.login(username="ana", password=PASSWORD)
         body = self.client.get(reverse("inbox:profile")).content.decode()
-        self.assertIn("<dd>1</dd>", body)  # streaks
-        self.assertIn("<dd>2</dd>", body)  # chats
+        self.assertIn("<span>1</span></p>", body)  # streaks (hero number)
+        self.assertIn("across 2 chats", body)
         self.client.logout()
         self.client.login(username="bob", password=PASSWORD)
         body = self.client.get(reverse("inbox:profile")).content.decode()
-        self.assertNotIn("<dd>2</dd>", body)
+        self.assertNotIn("across 2 chats", body)
 
     def card_context(self, username):
         self.client.login(username=username, password=PASSWORD)
