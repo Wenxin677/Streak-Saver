@@ -71,7 +71,7 @@
             {% endfor %}
           </nav>
           <div class="me">
-            <button type="button" class="profile-chip" data-profile-open aria-haspopup="dialog" aria-label="Open profile" hx-get="{% url 'inbox:profile' %}" hx-target="#profile-body" hx-trigger="click">
+            <button type="button" class="profile-chip" data-profile-open aria-haspopup="dialog" aria-label="Open profile" hx-get="{% url 'inbox:profile' %}" hx-target="#profile-body" hx-trigger="profile:load">
               <span class="avatar" aria-hidden="true">{{ user.username|slice:":1" }}</span>
               <span class="name">{{ user.username }}</span>
             </button>

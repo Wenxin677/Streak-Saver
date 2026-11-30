@@ -154,6 +154,42 @@
     if (again) again.focus();
   });
 
+  // Load the card ahead of the click. The card is fetched shortly after the page loads and
+  // again when the pointer, a finger or the keyboard reaches the chip, so the click
+  // shows a card that is already filled in (and Nyro already asked). A card younger
+  // than FRESH_MS is reused; an older one is shown at once and refreshed behind it.
+  var FRESH_MS = 20000;
+  var loadedAt = 0;
+  var loading = false;
+
+  function chipEl() { return document.querySelector("[data-profile-open]"); }
+
+  function refreshCard() {
+    var chip = chipEl();
+    if (!chip || loading || !window.htmx) return;
+    if (loadedAt && Date.now() - loadedAt < FRESH_MS) return;
+    loading = true;
+    window.htmx.trigger(chip, "profile:load");
+  }
+
+  // Runs for a success, an error and a timeout alike, so a failed fetch can be retried.
+  document.addEventListener("htmx:afterRequest", function (event) {
+    if (event.target !== chipEl()) return;
+    loading = false;
+    if (event.detail && event.detail.successful) loadedAt = Date.now();
+  });
+
+  window.addEventListener("DOMContentLoaded", function () {
+    var chip = chipEl();
+    if (!chip) return;
+    ["pointerenter", "focus", "touchstart", "click"].forEach(function (name) {
+      chip.addEventListener(name, refreshCard, { passive: true });
+    });
+    // A timer, not requestIdleCallback: the animated pet keeps the page busy, so
+    // the browser may never report it idle.
+    setTimeout(refreshCard, 600);
+  });
+
   // After the reload, open the card the way a tap on the profile chip does.
   window.addEventListener("DOMContentLoaded", function () {
     if (!reopenWanted()) return;
