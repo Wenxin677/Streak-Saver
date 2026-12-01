@@ -7,12 +7,12 @@
 //
 // Signed-in pages are never stored by the browser (config/middleware.py), so a
 // preloaded page lives only in this tab's memory, is used at most once, and is
-// thrown away after a few seconds or as soon as anything is saved.
+// thrown away after 20 seconds or as soon as anything is saved.
 (() => {
   if (!window.streakNav) return; // nav.js did not load: the tabs are plain links
   const TABS = ".tabs[data-tabs] a";
-  const FRESH_MS = 10000; // a preloaded page older than this is not shown
-  const HOVER_MS = 65; // a pointer passing over a tab is not intent yet
+  const FRESH_MS = 20000; // a preloaded page older than this is not shown
+  const HOVER_MS = 20; // just enough to skip a pointer sweeping past a tab
   const pages = new Map(); // url -> { at, generation, html: Promise<string|null> }
   let generation = 0;
   let hoverTimer = null;
@@ -57,6 +57,8 @@
     if (link && !(event.relatedTarget && link.contains(event.relatedTarget))) clearTimeout(hoverTimer);
   });
   document.addEventListener("focusin", (event) => preload(event.target.closest(TABS)));
+  // The press comes before the click: start at once, never wait for the hover.
+  document.addEventListener("pointerdown", (event) => preload(event.target.closest(TABS)));
   document.addEventListener("touchstart", (event) => preload(event.target.closest(TABS)), { passive: true });
 
   // Any write (send results, chat import, remove, settings) makes the preloaded
