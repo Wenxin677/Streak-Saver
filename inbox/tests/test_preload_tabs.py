@@ -30,7 +30,7 @@ class PreloadTabsTests(StaticLiveServerTestCase):
         self.home = self.live_server_url + reverse("home")
         self.streaks = self.live_server_url + reverse("inbox:inbox")
 
-    def _run(self, check):
+    def _run(self, check, idle_preload=False):
         try:
             from playwright.sync_api import sync_playwright
         except ImportError:
@@ -43,12 +43,15 @@ class PreloadTabsTests(StaticLiveServerTestCase):
             except Exception as exc:  # noqa: BLE001 - any launch failure
                 raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
             try:
-                self._check_in(browser, check)
+                self._check_in(browser, check, idle_preload)
             finally:
                 browser.close()
 
-    def _check_in(self, browser, check):
+    def _check_in(self, browser, check, idle_preload):
         context = browser.new_context()
+        if not idle_preload:
+            # The hover tests need a page that has not preloaded its tabs yet.
+            context.add_init_script("window.requestIdleCallback = () => 0")
         context.add_cookies(
             [
                 {
@@ -173,3 +176,17 @@ class PreloadTabsTests(StaticLiveServerTestCase):
             self.assertEqual(home_requests, [])
 
         self._run(check)
+
+    def test_every_tab_is_preloaded_when_the_page_opens(self):
+        def check(page, asked):
+            # No hover: the Streaks page is fetched in the background alone.
+            page.wait_for_selector("body")
+            with page.expect_response(lambda r: r.url == self.streaks, timeout=8000):
+                pass
+            self.assertEqual(asked, [("fetch", self.streaks)])
+            self._tab(page, "inbox").click()
+            self._wait_for_streaks(page)
+            self.assertEqual(asked, [("fetch", self.streaks)])  # the click sent nothing
+            self.assertTrue(page.evaluate("window.__notReloaded"))
+
+        self._run(check, idle_preload=True)

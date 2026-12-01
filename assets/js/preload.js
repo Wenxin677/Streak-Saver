@@ -1,4 +1,5 @@
-// Optimistic preloading for the main tabs. The moment the owner shows they are
+// Optimistic preloading for the main tabs. Once a page is open the other tabs
+// are fetched quietly, one at a time. Also, the moment the owner shows they are
 // about to open a tab (the pointer rests on it, it gets keyboard focus, or a
 // finger touches it), its page is fetched in the background. When the click
 // comes, the page that is already here is swapped in instead of waiting for the
@@ -12,6 +13,7 @@
   if (!window.streakNav) return; // nav.js did not load: the tabs are plain links
   const TABS = ".tabs[data-tabs] a";
   const FRESH_MS = 20000; // a preloaded page older than this is not shown
+  const STAGGER_MS = 400; // one background page render at a time, not a burst
   const HOVER_MS = 20; // just enough to skip a pointer sweeping past a tab
   const pages = new Map(); // url -> { at, generation, html: Promise<string|null> }
   let generation = 0;
@@ -45,6 +47,27 @@
     const html = window.streakNav.fetchPage(url).catch(() => null);
     pages.set(url, { at: performance.now(), generation, html });
   }
+
+  // When a page opens, quietly fetch the other tabs one by one, once the
+  // browser is idle, so most clicks find their page already here.
+  let idleTimer = null;
+  function preloadAll() {
+    clearTimeout(idleTimer);
+    if (saveData()) return;
+    const links = Array.from(document.querySelectorAll(TABS));
+    const next = () => {
+      const link = links.shift();
+      if (!link) return;
+      preload(link);
+      idleTimer = setTimeout(next, STAGGER_MS);
+    };
+    const start = () => { idleTimer = setTimeout(next, STAGGER_MS); };
+    if (window.requestIdleCallback) requestIdleCallback(start, { timeout: 2000 });
+    else setTimeout(start, 500);
+  }
+  if (document.readyState === "complete") preloadAll();
+  else window.addEventListener("load", preloadAll);
+  document.addEventListener("htmx:afterSettle", preloadAll);
 
   document.addEventListener("mouseover", (event) => {
     const link = event.target.closest(TABS);
