@@ -33,7 +33,7 @@ The web service shows state and stores what the page posts: the chat list (`POST
 | Layer | Choice |
 |---|---|
 | Language, framework | Python 3.14, Django 6.1 |
-| Pages | Server-rendered templates, htmx (vendored), plain CSS `assets/css/app.css` (laptop-first: a bar across the top, then the page). Tab links are plain links that `assets/js/nav.js` takes over: only `#main` is swapped (with a view transition), the newest click wins, Back and Forward and scroll positions are handled there, and a page is preloaded on hover, focus or touch (`assets/js/preload.js`) |
+| Pages | Server-rendered templates, htmx (vendored), plain CSS `assets/css/app.css` (laptop-first: a bar across the top, then the page). Tab links are plain links that `assets/js/nav.js` takes over: only `#main` is swapped (with a view transition), the newest click wins, Back and Forward and scroll positions are handled there, and the other tabs are preloaded in the background when a page opens, and again on hover, focus, press or touch (`assets/js/preload.js`) |
 | Database | SQLite locally, Postgres on Render |
 | TikTok | Playwright on the owner's laptop, with its own profile folder holding the login ([ADR-0009](../decisions/ADR-0009-connect-reads-chats-in-laptop-browser.md)) |
 | Hosting | Render free web service ([deployment](components/deployment.md)); one Docker image |

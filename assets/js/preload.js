@@ -1,4 +1,5 @@
-// Optimistic preloading for the main tabs. The moment the owner shows they are
+// Optimistic preloading for the main tabs. Once a page is open the other tabs
+// are fetched quietly, one at a time. Also, the moment the owner shows they are
 // about to open a tab (the pointer rests on it, it gets keyboard focus, or a
 // finger touches it), its page is fetched in the background. When the click
 // comes, the page that is already here is swapped in instead of waiting for the
@@ -7,12 +8,13 @@
 //
 // Signed-in pages are never stored by the browser (config/middleware.py), so a
 // preloaded page lives only in this tab's memory, is used at most once, and is
-// thrown away after a few seconds or as soon as anything is saved.
+// thrown away after 20 seconds or as soon as anything is saved.
 (() => {
   if (!window.streakNav) return; // nav.js did not load: the tabs are plain links
   const TABS = ".tabs[data-tabs] a";
-  const FRESH_MS = 10000; // a preloaded page older than this is not shown
-  const HOVER_MS = 65; // a pointer passing over a tab is not intent yet
+  const FRESH_MS = 20000; // a preloaded page older than this is not shown
+  const STAGGER_MS = 400; // one background page render at a time, not a burst
+  const HOVER_MS = 20; // just enough to skip a pointer sweeping past a tab
   const pages = new Map(); // url -> { at, generation, html: Promise<string|null> }
   let generation = 0;
   let hoverTimer = null;
@@ -46,6 +48,27 @@
     pages.set(url, { at: performance.now(), generation, html });
   }
 
+  // When a page opens, quietly fetch the other tabs one by one, once the
+  // browser is idle, so most clicks find their page already here.
+  let idleTimer = null;
+  function preloadAll() {
+    clearTimeout(idleTimer);
+    if (saveData()) return;
+    const links = Array.from(document.querySelectorAll(TABS));
+    const next = () => {
+      const link = links.shift();
+      if (!link) return;
+      preload(link);
+      idleTimer = setTimeout(next, STAGGER_MS);
+    };
+    const start = () => { idleTimer = setTimeout(next, STAGGER_MS); };
+    if (window.requestIdleCallback) requestIdleCallback(start, { timeout: 2000 });
+    else setTimeout(start, 500);
+  }
+  if (document.readyState === "complete") preloadAll();
+  else window.addEventListener("load", preloadAll);
+  document.addEventListener("htmx:afterSettle", preloadAll);
+
   document.addEventListener("mouseover", (event) => {
     const link = event.target.closest(TABS);
     if (!link || (event.relatedTarget && link.contains(event.relatedTarget))) return;
@@ -57,6 +80,8 @@
     if (link && !(event.relatedTarget && link.contains(event.relatedTarget))) clearTimeout(hoverTimer);
   });
   document.addEventListener("focusin", (event) => preload(event.target.closest(TABS)));
+  // The press comes before the click: start at once, never wait for the hover.
+  document.addEventListener("pointerdown", (event) => preload(event.target.closest(TABS)));
   document.addEventListener("touchstart", (event) => preload(event.target.closest(TABS)), { passive: true });
 
   // Any write (send results, chat import, remove, settings) makes the preloaded
