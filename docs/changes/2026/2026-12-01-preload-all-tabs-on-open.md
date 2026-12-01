@@ -13,7 +13,7 @@ A tab was preloaded only after hover, press or focus, so a click with no warning
 - Rejected: fetching all tabs at once (a burst of renders); a longer keep time (the laptop helper reports sends without going through this tab).
 
 ## Files touched
-- `assets/js/preload.js`, `inbox/tests/test_preload_tabs.py`, `docs/INDEX.md`, `docs/architecture/overview.md`, `docs/testing/strategy.md`
+- `assets/js/preload.js`, `inbox/tests/test_preload_tabs.py`, `inbox/tests/test_page_transitions.py` (turns the open-time preload off: its slow-page test needs an un-preloaded tab), `docs/INDEX.md`, `docs/architecture/overview.md`, `docs/testing/strategy.md`
 
 ## Verification
 - `node --check assets/js/preload.js`: OK.

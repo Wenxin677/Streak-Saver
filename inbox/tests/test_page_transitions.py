@@ -65,6 +65,9 @@ class PageTransitionTests(StaticLiveServerTestCase):
                 raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
             try:
                 context = browser.new_context(**context_options)
+                # These tests drive pages that have not been preloaded; the
+                # background preload of every tab on open has its own test.
+                context.add_init_script("window.requestIdleCallback = () => 0")
                 context.add_cookies(
                     [
                         {
