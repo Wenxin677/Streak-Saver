@@ -45,6 +45,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-02-streak-card-ring-and-day-count.md](changes/2026/2026-12-02-streak-card-ring-and-day-count.md): Streaks cards show the state as a ring around the avatar (orange to send, green sent, dashed grey waiting or paused) and the day count on a chip, with one short state word.
 - [changes/2026/2026-12-02-recheck-missing-chat-on-send.md](changes/2026/2026-12-02-recheck-missing-chat-on-send.md): Send now reloads TikTok's Messages page and looks once more for a chat it could not find before reporting it missing (helper version 23).
 - [changes/2026/2026-12-02-hide-chats-gone-from-tiktok.md](changes/2026/2026-12-02-hide-chats-gone-from-tiktok.md): chats a read no longer lists are hidden (no streak: first miss; streak: second miss in a row) and come back when listed again (migration `inbox/0011`).
 - [changes/2026/2026-11-27-nyro-incubator-pod.md](changes/2026/2026-11-27-nyro-incubator-pod.md): Nyro sleeps standing in a capsule incubator (after the Pokémon GO Egg Incubator) with a glass door that opens as it walks in and closes once it sleeps, dark instead of lit; the bed is gone; more things in the room.
