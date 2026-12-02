@@ -19,8 +19,9 @@ The dashboard's "Changed" card (a contact changed their name or picture) stayed 
 
 ## Verification
 - ruff: clean.
-- Django tests `inbox.tests.test_change_toasts`, `inbox.tests.test_change_notices`, `streaks.tests.test_views`: 74 tests, OK (real Chromium).
-- Full suite: 693 tests, one timing flake in a preload test that passes alone and with the preload, transitions and pop-up browser tests re-run together; CI runs the full suite on the pull request
+- `inbox.tests.test_change_toasts` (5 real-Chromium tests) passes normally and three times in a row with the CPU saturated. Its first CI run failed: Playwright acted after the 4 s timer had already ended on a slow runner. Fixed by `data-change-life` on `<body>` (milliseconds, default 4000), which the tests set to hold a pop-up open or shorten it, by returning from `goto` at `domcontentloaded`, and by dispatching the hover in the page.
+- `inbox.tests.test_change_notices`, `streaks.tests.test_views`: OK.
+- Full local suite: 693 tests, one timing flake in a preload test that passes alone; the pull request's CI runs the full suite.
 - Not verified: Safari, Firefox, a real phone, the live Render site.
 
 ## Follow-ups

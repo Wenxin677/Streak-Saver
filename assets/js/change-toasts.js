@@ -44,7 +44,9 @@
   // The timer is plain JS, not the bar's animation, so it keeps its length when
   // the device asks for reduced motion. Hover or keyboard focus pauses it.
   function countdown(toast, form) {
-    let left = LIFE_MS;
+    // data-change-life (milliseconds) on <body> lets the browser tests hold a
+    // pop-up open, or shorten it, without racing a slow machine.
+    let left = Number(document.body.dataset.changeLife) || LIFE_MS;
     let started = 0;
     let timer = 0;
     const run = () => {

@@ -39,7 +39,7 @@ class ChangeToastTests(StaticLiveServerTestCase):
         self.session = self.client.cookies[settings.SESSION_COOKIE_NAME].value
         self.home = self.live_server_url + reverse("home")
 
-    def _open(self, browser, reduced_motion=False):
+    def _open(self, browser, reduced_motion=False, life=600000, init_script=""):
         context = browser.new_context(
             reduced_motion="reduce" if reduced_motion else "no-preference"
         )
@@ -52,10 +52,20 @@ class ChangeToastTests(StaticLiveServerTestCase):
                 }
             ]
         )
+        # How long a pop-up stays (ms), read by change-toasts.js. A test that
+        # acts on a pop-up holds it open so a slow runner cannot outlast it.
+        context.add_init_script(
+            "document.addEventListener('DOMContentLoaded', () => {"
+            f" document.body.dataset.changeLife = '{life}'; }});"
+        )
+        if init_script:
+            context.add_init_script(init_script)
         page = context.new_page()
         self.errors = []
         page.on("pageerror", lambda exc: self.errors.append(str(exc)))
-        page.goto(self.home)
+        # Back as soon as the page script has run: the pop-up's 4 s timer starts
+        # then, and a slow runner waiting for the full load would outlast it.
+        page.goto(self.home, wait_until="domcontentloaded")
         return page
 
     def _run(self, check):
@@ -78,12 +88,10 @@ class ChangeToastTests(StaticLiveServerTestCase):
 
     def test_a_change_pops_up_and_leaves_by_itself(self):
         def check(browser):
-            page = self._open(browser)
+            page = self._open(browser, life=1500)
             toast = page.locator(".change-toast")
-            toast.wait_for(state="visible")
-            self.assertIn("changed their picture", toast.inner_text())
-            self.assertEqual(page.locator("main .rename-ask").count(), 0)
-            toast.wait_for(state="detached", timeout=9000)
+            toast.wait_for(state="attached")
+            toast.wait_for(state="detached", timeout=15000)
             self.assertEqual(self.errors, [])
 
         self._run(check)
@@ -99,28 +107,41 @@ class ChangeToastTests(StaticLiveServerTestCase):
         self._run(check)
         self.assertEqual(self._changed_left(), 0)
 
-    def test_a_hovered_pop_up_stays_and_is_not_dismissed(self):
+    def test_a_hovered_pop_up_stays_until_the_pointer_leaves(self):
+        # The pointer is "over" it from the moment it appears (dispatched in the
+        # page, so a slow runner cannot be late), the way a real hover pauses it.
+        enter = (
+            "new MutationObserver(() => document.querySelectorAll('.change-toast')"
+            ".forEach((t) => { if (!t._over) { t._over = 1;"
+            " t.dispatchEvent(new PointerEvent('pointerenter')); } }))"
+            ".observe(document, { childList: true, subtree: true });"
+        )
+
         def check(browser):
-            page = self._open(browser)
+            page = self._open(browser, life=1500, init_script=enter)
             toast = page.locator(".change-toast")
-            toast.wait_for(state="visible")
-            toast.hover(force=True)
-            page.wait_for_timeout(5000)
+            toast.wait_for(state="attached")
+            self.assertIn("changed their picture", toast.inner_text())
+            self.assertEqual(page.locator("main .rename-ask").count(), 0)
+            page.wait_for_timeout(4000)  # well past its 1.5 s
             self.assertTrue(toast.is_visible())
+            self.assertFalse(toast.evaluate("t => t.classList.contains('leaving')"))
+            toast.evaluate("t => t.dispatchEvent(new PointerEvent('pointerleave'))")
+            toast.wait_for(state="detached", timeout=15000)
 
         self._run(check)
-        self.assertEqual(self._changed_left(), 1)
+        self.assertEqual(self._changed_left(), 0)
 
     def test_it_still_leaves_with_reduced_motion(self):
         def check(browser):
-            page = self._open(browser, reduced_motion=True)
+            page = self._open(browser, reduced_motion=True, life=6000)
             toast = page.locator(".change-toast")
-            toast.wait_for(state="visible")
+            toast.wait_for(state="attached")
             # The site-wide reduced-motion rule shortens CSS animations to
             # nothing; the pop-up must still stay long enough to read.
             page.wait_for_timeout(2000)
             self.assertTrue(toast.is_visible())
-            toast.wait_for(state="detached", timeout=9000)
+            toast.wait_for(state="detached", timeout=15000)
 
         self._run(check)
         self.assertEqual(self._changed_left(), 0)
@@ -128,9 +149,10 @@ class ChangeToastTests(StaticLiveServerTestCase):
     def test_a_tab_round_trip_does_not_pop_the_same_notice_twice(self):
         def check(browser):
             page = self._open(browser)
-            page.locator(".change-toast").wait_for(state="visible")
-            # Hold it on screen so the round trip cannot outlast the timer.
-            page.locator(".change-toast").hover(force=True)
+            page.locator(".change-toast").wait_for(state="attached")
+            # Keyboard focus pauses its timer, so a slow round trip cannot
+            # outlast it (a click on the tab bar does not take the focus away).
+            page.focus(".change-toast .toast-close")
             # Leave and return while the pop-up is still counting down.
             page.click('nav a[data-section="inbox"]')
             page.wait_for_url("**/inbox/**")
