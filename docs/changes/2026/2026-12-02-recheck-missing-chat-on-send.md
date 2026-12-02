@@ -6,7 +6,7 @@
 ## Problem
 When Send now did not find a streak chat, it reported the chat as "Chat not found" after one sweep of the inbox (two when something else was sent). TikTok's list can be stale or half drawn, so a chat that was there could be given up on.
 
-## Fix (helper version 23)
+## Fix (helper version 24)
 `send_loop` in `laptop/sender.py` takes an optional `reload` callable. When the passes are over and chats are still missing (never met in a sweep that reached the end of the list), there is no problem and no stop, it calls `reload()` and runs one more full sweep from the top with fresh state, looking only for those chats. Found chats are sent to and leave `failed` and `missing`; the others stay in both, as before. A stop or problem during the re-check reports no chat as missing (they are only failed). If the reload itself fails, the chats stay missing.
 `send_chats` passes a closure that goes to TikTok's Messages page again (`domcontentloaded`, 45 s) and waits for the chat rows. The result shape is unchanged.
 
