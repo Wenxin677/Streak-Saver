@@ -1,16 +1,16 @@
-# Streak cards: state ring and day count
+# Streak cards: state ring
 - Date: 2026-12-02
 - Type: feature
 - Related: [dashboard notices](2026-11-27-dashboard-shows-new-renamed-missing-chats.md)
 
 ## Problem
-- A chat card on the Streaks page showed a flame, the name and grey text ("Not sent today"). The day count was not shown anywhere on it, and the state was easy to miss in a long list.
+- A chat card on the Streaks page showed a flame, the name and grey text ("Not sent today"). The state was easy to miss in a long list.
 
 ## Approach
 - The avatar sits in a ring that carries the state: orange to send, green sent today, dashed grey when paused or waiting for a reply. A chat with no streak has no ring.
-- A dark chip on the lower edge of the ring holds the flame and the day count (`streak_days`). The flame is an outline while a reply is owed, as before.
+- No day count is shown on the card (the owner does not want it). The flame is gone with the chip; a chat that owes a reply has the hint "They sent something. Reply to light it up." as the ring's tooltip.
 - The state is one short word under the name: To send, Sent (with a tick), Reply, Paused, No streak.
-- Screen readers still get the full sentence ("Not sent today", "Sent today", "Waiting for your reply", "Paused") in a visually hidden span, and the chip has an aria-label ("42 day streak"). The wording tests keep passing for that reason.
+- Screen readers still get the full sentence ("Not sent today", "Sent today", "Waiting for your reply", "Paused") in a visually hidden span,. The wording tests keep passing for that reason.
 - Flat surfaces only, using the existing tokens, so the dark theme follows without extra rules.
 
 ## Files touched

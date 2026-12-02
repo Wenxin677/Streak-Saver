@@ -200,17 +200,17 @@ class ShowsStateTests(TestCase):
             **fields,
         )
 
-    def test_waiting_chat_has_a_grey_flame(self):
+    def test_waiting_chat_has_a_dashed_grey_ring(self):
         self.make(awaiting_reply=True)
         page = self.client.get(reverse("inbox:inbox"))
-        self.assertContains(page, 'class="flame dim"')
+        self.assertContains(page, 'class="ring dim"')
         self.assertContains(page, "Waiting for your reply")
 
-    def test_answered_chat_has_a_lit_flame(self):
+    def test_answered_chat_has_an_orange_ring(self):
         self.make()
         page = self.client.get(reverse("inbox:inbox"))
-        self.assertContains(page, 'class="flame"')
-        self.assertNotContains(page, "flame dim")
+        self.assertContains(page, 'class="ring todo"')
+        self.assertNotContains(page, "ring dim")
 
     def test_group_chat_is_tagged(self):
         self.make(is_group=True)
