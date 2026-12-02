@@ -335,6 +335,22 @@ p a:hover, .help a:hover, .lead a:hover, .sub a:hover { text-decoration-thicknes
 .toast-close { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: inherit; opacity: .75; transition: opacity var(--dur-micro) ease; }
 .toast-close:hover, .toast-close:focus-visible { opacity: 1; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-12px); } }
+/* A change notice: springs in from the right, counts down along its bottom edge
+   (paused while hovered), then fades out and folds away so the ones below glide up. */
+.change-toast { position: relative; overflow: hidden; padding-bottom: 14px; animation: change-in 520ms cubic-bezier(.22, 1.2, .36, 1) both; transition: opacity 360ms ease, transform 460ms cubic-bezier(.4, 0, .6, 1), height 460ms cubic-bezier(.4, 0, .2, 1) 60ms, padding 460ms cubic-bezier(.4, 0, .2, 1) 60ms, margin 460ms cubic-bezier(.4, 0, .2, 1) 60ms, box-shadow 200ms ease; }
+.change-toast .toast-dot { animation: change-dot 480ms 160ms cubic-bezier(.34, 1.56, .64, 1) both; }
+.change-toast .toast-text { animation: change-text 360ms 120ms ease-out both; }
+.change-toast.leaving { opacity: 0; transform: translateX(40px) scale(.96); height: 0 !important; padding-top: 0; padding-bottom: 0; margin-bottom: -8px; }
+.toast-bar { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; background: var(--inv-ok); opacity: .6; transform-origin: left; animation: toast-count 4s linear forwards; }
+.change-toast:hover .toast-bar, .change-toast:focus-within .toast-bar { animation-play-state: paused; }
+@keyframes change-in { from { opacity: 0; transform: translateX(48px) scale(.96); } }
+@keyframes change-dot { from { transform: scale(0); } }
+@keyframes change-text { from { opacity: 0; transform: translateX(8px); } }
+@keyframes toast-count { to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .change-toast, .change-toast .toast-dot, .change-toast .toast-text { animation: none; transition: none; }
+  .change-toast .toast-bar { display: none; }
+}
 
 /* ---- Forms: styles Django's own form markup ---- */
 .form > div + div, .form > div + p, .form > p + div { margin-top: 16px; }
