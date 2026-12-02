@@ -151,6 +151,29 @@ def reaches_the_end():
     return [mock.patch.object(sender, "FIND_STALL", 30)]
 
 
+# A short list; the chat "ghost" is added to the top only when addGhost runs.
+GHOST_PAGE = """
+<div data-e2e="chat-list" id="list" style="height:200px;overflow:auto">
+  <div data-e2e="chat-list-item"><a href="/@user3">x</a>
+    <span data-e2e="chat-nickname">U3</span></div>
+</div>
+<div data-e2e="message-input-area"><div contenteditable="true"></div></div>
+<script>
+  window.log = [];
+  const list = document.getElementById('list');
+  list.children[0].onclick = () => { window.log.push('user3'); };
+  window.addGhost = () => {
+    const d = document.createElement('div');
+    d.setAttribute('data-e2e', 'chat-list-item');
+    d.innerHTML = '<a href="/@ghost">x</a>'
+      + '<span data-e2e="chat-nickname">G</span>';
+    d.onclick = () => { window.log.push('ghost'); };
+    list.prepend(d);
+  };
+</script>
+"""
+
+
 # A list that draws only the rows near the scroll position, as TikTok's does.
 # Sending to user30 moves user39 (further down, not yet met) to the top.
 JUMP_PAGE = """
@@ -199,6 +222,7 @@ class PassDownTests(unittest.TestCase):
         flaky=False,
         extra_patches=(),
         waits=None,
+        reload=None,
     ):
         from playwright.sync_api import sync_playwright
 
@@ -273,7 +297,14 @@ class PassDownTests(unittest.TestCase):
                         patch.start()
                     try:
                         sender.send_loop(
-                            page, sel, handles, True, should_stop, True, out
+                            page,
+                            sel,
+                            handles,
+                            True,
+                            should_stop,
+                            True,
+                            out,
+                            reload=(lambda: reload(page)) if reload else None,
                         )
                     finally:
                         mock.patch.stopall()
@@ -327,27 +358,106 @@ class PassDownTests(unittest.TestCase):
         )
         self.assertEqual(clicked, ["user30"])
         self.assertEqual((out["failed"], out["missing"]), (["@nobody"], ["@nobody"]))
-        # at most one extra pass hunting for the missing chat, then it is given up
-        self.assertEqual(calls["top"], 2)
-        self.assertLessEqual(calls["step"], 120)
+        # one extra pass hunting for the missing chat, then one more after a
+        # reload, then it is given up
+        self.assertEqual(calls["top"], 3)
+        self.assertLessEqual(calls["step"], 180)
 
-    def test_a_chat_that_is_never_found_costs_one_sweep_when_nothing_else_is_sent(
+    def test_a_chat_that_is_never_found_costs_two_sweeps_when_nothing_else_is_sent(
         self,
     ):
         out, _, calls = self.run_loop(
             ["@nobody", "@ghost"], extra_patches=reaches_the_end()
         )
         self.assertEqual(sorted(out["missing"]), ["@ghost", "@nobody"])
-        self.assertEqual(calls["top"], 1)
-        self.assertLessEqual(calls["step"], 80)
+        self.assertEqual(calls["top"], 2)  # the sweep and the re-check
+        self.assertLessEqual(calls["step"], 160)
 
-    def test_a_chat_never_found_costs_at_most_two_sweeps_when_others_are_sent(self):
+    def test_a_chat_never_found_costs_at_most_three_sweeps_when_others_are_sent(self):
         out, _, calls = self.run_loop(
             ["@nobody", "@user30"], extra_patches=reaches_the_end()
         )
         self.assertEqual((out["failed"], out["missing"]), (["@nobody"], ["@nobody"]))
+        self.assertEqual(calls["top"], 3)
+        self.assertLessEqual(calls["step"], 180)
+
+    def test_a_chat_found_after_the_reload_is_sent(self):
+        reloads = []
+
+        def reload(page):
+            reloads.append(1)
+            page.evaluate("window.addGhost()")  # the chat shows up only now
+
+        out, clicked, calls = self.run_loop(
+            ["@ghost", "@user3"],
+            html=GHOST_PAGE,
+            reload=reload,
+            extra_patches=reaches_the_end(),
+        )
+        self.assertEqual(len(reloads), 1)
+        self.assertEqual(clicked, ["user3", "ghost"])
+        self.assertEqual(sorted(out["sent"]), ["@ghost", "@user3"])
+        self.assertEqual((out["failed"], out["missing"]), ([], []))
+
+    def test_a_chat_still_missing_after_the_reload_is_missing_and_failed(self):
+        reloads = []
+        out, _, calls = self.run_loop(
+            ["@nobody"],
+            reload=lambda page: reloads.append(1),
+            extra_patches=reaches_the_end(),
+        )
+        self.assertEqual(len(reloads), 1)
+        self.assertEqual((out["failed"], out["missing"]), (["@nobody"], ["@nobody"]))
         self.assertEqual(calls["top"], 2)
-        self.assertLessEqual(calls["step"], 120)
+
+    def test_a_reload_that_fails_still_reports_the_chat_missing(self):
+        from playwright.sync_api import Error as PlaywrightError
+
+        def reload(page):
+            raise PlaywrightError("closed")
+
+        out, _, calls = self.run_loop(
+            ["@nobody"], reload=reload, extra_patches=reaches_the_end()
+        )
+        self.assertEqual((out["failed"], out["missing"]), (["@nobody"], ["@nobody"]))
+        self.assertEqual(calls["top"], 1)
+
+    def test_no_reload_when_a_stop_happened(self):
+        reloads = []
+        out, _, _ = self.run_loop(
+            ["Zed", "@nobody"], stop_after=1, reload=lambda page: reloads.append(1)
+        )
+        self.assertIn("Stopped", out["problem"])
+        self.assertEqual((reloads, out.get("missing", [])), ([], []))
+
+    def test_no_reload_when_a_problem_ended_the_run(self):
+        reloads = []
+        n = sender.MAX_FAILS_IN_A_ROW
+        handles = [f"@user{i}" for i in range(n + 1)] + ["@nobody"]
+        out, _, _ = self.run_loop(
+            handles, fail_after=0, reload=lambda page: reloads.append(1)
+        )
+        self.assertTrue(out["problem"])
+        self.assertEqual((reloads, out.get("missing", [])), ([], []))
+
+    def test_no_reload_when_nothing_is_missing(self):
+        reloads = []
+        out, _, calls = self.run_loop(
+            ["@user3"],
+            reload=lambda page: reloads.append(1),
+            extra_patches=reaches_the_end(),
+        )
+        self.assertEqual((reloads, out["sent"], out["missing"]), ([], ["@user3"], []))
+        self.assertEqual(calls["top"], 1)
+
+    def test_a_stop_during_the_recheck_reports_no_missing(self):
+        out, _, _ = self.run_loop(
+            ["@nobody", "@user3"],
+            stop_after=2,
+            reload=lambda page: page.evaluate("window.log.push('x')"),
+            extra_patches=reaches_the_end(),
+        )
+        self.assertEqual(out.get("missing", []), [])
 
     def test_a_chat_that_moves_to_the_top_during_the_sweep_is_found_next_pass(self):
         out, clicked, calls = self.run_loop(["@user30", "@user39"], html=JUMP_PAGE)
@@ -368,7 +478,8 @@ class PassDownTests(unittest.TestCase):
             ["@user3", "@nobody"], flaky=True, extra_patches=reaches_the_end()
         )
         self.assertEqual((out["sent"], out["missing"]), (["@user3"], ["@nobody"]))
-        self.assertEqual(calls["top"], 2)  # the retry of @user3 only
+        # the retry of @user3, then the re-check for @nobody
+        self.assertEqual(calls["top"], 3)
 
     def test_a_chat_that_failed_twice_is_not_missing(self):
         out, _, _ = self.run_loop(["@user3"], fail_after=0)
@@ -637,7 +748,7 @@ class PartialResultTests(unittest.TestCase):
             )
 
     def test_the_window_closes_once_every_chat_is_sent(self):
-        def loop(page, sel, handles, dry, stop, emoji, out):
+        def loop(page, sel, handles, dry, stop, emoji, out, reload=None):
             out["sent"].extend(handles)
 
         out = self.send(loop, background=True)
@@ -647,6 +758,18 @@ class PartialResultTests(unittest.TestCase):
         )
         self.assertTrue(self.closed)
         self.assertTrue(self.launched_in_background)
+
+    def test_send_chats_gives_the_loop_a_reload_that_reloads_the_messages_page(self):
+        seen = {}
+
+        def loop(page, sel, handles, dry, stop, emoji, out, reload=None):
+            seen["reload"] = reload
+            reload()
+
+        wait = mock.MagicMock()
+        self.send(loop, wait=wait)
+        self.assertTrue(callable(seen["reload"]))
+        self.assertEqual(wait.call_count, 2)  # first load, then the reload
 
     def test_a_signed_out_background_window_ends_the_run_and_closes(self):
         def wait(page, context, sel, should_stop, say):
@@ -663,7 +786,7 @@ class PartialResultTests(unittest.TestCase):
         def wait(page, context, sel, should_stop, say):
             say("login")  # no rows yet, but the login is there
 
-        def loop(page, sel, handles, dry, stop, emoji, out):
+        def loop(page, sel, handles, dry, stop, emoji, out, reload=None):
             out["sent"].extend(handles)
 
         out = self.send(loop, wait=wait, background=True, signed_in=True)
@@ -673,7 +796,7 @@ class PartialResultTests(unittest.TestCase):
         def wait(page, context, sel, should_stop, say):
             say("login")
 
-        def loop(page, sel, handles, dry, stop, emoji, out):
+        def loop(page, sel, handles, dry, stop, emoji, out, reload=None):
             out["sent"].extend(handles)
 
         out = self.send(loop, wait=wait, background=False, signed_in=False)
@@ -681,7 +804,7 @@ class PartialResultTests(unittest.TestCase):
         self.assertFalse(self.launched_in_background)
 
     def test_a_crash_after_some_sends_keeps_them(self):
-        def loop(page, sel, handles, dry, stop, emoji, out):
+        def loop(page, sel, handles, dry, stop, emoji, out, reload=None):
             out["sent"].append("a")
             raise RuntimeError("boom")
 
@@ -693,7 +816,7 @@ class PartialResultTests(unittest.TestCase):
     def test_a_closed_window_after_some_sends_keeps_them(self):
         from playwright.sync_api import Error as PlaywrightError
 
-        def loop(page, sel, handles, dry, stop, emoji, out):
+        def loop(page, sel, handles, dry, stop, emoji, out, reload=None):
             out["sent"].append("a")
             raise PlaywrightError("closed")
 
@@ -704,7 +827,7 @@ class PartialResultTests(unittest.TestCase):
     def test_a_closed_window_before_any_send_is_an_error(self):
         from playwright.sync_api import Error as PlaywrightError
 
-        def loop(page, sel, handles, dry, stop, emoji, out):
+        def loop(page, sel, handles, dry, stop, emoji, out, reload=None):
             raise PlaywrightError("closed")
 
         with self.assertRaises(scan.ScanError):

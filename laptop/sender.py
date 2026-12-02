@@ -339,19 +339,8 @@ def sweep(page, sel, wanted, dry_run, should_stop, emoji_only, out, state):
             return
 
 
-def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
-    """Send to every handle in one pass down the inbox, filling `out`.
-
-    The chats are not looked up one by one: the inbox is read from the top and a
-    chat is sent to the moment it is met, so the cost is one trip down the list,
-    not one per chat. Ends early on Stop, after MAX_FAILS_IN_A_ROW failures in a
-    row, or when the list ends. Chats never met are reported as failed (they are
-    not in the inbox) and, once a pass has read the list to its real end (two
-    passes if something else was sent, as a chat can jump to the top), also in
-    out["missing"] (a subset of "failed"); chats not tried because the run
-    stopped are left out."""
-    wanted = set(handles)
-    state = {
+def new_state():
+    return {
         "in_a_row": 0,
         "tried": 0,
         "patient": True,
@@ -363,6 +352,29 @@ def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
         "ended": False,
         "hunted": set(),
     }
+
+
+def send_loop(
+    page, sel, handles, dry_run, should_stop, emoji_only, out, *, reload=None
+):
+    """Send to every handle in one pass down the inbox, filling `out`.
+
+    The chats are not looked up one by one: the inbox is read from the top and a
+    chat is sent to the moment it is met, so the cost is one trip down the list,
+    not one per chat. Ends early on Stop, after MAX_FAILS_IN_A_ROW failures in a
+    row, or when the list ends. Chats never met are reported as failed (they are
+    not in the inbox) and, once a pass has read the list to its real end (two
+    passes if something else was sent, as a chat can jump to the top), also in
+    out["missing"] (a subset of "failed"); chats not tried because the run
+    stopped are left out.
+
+    Before chats are given up as missing, `reload()` (when given) reloads the
+    Messages page and one more full sweep looks for them; those found are sent
+    to. A stop or problem during that sweep reports no chat as missing."""
+    from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
+
+    wanted = set(handles)
+    state = new_state()
     lost = set()  # not met in sweeps that reached the real end of the list
     for _ in range(MAX_PASSES):
         tried = state["tried"]
@@ -390,6 +402,29 @@ def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
             wanted |= retry
         if not wanted or state["tried"] == tried:
             break
+    gone = {h for h in lost if h not in state["met"]}
+    if gone and not out["problem"] and not should_stop():
+        ready = True
+        if reload is not None:
+            try:
+                reload()
+            except PlaywrightError, scan.ScanError:
+                ready = False  # the page would not reload: keep what we know
+        if ready:
+            again = new_state()
+            looking = set(gone)
+            sweep(page, sel, looking, dry_run, should_stop, emoji_only, out, again)
+            state["met"] |= again["met"]
+            wanted -= again["met"]
+            wanted |= again["later"]  # found, but the send failed
+            lost -= again["met"]
+            if looking and (out["problem"] or not again["ended"]):
+                # not a full look: these are failed, but not known to be missing
+                wanted |= looking
+                lost -= looking
+            if out["problem"]:
+                out["failed"].extend(h for h in handles if h in wanted or h in lost)
+                return
     out["failed"].extend(h for h in handles if h in wanted or h in lost)
     out.setdefault("missing", [])
     out["missing"].extend(h for h in handles if h in lost and h not in state["met"])
@@ -442,7 +477,16 @@ def send_chats(
             page.set_default_timeout(STEP_TIMEOUT_MS)
             page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000)
             scan.wait_for_chats(page, context, sel, should_stop, say)
-            send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out)
+
+            def reload():
+                page.goto(
+                    sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000
+                )
+                scan.wait_for_chats(page, context, sel, should_stop, say)
+
+            send_loop(
+                page, sel, handles, dry_run, should_stop, emoji_only, out, reload=reload
+            )
         except PlaywrightError as exc:
             if not (out["sent"] or out["emoji"] or out["failed"]):
                 raise scan.ScanError(
