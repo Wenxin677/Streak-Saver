@@ -206,7 +206,9 @@ class RenameViewTests(TestCase):
         self.client.post(url)
         self.assertEqual(self.client.post(url).status_code, 302)
         self.assertEqual(
-            self.client.post(reverse("inbox:dismiss_rename", args=[self.new.pk])).status_code,
+            self.client.post(
+                reverse("inbox:dismiss_rename", args=[self.new.pk])
+            ).status_code,
             302,
         )
 

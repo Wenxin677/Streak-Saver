@@ -160,7 +160,9 @@ def mark_streak(request, pk):
 def _stale_suggestion(request):
     """The suggestion is gone (already merged, dismissed or refreshed by a newer
     read, e.g. a stale page or a double click): go back to the list, not a 404."""
-    messages.info(request, "That suggestion is no longer there. The list is up to date.")
+    messages.info(
+        request, "That suggestion is no longer there. The list is up to date."
+    )
     return _back_to_list(request)
 
 
