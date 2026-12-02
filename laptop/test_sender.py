@@ -431,7 +431,7 @@ class PassDownTests(unittest.TestCase):
         out, _, _ = self.run_loop(["@nobody"], extra_patches=[not_at_the_end])
         self.assertEqual((out["failed"], out["missing"]), (["@nobody"], []))
 
-    def test_a_missing_chat_does_not_stop_a_failed_chat_from_a_second_pass(self):
+    def test_a_missing_chat_does_not_stop_a_failed_chat_from_being_tried_again(self):
         out, _, calls = self.run_loop(
             ["@user3", "@nobody"], flaky=True, extra_patches=reaches_the_end()
         )
@@ -478,6 +478,31 @@ class PassDownTests(unittest.TestCase):
     def test_a_chat_that_fails_twice_is_reported_failed(self):
         out, _, _ = self.run_loop(["@user3"], fail_after=0)
         self.assertEqual((out["sent"], out["failed"]), ([], ["@user3"]))
+
+    def test_a_chat_that_failed_once_and_moved_out_of_sight_is_found_at_the_top(self):
+        # user30 fails once; while the pause runs it jumps to the top of the list,
+        # so it is no longer on screen for its second try. It gets one look at the
+        # top rows instead of being given up.
+        moved = []
+
+        def jumps_to_the_top(page, ms):
+            if ms == 1234 and not moved:
+                moved.append(1)
+                page.evaluate(
+                    "order = [30, ...order.filter((n) => n !== 30)]; render();"
+                )
+
+        out, clicked, _ = self.run_loop(
+            ["@user30"],
+            html=JUMP_PAGE,
+            flaky=True,
+            on_wait=jumps_to_the_top,
+            extra_patches=reaches_the_end()
+            + [mock.patch.object(sender, "PAUSE_MS", 1234)],
+        )
+        self.assertEqual(
+            (out["sent"], out["failed"], out["missing"]), (["@user30"], [], [])
+        )
 
     def test_a_retry_finds_the_same_name_chat_again(self):
         # Ann (picture a) fails once and is tried again at once (still the row for

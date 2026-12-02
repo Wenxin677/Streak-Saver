@@ -371,8 +371,8 @@ def sweep(
                 state["in_a_row"] += 1
                 if state["in_a_row"] >= MAX_FAILS_IN_A_ROW:
                     out["problem"] = (
-                        f"Stopped after {state['in_a_row']} chats in a row could "
-                        "not be sent. The chats not tried are still to send."
+                        f"Stopped after {state['in_a_row']} tries in a row failed. "
+                        "The chats not tried are still to send."
                     )
             else:
                 state["in_a_row"] = 0
@@ -441,18 +441,21 @@ def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
             )
             return
         if hunting:
-            unmet = {h for h in wanted if h not in state["met"]}
-            lost |= unmet
-            wanted -= unmet
+            # Looked at the top rows; whatever is still wanted is lost (it is
+            # "missing" only if it was never met, see below).
+            lost |= wanted
+            wanted = set()
         elif state["ended"]:
             # The whole list was read and these chats are not in it. A chat may
             # have jumped to the top while the sweep was sending lower down, so a
-            # never-met chat gets one more look at the top rows, and only if this
-            # pass sent something. After that it is lost (missing).
+            # never-met chat, or one that failed once and then moved out of sight,
+            # gets one more look at the top rows, and only if this pass tried
+            # something. After that it is lost (missing if never met).
             sent_now = state["tried"] != tried
             keep = set()
             for h in wanted:
-                if sent_now and h not in state["met"] and h not in state["hunted"]:
+                unseen = h not in state["met"] or h in state["retried"]
+                if sent_now and unseen and h not in state["hunted"]:
                     state["hunted"].add(h)
                     keep.add(h)
                 else:
