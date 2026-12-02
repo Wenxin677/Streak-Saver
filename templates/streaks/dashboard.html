@@ -114,18 +114,26 @@
       {% endif %}
 
       {% if account.linked and changed_chats %}
-        <section class="next rise" aria-labelledby="changed-h">
-          <h2 id="changed-h" class="sec">Changed</h2>
+        {# Shown as pop-ups by change-toasts.js; each one is dismissed on the server when it closes. #}
+        <div hidden data-change-notices>
           {% for chat in changed_chats %}
-            <div>
-              <p class="rename-ask">{% if chat.renamed_from %}<b>{{ chat.renamed_from }}</b> is now <b>{{ chat.name }}</b>.{% else %}<b>{{ chat.name }}</b> changed their picture.{% endif %}</p>
-              <div class="rename-actions">
-                <form method="post" action="{% url 'inbox:dismiss_change' chat.pk %}">{% csrf_token %}<input type="hidden" name="back" value="home"><button type="submit" class="btn sm line" aria-label="Dismiss: {{ chat.name }} changed">Dismiss</button></form>
-              </div>
-            </div>
+            <form method="post" action="{% url 'inbox:dismiss_change' chat.pk %}" data-change>{% csrf_token %}<input type="hidden" name="back" value="home"><span data-msg>{% if chat.renamed_from %}<b>{{ chat.renamed_from }}</b> is now <b>{{ chat.name }}</b>.{% else %}<b>{{ chat.name }}</b> changed their picture.{% endif %}</span></form>
           {% endfor %}
-          {% if changed_more %}<a class="more" href="{% url 'inbox:inbox' %}?tab=all">{{ changed_more }} more changed</a>{% endif %}
-        </section>
+          {% if changed_more %}<div data-change><span data-msg><a class="toast-link" href="{% url 'inbox:inbox' %}?tab=all">{{ changed_more }} more changed</a></span></div>{% endif %}
+        </div>
+        <noscript>
+          <section class="next" aria-labelledby="changed-h">
+            <h2 id="changed-h" class="sec">Changed</h2>
+            {% for chat in changed_chats %}
+              <div>
+                <p class="rename-ask">{% if chat.renamed_from %}<b>{{ chat.renamed_from }}</b> is now <b>{{ chat.name }}</b>.{% else %}<b>{{ chat.name }}</b> changed their picture.{% endif %}</p>
+                <div class="rename-actions">
+                  <form method="post" action="{% url 'inbox:dismiss_change' chat.pk %}">{% csrf_token %}<input type="hidden" name="back" value="home"><button type="submit" class="btn sm line">Dismiss</button></form>
+                </div>
+              </div>
+            {% endfor %}
+          </section>
+        </noscript>
       {% endif %}
 
       {% if account.linked and new_chats %}
