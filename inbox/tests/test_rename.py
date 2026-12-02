@@ -201,12 +201,21 @@ class RenameViewTests(TestCase):
         )
         self.assertEqual(Conversation.objects.count(), 3)
 
-    def test_another_users_suggestion_is_a_404_and_get_is_refused(self):
+    def test_a_gone_suggestion_goes_back_to_the_list_not_a_404(self):
+        url = reverse("inbox:confirm_rename", args=[self.new.pk])
+        self.client.post(url)
+        self.assertEqual(self.client.post(url).status_code, 302)
+        self.assertEqual(
+            self.client.post(reverse("inbox:dismiss_rename", args=[self.new.pk])).status_code,
+            302,
+        )
+
+    def test_another_users_suggestion_is_ignored_and_get_is_refused(self):
         make_account("bo")
         self.client.logout()
         self.client.login(username="bo", password=PASSWORD)
         url = reverse("inbox:confirm_rename", args=[self.new.pk])
-        self.assertEqual(self.client.post(url).status_code, 404)
+        self.assertEqual(self.client.post(url).status_code, 302)
         self.assertEqual(self.client.get(url).status_code, 405)
         self.assertTrue(Conversation.objects.filter(handle="Mia").exists())
 
