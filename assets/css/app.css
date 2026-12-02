@@ -240,8 +240,23 @@ p a:hover, .help a:hover, .lead a:hover, .sub a:hover { text-decoration-thicknes
 .icon-btn, .theme-toggle { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-sm); color: var(--ink-2); transition: background var(--dur-micro) ease, color var(--dur-micro) ease, transform var(--dur-press) var(--ease-out); }
 .icon-btn:hover, .theme-toggle:hover { background: var(--surface-2); color: var(--ink); }
 .icon-btn:active, .theme-toggle:active { transform: scale(.96); }
-.theme-toggle .icon-sun, .theme-toggle[data-mode="dark"] .icon-moon { display: none; }
-.theme-toggle[data-mode="dark"] .icon-sun { display: block; }
+/* The icon shows the mode a press switches to. The two glyphs sit on top of each
+   other and turn into one another; the turn only runs once theme.js has marked the
+   page ready, so a page that opens in dark does not play it on load. */
+.theme-icon { display: grid; flex: none; width: 18px; height: 18px; }
+.theme-icon svg { grid-area: 1 / 1; }
+.theme-icon .icon-sun { opacity: 0; transform: rotate(-90deg) scale(.4); }
+[data-mode="dark"] .theme-icon .icon-moon { opacity: 0; transform: rotate(90deg) scale(.4); }
+[data-mode="dark"] .theme-icon .icon-sun { opacity: 1; transform: none; }
+:root.theme-ready .theme-icon svg { transition: transform 350ms var(--ease-out), opacity 250ms ease; }
+/* A theme change while a view transition is available: the new theme grows as a
+   circle from the pressed toggle (theme.js drives the clip). The bar and the page
+   lose their names for that moment so they belong to the one root picture, and
+   the pressed toggle keeps its own layer so it stays crisp above the circle. */
+:root.vt-theme .side, :root.vt-theme .main { view-transition-name: none; }
+:root.vt-theme::view-transition-old(root), :root.vt-theme::view-transition-new(root),
+:root.vt-theme::view-transition-old(theme-toggle), :root.vt-theme::view-transition-new(theme-toggle) { animation: none; mix-blend-mode: normal; }
+.theme-toggle-active { view-transition-name: theme-toggle; }
 
 .main { position: relative; width: min(1440px, 100%); margin-inline: auto; padding: 8px 36px var(--pad); }
 /* A page that is slow to arrive: a thin bar runs along the top of the window and
@@ -657,12 +672,10 @@ button.acct-chip:disabled { opacity: .5; }
 .profile-foot .btn { min-height: 44px; }
 .profile-foot [data-theme-toggle] { margin-left: auto; }
 .profile-foot form { display: contents; }
-.profile-foot .icon-sun, .profile-foot [data-mode="dark"] .icon-moon { display: none; }
 .profile-foot .to-light, .profile-foot [data-mode="dark"] .to-dark { display: none; }
 .profile-foot [data-mode="dark"] .to-light { display: inline; }
 .profile-run .btn, .profile [data-card-busy] .btn { min-height: 44px; }
 .profile-close .card-close { min-width: 44px; min-height: 44px; }
-.profile-foot [data-mode="dark"] .icon-sun { display: block; }
 .profile [data-card-busy] { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .profile [data-card-busy][hidden] { display: none; }
 @media (max-width: 560px) {

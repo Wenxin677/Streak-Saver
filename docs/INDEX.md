@@ -45,6 +45,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-02-theme-circle-reveal.md](changes/2026/2026-12-02-theme-circle-reveal.md): the light / dark switch grows the new theme as a circle from the pressed toggle (instant with reduced motion or no view transitions), the sun and moon turn into each other, and the browser bar colour now follows the theme.
 - [changes/2026/2026-12-02-faster-chat-read.md](changes/2026/2026-12-02-faster-chat-read.md): the chat read moves on as soon as the list changes (not a flat 2.5 s), nudges a list stuck at its end, ends after 5 quiet rounds, re-checks loading names every 250 ms (helper version 23).
 - [changes/2026/2026-11-27-nyro-incubator-pod.md](changes/2026/2026-11-27-nyro-incubator-pod.md): Nyro sleeps standing in a capsule incubator (after the Pokémon GO Egg Incubator) with a glass door that opens as it walks in and closes once it sleeps, dark instead of lit; the bed is gone; more things in the room.
 - [changes/2026/2026-11-29-profile-card-streak-hero.md](changes/2026/2026-11-29-profile-card-streak-hero.md): the profile card leads with a flame and the live streak count, full-width Send now and Read chats, accounts as chips and a quiet footer.
