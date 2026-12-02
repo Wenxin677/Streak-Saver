@@ -157,13 +157,20 @@ def mark_streak(request, pk):
     return _back_to_list(request)
 
 
+def _stale_suggestion(request):
+    """The suggestion is gone (already merged, dismissed or refreshed by a newer
+    read, e.g. a stale page or a double click): go back to the list, not a 404."""
+    messages.info(request, "That suggestion is no longer there. The list is up to date.")
+    return _back_to_list(request)
+
+
 @require_POST
 @login_required
 def confirm_rename(request, pk):
     """The Merge button on "is this chat the same one renamed?"."""
     chat = services.confirm_rename(services.current_account(request), pk)
     if chat is None:
-        raise Http404
+        return _stale_suggestion(request)
     messages.success(request, f"{chat.name}: kept the streak and history.")
     return _back_to_list(request)
 
@@ -173,7 +180,7 @@ def confirm_rename(request, pk):
 def dismiss_rename(request, pk):
     """The Not the same button: it is a different chat."""
     if not services.dismiss_rename(services.current_account(request), pk):
-        raise Http404
+        return _stale_suggestion(request)
     return _back_to_list(request)
 
 
