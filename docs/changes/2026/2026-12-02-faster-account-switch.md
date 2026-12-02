@@ -31,3 +31,7 @@
 - The full test suite (only the three modules above were run).
 - A real Nyro helper, dark mode, a phone-width screen.
 - The pet appears up to about 0.6 s later after a switch.
+
+## Review follow-up
+- A code review found no major issues. The stored card now carries its account and time and is dropped when older than 30 s or for another account (then the card is fetched as before); the file header comment now says where the injected HTML comes from.
+- Known gap: the injected card fires no htmx settle events, so a Send now / Read chats label could lag one poll if a run was already going when the page loaded (switching is blocked while a run is busy). No test covers a failed switch, blocked storage or a stale stash.

@@ -1,8 +1,9 @@
 // The profile card: after its body loads it checks which account the page shows,
 // asks Nyro how it is, holds the account buttons while Nyro is busy, and reopens
 // the card after an account switch reloads the page.
-// Everything is written with textContent; the Nyro token is only read, never
-// shown, logged or written.
+// Everything is written with textContent, except the card the switch answer brings:
+// that is server-rendered, auto-escaped HTML from this same origin. The Nyro token
+// is only read, never shown, logged or written.
 (function () {
   "use strict";
   var TOKEN_KEY = "laptopHelperToken"; // the token Connect on Settings saves
@@ -23,14 +24,22 @@
     try { return window.sessionStorage.getItem(REOPEN_KEY) === "1"; } catch (e) { return false; }
   }
 
+  // The card is kept with the account it is for and the time, so a card that is old
+  // or for another account (a switch in another tab, a new sign-in) is dropped.
   function stashCard(html) {
-    try { window.sessionStorage.setItem(CARD_KEY, html); } catch (e) { /* the card is fetched after the reload */ }
+    var m = /data-card-account="(\d+)"/.exec(html);
+    if (!m) return;
+    try { window.sessionStorage.setItem(CARD_KEY, JSON.stringify({ account: m[1], html: html, at: Date.now() })); } catch (e) { /* the card is fetched after the reload */ }
   }
   function takeCard() {
     try {
-      var html = window.sessionStorage.getItem(CARD_KEY) || "";
+      var raw = window.sessionStorage.getItem(CARD_KEY);
       window.sessionStorage.removeItem(CARD_KEY);
-      return html;
+      var saved = raw ? JSON.parse(raw) : null;
+      var page = document.getElementById("autoread");
+      if (!saved || typeof saved.html !== "string" || Date.now() - saved.at > 30000) return "";
+      if (!page || String(saved.account) !== (page.dataset.account || "")) return "";
+      return saved.html;
     } catch (e) { return ""; }
   }
 
