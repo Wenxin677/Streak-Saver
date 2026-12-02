@@ -6,6 +6,7 @@ from collections import Counter
 from urllib.parse import urlsplit
 
 from django.db import transaction
+from django.db.models import F, Q
 from django.utils import timezone
 
 from inbox import streak
@@ -253,6 +254,35 @@ def _change_notice(old, name, avatar, now):
     return {"renamed_from": before[:200], "renamed_at": now}
 
 
+def _drop_missing(account, listed):
+    """Handle the chats a non-empty read did not list (`listed` is the set of pks
+    it did). Each visible one counts a miss. A chat with no streak is hidden on
+    its first miss; a chat with a streak (typed in or from a badge) on its second
+    miss in a row. Hidden means removed, no streak, not new, no notice; the row
+    stays, and `missed_reads > 0` marks it as gone from TikTok so a later read that
+    lists it restores it. A chat a visible chat points to with `rename_of` is kept
+    (the "Same person?" question needs it). A streak TikTok showed as a badge is
+    set to 0 on the first miss; a streak the owner typed in stays until hidden."""
+    missing = Conversation.objects.filter(account=account, removed=False).exclude(
+        pk__in=listed
+    )
+    missing.update(missed_reads=F("missed_reads") + 1)
+    needed = account.conversations.filter(
+        removed=False, rename_of__isnull=False
+    ).values("rename_of")
+    gone = missing.filter(Q(streak_days=0) | Q(missed_reads__gte=2)).exclude(
+        pk__in=needed
+    )
+    gone.update(
+        removed=True,
+        streak_days=0,
+        streak_manual=False,
+        is_new=False,
+        not_found_at=None,
+    )
+    missing.filter(streak_days__gt=0, streak_manual=False).update(streak_days=0)
+
+
 @transaction.atomic
 def _store(account, chats, changes=None):
     now = timezone.now()
@@ -260,6 +290,7 @@ def _store(account, chats, changes=None):
     known = {c.handle: c for c in rows}
     by_uid = {c.tiktok_id: c for c in rows if c.tiktok_id}
     created = []
+    listed = set()
     first_read = not rows
     for place, chat in enumerate(chats):
         uid = clean_uid(chat.uid)
@@ -290,7 +321,12 @@ def _store(account, chats, changes=None):
             "seen_at": now,
             "position": place,
             "not_found_at": None,  # this read lists the chat
+            "missed_reads": 0,
         }
+        if old is not None and old.removed and old.missed_reads > 0:
+            # Hidden because reads stopped listing it (not by the owner, whose
+            # remove_chat leaves missed_reads at 0): TikTok lists it again.
+            defaults["removed"] = False
         if chat.unread and streak.looks_like_video(chat.preview):
             defaults["awaiting_reply"] = True  # cleared by a send or by the owner
         avatar = clean_avatar(chat.avatar)
@@ -311,16 +347,13 @@ def _store(account, chats, changes=None):
             old.save()
             obj = old
         known[obj.handle] = obj
+        listed.add(obj.pk)
         if obj.tiktok_id:
             by_uid[obj.tiktok_id] = obj
     hide_non_chats(account)
-    if chats:
-        # A streak chat missing from a non-empty check has ended or left the list.
-        # A streak the owner typed in stays until the owner changes it.
-        Conversation.objects.filter(
-            account=account, streak_days__gt=0, streak_manual=False
-        ).exclude(handle__in=[chat.handle for chat in chats]).update(streak_days=0)
     suggest_renames(account, now, created)
+    if chats:
+        _drop_missing(account, listed)
     account.last_error = ""
     account.checked_at = now
     account.save(update_fields=["last_error", "checked_at"])
@@ -658,7 +691,8 @@ def remove_chat(account, pk):
     chat.removed = True
     chat.is_new = False
     chat.not_found_at = None
-    chat.save(update_fields=["removed", "is_new", "not_found_at"])
+    chat.missed_reads = 0  # 0 = removed by the owner: a later read does not restore it
+    chat.save(update_fields=["removed", "is_new", "not_found_at", "missed_reads"])
     return True
 
 
