@@ -1,7 +1,7 @@
 # Laptop bot (pyautogui)
 
 - Status: experimental, not yet run on a real screen
-- Last updated: 2026-11-18
+- Last updated: 2026-12-02
 
 ## What it is
 `laptop/streak_bot.py` runs on the owner's laptop, outside the server. It opens TikTok's Messages page in the default browser (already signed in), finds chats with a streak flame by matching a picture on the screen, and clicks the chat, the sticker button and the sticker. It does not touch the Django app or its database.
@@ -11,6 +11,8 @@ The local helper (`laptop/helper.py`) is called **Nyro** in everything the owner
 
 ## Connect: reading the chat list (ADR-0009)
 The Settings page's single **Connect** button calls the helper's `POST /scan`; `laptop/scan.py` opens a Chrome/Edge/Chromium window (Playwright; off the screen unless a sign-in is needed, see Background window) on TikTok's Messages page using the profile folder `<config dir>/streak-saver/tiktok-profile` (mode 700, holds the TikTok login, never leaves the laptop). The first time the owner signs in in that window (up to 5 minutes; if TikTok lands on the home page after sign-in it is sent back to Messages). The list is scrolled to the end and read with the page script in `inbox/adapters/selectors.py` (`READ_ROWS`; shipped in the bundle as `laptop/tiktok_selectors.py`). `GET /scan` returns `{running, phase (opening|login|reading|done|error), found, chats, problem, me}`: `found` is the number of chats read so far (fed by `scan.read_chats`), `me` is the signed-in @name without "@" (from `OWN_PROFILE_LINK` and `READ_ME` in `inbox/adapters/selectors.py`; "" when not read; a guess, unverified). The page then posts the chats and `me` to `POST /inbox/import/` and opens the picker. `/status` has `can_scan`; `/stop` and `/quit` also end a scan; a scan and a bot run never overlap (409). Needs no pictures. Unverified against the real site.
+
+**Read speed (helper version 23):** each scroll step polls every 100 ms and continues once the rows change (2.5 s at most); a quiet round nudges the list so one at its end still loads; the end is 12.5 s without a new chat; loading names are re-checked every 250 ms ([change note](../../changes/2026/2026-12-02-faster-chat-read.md)). Unverified against the real site.
 
 ## Auto-read when the site opens
 `assets/js/autoread.js` (loaded on every signed-in page) asks the helper to scan when all hold: the account was linked before, this browser has the helper token (saved by Connect), the Settings switch (`localStorage` `autoReadChats`) is not off, the last auto-read (`autoReadAt`) is over 30 minutes old, and the page is not Settings. It calls `GET /status` (needs `can_scan`, nothing running), `POST /scan`, polls `GET /scan`, then posts the chats to `/inbox/import/` (the same call as Connect) and shows a toast; on the dashboard and Streaks it re-fetches `#main`. If the scan reaches the `login` phase it calls `POST /stop` and tells the owner to press Connect. It never starts the pairing Allow prompt. The same `GET /status` also drives the update notice: when the helper's `version` (none counts as 0) is below `data-version` on `#autoread` (the version the site hands out), a toast with an Open Settings link shows once per tab, whatever the 30 minute clock or the Settings switch say. A web page cannot read the owner's own browser session, so the helper's Chrome/Edge window with its own saved login does the reading.

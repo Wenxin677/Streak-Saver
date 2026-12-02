@@ -647,6 +647,109 @@ class FoundCountTests(unittest.TestCase):
         self.assertEqual(counts[-1], len(chats))
 
 
+class FakePolledPage:
+    """A page whose rows change on the `change_at`-th look (None: never)."""
+
+    def __init__(self, change_at):
+        self.change_at = change_at
+        self.looks = 0
+        self.waited = 0
+
+    def locator(self, _selector):
+        return self
+
+    def evaluate_all(self, _script, *_args):
+        self.looks += 1
+        return "a" if self.change_at is None or self.looks < self.change_at else "b"
+
+    def wait_for_timeout(self, ms):
+        self.waited += ms
+
+
+class WaitForChangeTests(unittest.TestCase):
+    def test_moves_on_as_soon_as_the_rows_change(self):
+        page = FakePolledPage(change_at=4)
+        scan._wait_for_change(page, object_with_row(), "a", 2500)
+        self.assertEqual(page.waited, 4 * scan.POLL_MS)
+
+    def test_waits_the_whole_limit_when_nothing_changes(self):
+        page = FakePolledPage(change_at=None)
+        scan._wait_for_change(page, object_with_row(), "a", 250)
+        self.assertEqual(page.waited, 250)
+
+
+def object_with_row():
+    return mock.Mock(CHAT_ROW="row")
+
+
+# Already at its end when it opens, and it only loads more on a scroll event: a
+# scroll to the end alone changes nothing, a step back and down again does.
+STUCK_AT_END_PAGE = """
+<div data-e2e="chat-list" id="box" style="height:300px;overflow:auto"></div>
+<script>
+  const box = document.getElementById("box");
+  let n = 0;
+  function add(count) {
+    for (let i = 0; i < count; i++, n++) {
+      const d = document.createElement("div");
+      d.setAttribute("data-e2e", "chat-list-item");
+      d.style.height = "60px";
+      d.innerHTML = '<a href="/@user' + n + '">x</a>' +
+        '<span data-e2e="chat-nickname">User ' + n + '</span>';
+      box.appendChild(d);
+    }
+  }
+  add(10);
+  box.scrollTop = box.scrollHeight;
+  let loading = false;
+  setTimeout(() => {
+    box.addEventListener("scroll", () => {
+      if (loading || n >= 30) return;
+      if (box.scrollTop + box.clientHeight >= box.scrollHeight - 5) {
+        loading = true;
+        setTimeout(() => { add(10); loading = false; }, 100);
+      }
+    });
+  }, 300);
+</script>
+"""
+
+
+# The last row keeps changing (a clock) but no chat is ever added.
+CLOCK_PAGE = """
+<div data-e2e="chat-list">
+  <div data-e2e="chat-list-item"><a href="/@a">x</a>
+    <span data-e2e="chat-nickname">A</span><i id="t"></i></div>
+</div>
+<script>
+  let k = 0;
+  setInterval(() => { document.getElementById("t").textContent = ++k; }, 20);
+</script>
+"""
+
+
+class StallTimeTests(unittest.TestCase):
+    def test_a_changing_row_does_not_end_the_read_early(self):
+        import time
+
+        start = time.monotonic()
+        with mock.patch.object(scan, "SCROLL_WAIT_MS", 300):
+            _page_run(CLOCK_PAGE, lambda page, sel: scan.read_chats(page, sel))
+        self.assertGreaterEqual(
+            time.monotonic() - start, scan.STALL_ROUNDS * 300 / 1000
+        )
+        self.assertEqual(scan.LAST_STATS["stop"], "end")
+
+
+class NudgeTests(unittest.TestCase):
+    def test_a_list_stuck_at_its_end_is_nudged_into_loading_more(self):
+        with mock.patch.object(scan, "SCROLL_WAIT_MS", 400):
+            chats = _page_run(
+                STUCK_AT_END_PAGE, lambda page, sel: scan.read_chats(page, sel)
+            )
+        self.assertEqual(len(chats), 30)
+
+
 OWN_PAGE = """
 <nav><a data-e2e="nav-profile" href="https://www.tiktok.com/@me_x.1">Profile</a></nav>
 <div data-e2e="chat-list">
