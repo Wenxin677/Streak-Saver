@@ -43,6 +43,7 @@ class PageTransitionTests(StaticLiveServerTestCase):
 
     def setUp(self):
         account = make_account("ana")
+        self.account_owner = account.owner
         seed(account, [chat(f"@u{i}", streak=i % 9) for i in range(80)])
         self.client.force_login(account.owner)
         self.session = self.client.cookies[settings.SESSION_COOKIE_NAME].value
@@ -168,6 +169,30 @@ class PageTransitionTests(StaticLiveServerTestCase):
             # Filled in the moment it opens, not a "Loading" line.
             self.assertNotIn("Loading", page.locator("#profile-body").inner_text())
             self.assertEqual(page.locator("#profile-body .profile-card").count(), 1)
+
+        self._run(check)
+
+    def test_a_switch_reopens_the_new_accounts_card_without_a_second_fetch(self):
+        from inbox import services
+
+        second = services.add_account(self.account_owner, "Second")
+
+        def check(page):
+            page.wait_for_selector("#profile-body .profile-card", state="attached")
+            fetched = []
+            page.on(
+                "request",
+                lambda r: fetched.append(r.url) if "/inbox/profile/" in r.url else None,
+            )
+            page.locator("[data-profile-open]").click()
+            page.wait_for_selector("dialog#profile[open]")
+            page.locator("[data-card-switch] button").click()
+            # The page reloads and the card opens on the new account, already filled.
+            page.wait_for_selector(
+                f"dialog#profile[open] .profile-card[data-card-account='{second.pk}']"
+            )
+            self.assertNotIn("Loading", page.locator("#profile-body").inner_text())
+            self.assertEqual(fetched, [])
 
         self._run(check)
 
