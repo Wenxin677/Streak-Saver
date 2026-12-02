@@ -45,7 +45,8 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
-- [changes/2026/2026-12-02-faster-send-now.md](changes/2026/2026-12-02-faster-send-now.md): Send now is faster at the same 1.5 s pacing: names polled every 0.2 s, link rows not waited for, a short look at the top rows for a chat never met, a failed chat retried at once, sticker given up after two failures, the pause before the read so the right row is clicked (helper version 23).
+- [changes/2026/2026-12-02-faster-chat-read.md](changes/2026/2026-12-02-faster-chat-read.md): the chat read moves on as soon as the list changes (not a flat 2.5 s), nudges a list stuck at its end, ends after 5 quiet rounds, re-checks loading names every 250 ms (helper version 23).
+- [changes/2026/2026-12-02-faster-send-now.md](changes/2026/2026-12-02-faster-send-now.md): Send now is faster at the same 1.5 s pacing: link rows not waited for, a short look at the top rows for a chat never met, a failed chat retried at once, sticker given up after two failures, the pause before the read so the right row is clicked (helper version 24).
 - [changes/2026/2026-11-27-nyro-incubator-pod.md](changes/2026/2026-11-27-nyro-incubator-pod.md): Nyro sleeps standing in a capsule incubator (after the Pokémon GO Egg Incubator) with a glass door that opens as it walks in and closes once it sleeps, dark instead of lit; the bed is gone; more things in the room.
 - [changes/2026/2026-11-29-profile-card-streak-hero.md](changes/2026/2026-11-29-profile-card-streak-hero.md): the profile card leads with a flame and the live streak count, full-width Send now and Read chats, accounts as chips and a quiet footer.
 - [changes/2026/2026-11-29-profile-card-loads-ahead.md](changes/2026/2026-11-29-profile-card-loads-ahead.md): the profile card is fetched after the page loads and when the pointer reaches the chip, so it opens already filled in instead of on "Loading…".
