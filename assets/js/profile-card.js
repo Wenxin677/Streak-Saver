@@ -7,6 +7,7 @@
   "use strict";
   var TOKEN_KEY = "laptopHelperToken"; // the token Connect on Settings saves
   var REOPEN_KEY = "profileCardReopen";
+  var CARD_KEY = "profileCardHtml"; // the new account's card, handed to the reloaded page
 
   function readToken() {
     try { return window.localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
@@ -20,6 +21,17 @@
   }
   function reopenWanted() {
     try { return window.sessionStorage.getItem(REOPEN_KEY) === "1"; } catch (e) { return false; }
+  }
+
+  function stashCard(html) {
+    try { window.sessionStorage.setItem(CARD_KEY, html); } catch (e) { /* the card is fetched after the reload */ }
+  }
+  function takeCard() {
+    try {
+      var html = window.sessionStorage.getItem(CARD_KEY) || "";
+      window.sessionStorage.removeItem(CARD_KEY);
+      return html;
+    } catch (e) { return ""; }
   }
 
   function all(card, selector) { return Array.prototype.slice.call(card.querySelectorAll(selector)); }
@@ -133,8 +145,13 @@
     var form = event.target;
     if (!form || !form.matches || !form.matches("[data-card-switch]")) return;
     var card = form.closest(".profile-card");
-    if (card) all(card, "[data-card-switch] button").forEach(function (b) { b.disabled = true; });
+    if (card) {
+      all(card, "[data-card-switch] button").forEach(function (b) { b.disabled = true; });
+      var name = form.querySelector(".acct-name");
+      say(card, "Switching" + (name ? " to " + name.textContent : "") + "\u2026");
+    }
     reopenFlag(true);
+    window.dispatchEvent(new Event("nyro:pause")); // free the page's main thread for the switch
   });
   // A switch that did not ask the page to reload (an error, a timeout, an expired
   // sign-in that answered with a login page) failed: the page stays, so the card
@@ -144,8 +161,12 @@
     if (!form || !form.matches || !form.matches("[data-card-switch]")) return;
     var xhr = event.detail && event.detail.xhr;
     // htmx leaves `successful` unset on a refresh answer, so only the header counts.
-    if (xhr && xhr.getResponseHeader("HX-Refresh") === "true") return;
+    if (xhr && xhr.getResponseHeader("HX-Refresh") === "true") {
+      stashCard(xhr.responseText || "");
+      return;
+    }
     reopenFlag(false);
+    window.dispatchEvent(new Event("nyro:resume"));
     var card = form.closest(".profile-card");
     if (!card) return;
     all(card, "[data-card-switch] button").forEach(function (b) { b.disabled = false; });
@@ -194,6 +215,17 @@
   window.addEventListener("DOMContentLoaded", function () {
     if (!reopenWanted()) return;
     reopenFlag(false);
+    // The card that came with the switch answer opens at once, with no fetch.
+    // The pet waits for it (data-card-reopen), so the card is not stuck behind it.
+    document.documentElement.dataset.cardReopen = "1";
+    var html = takeCard();
+    var body = document.getElementById("profile-body");
+    if (html && body && window.htmx) {
+      body.innerHTML = html;
+      window.htmx.process(body);
+      var fresh = body.querySelector(".profile-card");
+      if (fresh) { setup(fresh); loadedAt = Date.now(); }
+    }
     var chip = document.querySelector("[data-profile-open]");
     if (chip) chip.click();
   });
