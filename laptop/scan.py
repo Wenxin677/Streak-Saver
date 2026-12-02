@@ -23,15 +23,22 @@ from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 MAX_CHATS = 1000
-# The list loads more chats as it is scrolled. Stop after this many rounds in a
-# row that found nothing new, or after MAX_ROUNDS rounds in all.
-STALL_ROUNDS = 8
+# The list loads more chats as it is scrolled. Stop once nothing new has been
+# found for STALL_ROUNDS * SCROLL_WAIT_MS of real time (about 12 s), or after
+# MAX_ROUNDS rounds in all. It is time, not a count of rounds, because a round
+# can end early on a change that is not a new chat. Rounds that find nothing also
+# nudge the list (see SCROLL_ROWS).
+STALL_ROUNDS = 5
 MAX_ROUNDS = 600
+# The most a scroll step waits for the list to change; it moves on the moment the
+# rows change, checking every POLL_MS.
 SCROLL_WAIT_MS = 2500
+POLL_MS = 100
 # Rows draw their last message before their name and picture. Before rows are
-# kept, wait until every row on screen has its name, up to SETTLE_TRIES waits.
-SETTLE_WAIT_MS = 1000
-SETTLE_TRIES = 8
+# kept, wait until every row on screen has its name, up to SETTLE_TRIES waits
+# (8 s in all), checking every SETTLE_WAIT_MS.
+SETTLE_WAIT_MS = 250
+SETTLE_TRIES = 32
 # How long to wait for the owner to sign in, and for the page to load.
 LOGIN_WAIT = 300
 PAGE_WAIT_MS = 45_000
@@ -280,30 +287,74 @@ def chats_from_rows(rows, ids=None):
 
 # Scrolls the box that holds the chat rows to its end. The box is the nearest
 # scrollable parent of the last row, so it works when TikTok renames its classes.
+# With `nudge` it first goes a little back up and, a moment later, down again: a
+# list already at its end gets no scroll event from scrolling to the end again,
+# so it would never load more. The pause lets the page see the move up.
 SCROLL_ROWS = """
-(rows) => {
+async (rows, nudge) => {
   const last = rows[rows.length - 1];
   if (!last) return;
-  last.scrollIntoView({ block: "end" });
   for (let el = last.parentElement; el; el = el.parentElement) {
     if (el.scrollHeight > el.clientHeight + 4) {
+      if (nudge) {
+        el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - 400);
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      }
+      last.scrollIntoView({ block: "end" });
       el.scrollTop = el.scrollHeight;
-      break;
+      return;
     }
   }
+  last.scrollIntoView({ block: "end" });
 }
 """
 
+SCROLL_LIST = """
+async (list, nudge) => {
+  if (nudge) {
+    list.scrollTop = Math.max(0, list.scrollHeight - list.clientHeight - 400);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+  list.scrollTop = list.scrollHeight;
+}
+"""
 
-def _scroll_once(page, sel):
+# How many rows there are and what the last one says: it changes when the list
+# loads more, and also when a virtual list swaps its rows.
+ROWS_SIGNATURE = """
+(rows) => rows.length + "|" + (rows.length ? rows[rows.length - 1].innerText : "")
+"""
+
+
+def _signature(page, sel):
+    try:
+        return page.locator(sel.CHAT_ROW).evaluate_all(ROWS_SIGNATURE)
+    except Exception:  # noqa: BLE001 - a page that is changing: read it next time
+        return None
+
+
+def _wait_for_change(page, sel, before, limit_ms):
+    """Wait until the rows differ from `before`, at most `limit_ms`. Returns as
+    soon as they change, so a fast page is not held up by a slow page's wait."""
+    waited = 0
+    while waited < limit_ms:
+        step = min(POLL_MS, limit_ms - waited)
+        page.wait_for_timeout(step)
+        waited += step
+        if _signature(page, sel) != before:
+            return
+
+
+def _scroll_once(page, sel, nudge=False):
+    before = _signature(page, sel)
     rows = page.locator(sel.CHAT_ROW)
     if rows.count():
-        rows.evaluate_all(SCROLL_ROWS)
+        rows.evaluate_all(SCROLL_ROWS, nudge)
     lists = page.locator(sel.CHAT_LIST)
     if lists.count():
-        lists.first.evaluate("(list) => { list.scrollTop = list.scrollHeight; }")
+        lists.first.evaluate(SCROLL_LIST, nudge)
     _wheel(page, sel)
-    page.wait_for_timeout(SCROLL_WAIT_MS)
+    _wait_for_change(page, sel, before, SCROLL_WAIT_MS)
 
 
 def _wheel(page, sel):
@@ -363,7 +414,7 @@ def load_all_rows(page, sel):
     for _ in range(MAX_ROUNDS):
         if count >= MAX_CHATS or still >= STALL_ROUNDS:
             break
-        _scroll_once(page, sel)
+        _scroll_once(page, sel, nudge=still > 0)
         grown = page.locator(sel.CHAT_ROW).count()
         still = 0 if grown > count else still + 1
         count = grown
@@ -408,6 +459,7 @@ def read_chats(page, sel, ids=None, found=None):
     still = rounds = skipped = 0
     stop = "rounds"
     patient = True
+    last_new = time.monotonic()
     while rounds < MAX_ROUNDS:
         rounds += 1
         before = len(seen)
@@ -422,11 +474,18 @@ def read_chats(page, sel, ids=None, found=None):
         if len(seen) >= MAX_CHATS:
             stop = "limit"
             break
-        still = 0 if len(seen) > before else still + 1
-        if still >= STALL_ROUNDS:
+        if len(seen) > before:
+            still = 0
+            last_new = time.monotonic()
+        else:
+            still += 1
+        if (
+            still >= STALL_ROUNDS
+            and time.monotonic() - last_new >= STALL_ROUNDS * SCROLL_WAIT_MS / 1000
+        ):
             stop = "end"
             break
-        _scroll_once(page, sel)
+        _scroll_once(page, sel, nudge=still > 0)
     chats = chats_from_rows(list(seen.values())[:MAX_CHATS], ids)
     LAST_STATS.clear()
     LAST_STATS.update(
