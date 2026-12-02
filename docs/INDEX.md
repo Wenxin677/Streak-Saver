@@ -45,6 +45,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-02-send-only-to-waiting-chats.md](changes/2026/2026-12-02-send-only-to-waiting-chats.md): the dashboard can send to only the chats still waiting, from a menu beside Send now and from Nyro's bubble; Send now is unchanged.
 - [changes/2026/2026-11-27-nyro-incubator-pod.md](changes/2026/2026-11-27-nyro-incubator-pod.md): Nyro sleeps standing in a capsule incubator (after the Pokémon GO Egg Incubator) with a glass door that opens as it walks in and closes once it sleeps, dark instead of lit; the bed is gone; more things in the room.
 - [changes/2026/2026-11-29-profile-card-streak-hero.md](changes/2026/2026-11-29-profile-card-streak-hero.md): the profile card leads with a flame and the live streak count, full-width Send now and Read chats, accounts as chips and a quiet footer.
 - [changes/2026/2026-11-29-profile-card-loads-ahead.md](changes/2026/2026-11-29-profile-card-loads-ahead.md): the profile card is fetched after the page loads and when the pointer reaches the chip, so it opens already filled in instead of on "Loading…".

@@ -33,6 +33,10 @@ The time zone, kind, emoji and fallback are saved from the **What to send** sect
 
 A streak survives any message from both sides in a day; the goal is not to lose it. A sticker needs the sticker panel, the most fragile part of TikTok's page, so a failed sticker sends the emoji and the log says so, instead of silently losing the streak.
 
+## Send only to the waiting chats (2026-12-02)
+
+`views.home` passes `waiting_chats` / `waiting_handles` (streak chats not sent today and not paused). The dashboard has a menu beside Send now and a button in Nyro's bubble that send to just those chats: `data-send-only` (one handle) and `data-send-only-list` (a JSON node of handles) in `assets/js/send-all.js`, which start the same run as Send now. Send now still offers every streak chat. See the [change note](../../changes/2026/2026-12-02-send-only-to-waiting-chats.md).
+
 ## Dashboard notices from stored state (2026-11-27)
 
 `views.home` also passes `new_chats` (new, not removed, no pending rename, not a notification row; first 5, `new_more` counts the rest), `changed_chats` (`renamed_at` set, newest first) and `not_found_chats` (`not_found_at` set, with a streak, with `candidates`). Each is a compact card in `templates/streaks/dashboard.html`: New chats posts to `inbox:mark_streak` with `back=home`, Changed and Chat not found have a Dismiss button, and Chat not found has a Read my chats button (`data-read-now`). They are independent of the "Same person?" card. "Next up" is still hidden while that card shows (an existing test asserts it). See the [change note](../../changes/2026/2026-11-27-dashboard-shows-new-renamed-missing-chats.md).

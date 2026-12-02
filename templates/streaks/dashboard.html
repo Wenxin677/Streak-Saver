@@ -8,7 +8,10 @@
         <p class="pet-cap"><b>Nyro</b></p>
       </div>
       <div class="pet" data-pet data-heat="{{ pet_heat }}" data-room data-locked="{% if pet_locked %}1{% else %}0{% endif %}" data-level="{{ pet_level.index }}">
-        <p class="pet-say" aria-hidden="true">{% if pet_locked %}Zzz&hellip; finish today's streaks to wake me.{% elif pet_mood == "happy" %}All safe. I'm on fire!{% elif pet_mood == "asleep" %}Zzz&hellip; Send now wakes me.{% elif pet_mood == "chilly" %}Brr. {{ waiting }} more to go.{% else %}Pick a streak and I'll keep it.{% endif %}</p>
+        {% if account.linked and waiting_chats %}<div class="pet-ask" role="group" aria-label="Chats still waiting">
+          <p>{% if waiting_chats|length == 1 %}{{ waiting_chats.0.name }} is still waiting.{% else %}{{ waiting_chats|length }} chats are still waiting.{% endif %}</p>
+          {% if waiting_chats|length == 1 %}<button type="button" class="btn sm" data-send-only="{{ waiting_chats.0.handle }}">Send only to {{ waiting_chats.0.name }}</button>{% else %}<button type="button" class="btn sm" data-send-only-list="send-waiting-handles">Send to the {{ waiting_chats|length }} waiting</button>{% endif %}
+        </div>{% else %}<p class="pet-say" aria-hidden="true">{% if pet_locked %}Zzz&hellip; finish today's streaks to wake me.{% elif pet_mood == "happy" %}All safe. I'm on fire!{% elif pet_mood == "asleep" %}Zzz&hellip; Send now wakes me.{% elif pet_mood == "chilly" %}Brr. {{ waiting }} more to go.{% else %}Pick a streak and I'll keep it.{% endif %}</p>{% endif %}
         <span class="pet-zzz" aria-hidden="true">z</span><span class="pet-zzz" aria-hidden="true">z</span>
         <canvas role="img" aria-label="Nyro, your streak keeper, in its cozy home. When awake, click it to pet it, drag it around, or tap an object."></canvas>
         <span class="pet-fallback" aria-hidden="true"><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg></span>
@@ -35,7 +38,7 @@
           </p>
         </div>
         <div class="pet-cta">
-          {% if account.linked %}{% include "streaks/_send_all.html" %}<button type="button" class="btn lg line" data-read-now>Read now</button>{% else %}<a href="{% url 'inbox:connection' %}" class="btn lg">Connect TikTok</a>{% endif %}
+          {% if account.linked %}{% include "streaks/_send_all.html" with split=True %}<button type="button" class="btn lg line" data-read-now>Read now</button>{% else %}<a href="{% url 'inbox:connection' %}" class="btn lg">Connect TikTok</a>{% endif %}
           <a href="{% url 'inbox:inbox' %}" class="btn lg line">See your streaks</a>
         </div>
       </div>
