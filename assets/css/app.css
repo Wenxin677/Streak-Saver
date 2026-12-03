@@ -592,7 +592,12 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .chat-card:has(.pick-send:checked) { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
 .chat-card > .pick-send { position: absolute; top: 12px; left: 12px; }
 .chat-card > .pick-send::before { content: ""; position: absolute; inset: -4px; }
-.chat-card > .avatar { width: 56px; height: 56px; font-size: 20px; }
+.chat-card .avatar { width: 56px; height: 56px; font-size: 20px; }
+/* The ring says where the chat stands: orange to send, green sent, dashed grey when paused or waiting for a reply. */
+.chat-card .ring { position: relative; display: inline-flex; padding: 4px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--lit); }
+.chat-card .ring.ok { box-shadow: inset 0 0 0 2px var(--ok); }
+.chat-card .ring.dim { box-shadow: none; outline: 2px dashed var(--line-strong); outline-offset: -2px; }
+.chat-card .ring.none { box-shadow: none; }
 .chat-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; font-weight: 500; }
 .chat-card.unread .chat-name { font-weight: 700; }
 .chat-meta { display: grid; justify-items: center; gap: 4px; max-width: 100%; }
@@ -601,7 +606,10 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .chat-days .ic-flame { width: 22px; height: 22px; }
 .chat-tags { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; }
 /* Sent today: a tick and green. Anything else: a ring and the plain word. */
-.chat-card .state { display: inline-flex; align-items: flex-start; gap: 8px; font-size: 14px; color: var(--ink-2); }
+.chat-card .state { display: inline-flex; align-items: flex-start; gap: 8px; font-size: 13px; font-weight: 600; letter-spacing: .02em; color: var(--ink-2); }
+.chat-card .state.todo { color: var(--lit); }
+.chat-card .state.dim, .chat-card .state.none { color: var(--ink-3); font-weight: 500; }
+.chat-card .state.none::before, .chat-card .state.todo::before, .chat-card .state.dim::before { display: none; }
 .chat-card .state::before { content: ""; flex: none; margin-top: 0.4em; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ink-3); }
 .chat-card .state.ok { color: var(--ok); font-weight: 600; }
 .chat-card .state.ok::before { width: 10px; height: 6px; margin-top: 0.4em; border-radius: 0; border: solid var(--ok); border-width: 0 0 2px 2px; box-shadow: none; transform: rotate(-45deg); }

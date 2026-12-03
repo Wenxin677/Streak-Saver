@@ -99,6 +99,11 @@ class Conversation(models.Model):
     # When a read found a changed name or picture for this contact. Cleared when
     # the owner dismisses the notice on the dashboard.
     renamed_at = models.DateTimeField(null=True, blank=True)
+    # How many non-empty reads in a row did not list this chat. Reset to 0 when a
+    # read lists it. A hidden row (removed=True) with missed_reads > 0 is "gone
+    # from TikTok" and comes back when a read lists it; removed=True with 0 means
+    # the owner removed it (inbox.services.remove_chat) and it stays hidden.
+    missed_reads = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
         ordering = ["-streak_days", "position", "-last_message_at", "-pk"]
