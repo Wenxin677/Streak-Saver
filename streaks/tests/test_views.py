@@ -457,6 +457,8 @@ class ServerNoticeTests(TestCase):
         read(self.account, Chat("@mia", "Mia", "hi", uid="11111", avatar=PIC_NEW))
         page = self.home()
         self.assertContains(page, "<b>Mia</b> changed their picture.")
+        self.assertContains(page, "<noscript>")
+        self.assertContains(page, "data-change-notices")
 
     def test_a_chat_sends_could_not_find_shows_with_matches_and_read_button(self):
         read(self.account, Chat("@mia2", "Mia R", "hi", avatar=PIC))

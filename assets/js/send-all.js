@@ -45,6 +45,9 @@
       else if (b.dataset.label) { b.textContent = b.dataset.label; delete b.dataset.label; }
       b.disabled = working;
     });
+    onlyControls().forEach(function (b) { b.disabled = working; });
+    document.querySelectorAll("[data-send-menu]").forEach(function (b) { b.disabled = working; });
+    if (working) closeMenu();
     document.querySelectorAll("[data-send-progress]").forEach(function (panel) {
       panel.hidden = !working;
       if (!working) return;
@@ -81,6 +84,22 @@
     // Ticked chats (Streaks list) narrow the send to those; none ticked sends to all.
     var ticked = picked();
     return ticked.length ? all.filter(function (h) { return ticked.indexOf(h) !== -1; }) : all;
+  }
+
+  // The chats a "send only" control names: one handle, or the list in a JSON node.
+  function onlyList(control) {
+    if (control.dataset.sendOnly) return [control.dataset.sendOnly];
+    var node = document.getElementById(control.dataset.sendOnlyList || "");
+    try {
+      var list = JSON.parse(node.textContent);
+      return Array.isArray(list) ? list.filter(function (h) { return typeof h === "string"; }) : [];
+    } catch (e) { return []; }
+  }
+  function onlyControls() { return document.querySelectorAll("[data-send-only], [data-send-only-list]"); }
+  function closeMenu() {
+    var menu = document.getElementById("send-menu");
+    if (menu) menu.hidden = true;
+    document.querySelectorAll("[data-send-menu]").forEach(function (b) { b.setAttribute("aria-expanded", "false"); });
   }
 
   function picked() {
@@ -363,8 +382,8 @@
     }, function () { /* the helper is not running; stay quiet */ });
   }
 
-  function start(button) {
-    var list = handles(button);
+  function start(button, only) {
+    var list = only || handles(button);
     if (!list.length) { say("No streak chats to send to."); return; }
     var box = { base: button.dataset.helper, sends: button.dataset.sends, csrf: button.dataset.csrf, account: parseInt(button.dataset.account, 10) || 0, count: list.length };
     var profile = button.dataset.profile || "";
@@ -402,8 +421,34 @@
   adopt();
 
   document.addEventListener("click", function (event) {
+    var caret = event.target.closest("[data-send-menu]");
+    if (caret) {
+      var menu = document.getElementById("send-menu");
+      if (!menu || working) return;
+      menu.hidden = !menu.hidden;
+      caret.setAttribute("aria-expanded", String(!menu.hidden));
+      return;
+    }
+    var control = event.target.closest("[data-send-only], [data-send-only-list]");
+    if (control) {
+      closeMenu();
+      var config = buttons()[0]; // the Send now button holds the helper address and account
+      if (!config || working) return;
+      start(config, onlyList(control));
+      return;
+    }
+    if (!event.target.closest(".send-split")) closeMenu();
     var button = event.target.closest("[data-send-all]");
     if (!button || working) return;
     start(button);
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape") return;
+    var menu = document.getElementById("send-menu");
+    if (menu && !menu.hidden) {
+      closeMenu();
+      var caret = document.querySelector("[data-send-menu]");
+      if (caret) caret.focus();
+    }
   });
 })();
