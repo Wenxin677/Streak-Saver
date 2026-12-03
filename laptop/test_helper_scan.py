@@ -49,6 +49,7 @@ class FakeScan:
 
 class ScanTests(CoreCase):
     def make_scan(self, fake=None, installed=True):
+        scan.LAST_STATS.clear()  # another test file's read may have left it set
         self.fake = fake or FakeScan()
         self.make(bot=FakeBot(hold=True))
         self.core.scan_chats = self.fake
@@ -124,9 +125,9 @@ class ScanTests(CoreCase):
             {"running": False, "phase": "", "chats": None, "problem": ""},
         )
 
-    def test_status_version_is_25(self):
+    def test_status_version_is_26(self):
         self.make_scan()
-        self.assertEqual(self.call("GET", "/status").body["version"], 25)
+        self.assertEqual(self.call("GET", "/status").body["version"], 26)
 
     def test_the_phase_is_visible_while_running(self):
         self.make_scan(FakeScan(hold=True))
