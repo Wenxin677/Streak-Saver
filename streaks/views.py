@@ -81,6 +81,8 @@ def home(request):
             "total": total,
             "replied": replied,
             "waiting": waiting,
+            "waiting_chats": needs,
+            "waiting_handles": [chat.handle for chat in needs],
             "pet_locked": waiting > 0,
             "renames": renames,
             "rename_more": max(len(renames) - 1, 0),

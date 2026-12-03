@@ -1,5 +1,13 @@
 {{ send_handles|json_script:"send-all-handles" }}
+{% if split %}{{ waiting_handles|json_script:"send-waiting-handles" }}<div class="send-split">{% endif %}
 <button type="button" class="btn lg" data-send-all data-account="{{ account.pk }}" data-profile="{{ account.profile }}" data-helper="http://127.0.0.1:{{ helper_port }}" data-sends="{% url 'inbox:record_sends' %}" data-csrf="{{ csrf_token }}" data-emoji="{{ emoji_only|yesno:'1,' }}">Send now</button>
+{% if split and waiting_chats %}<button type="button" class="btn lg send-caret" data-send-menu aria-haspopup="true" aria-expanded="false" aria-controls="send-menu" aria-label="More ways to send"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
+<div class="send-menu" id="send-menu" hidden>
+  {% for chat in waiting_chats|slice:":5" %}<button type="button" class="send-menu-item" data-send-only="{{ chat.handle }}">Only {{ chat.name }}<small>Still waiting today</small></button>
+  {% endfor %}{% if waiting_chats|length > 5 %}<p class="send-menu-more">and {{ waiting_chats|length|add:"-5" }} more waiting</p>
+  {% endif %}{% if waiting_chats|length > 1 %}<button type="button" class="send-menu-item" data-send-only-list="send-waiting-handles">All {{ waiting_chats|length }} waiting<small>Skips the chats already sent</small></button>
+  {% endif %}</div>{% endif %}
+{% if split %}</div>{% endif %}
 <div class="send-progress" data-send-progress hidden role="status" aria-live="polite">
   <p class="send-progress-line"><span data-send-progress-text>Starting…</span><b data-send-progress-pct></b></p>
   <progress max="100" aria-label="Send progress" data-send-progress-bar></progress>

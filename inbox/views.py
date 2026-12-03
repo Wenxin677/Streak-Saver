@@ -157,13 +157,22 @@ def mark_streak(request, pk):
     return _back_to_list(request)
 
 
+def _stale_suggestion(request):
+    """The suggestion is gone (already merged, dismissed or refreshed by a newer
+    read, e.g. a stale page or a double click): go back to the list, not a 404."""
+    messages.info(
+        request, "That suggestion is no longer there. The list is up to date."
+    )
+    return _back_to_list(request)
+
+
 @require_POST
 @login_required
 def confirm_rename(request, pk):
     """The Merge button on "is this chat the same one renamed?"."""
     chat = services.confirm_rename(services.current_account(request), pk)
     if chat is None:
-        raise Http404
+        return _stale_suggestion(request)
     messages.success(request, f"{chat.name}: kept the streak and history.")
     return _back_to_list(request)
 
@@ -173,7 +182,7 @@ def confirm_rename(request, pk):
 def dismiss_rename(request, pk):
     """The Not the same button: it is a different chat."""
     if not services.dismiss_rename(services.current_account(request), pk):
-        raise Http404
+        return _stale_suggestion(request)
     return _back_to_list(request)
 
 
@@ -309,8 +318,9 @@ def account_switch(request, pk):
     messages.success(request, f"Now using {account.label}.")
     if request.headers.get("HX-Request"):
         # The profile card switches by htmx; a full reload makes every page
-        # script pick up the new account.
-        response = HttpResponse(status=204)
+        # script pick up the new account. The answer carries the new account's
+        # card so the reloaded page can show it without another request.
+        response = _render_profile(request)
         response["HX-Refresh"] = "true"
         return response
     return _back_to_accounts()
@@ -335,6 +345,10 @@ def account_remove(request, pk):
 def profile(request):
     """The numbers in the profile card. Loaded when the card opens, so ordinary
     page loads do not pay for these queries."""
+    return _render_profile(request)
+
+
+def _render_profile(request):
     account = services.current_account(request)
     streaks = account.conversations.filter(streak_days__gt=0, removed=False)
     return render(
