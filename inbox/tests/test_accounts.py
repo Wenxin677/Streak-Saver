@@ -83,8 +83,10 @@ class AccountTests(TestCase):
         second = services.add_account(self.user, "Second")
         url = reverse("inbox:account_switch", args=[second.pk])
         response = self.client.post(url, headers={"HX-Request": "true"})
-        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.status_code, 200)
         self.assertEqual(response["HX-Refresh"], "true")
+        # The answer is the new account's card, so the reloaded page needs no fetch.
+        self.assertContains(response, 'data-card-account="%d"' % second.pk)
         self.assertEqual(self.client.session[services.SESSION_KEY], second.pk)
         self.assertEqual(
             [str(m) for m in get_messages(response.wsgi_request)],

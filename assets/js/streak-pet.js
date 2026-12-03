@@ -2343,7 +2343,7 @@
     }
 
     // ---- The loop ----
-    let last = 0, raf = 0, slow = 0, frames = 0, crawl = 0, drawnAt = -1e9, resumed = true;
+    let paused = false, last = 0, raf = 0, slow = 0, frames = 0, crawl = 0, drawnAt = -1e9, resumed = true;
     const watchers = [];
     function stop() {
       if (!live.delete(pet)) return;
@@ -2385,14 +2385,18 @@
       // Crawling (no graphics card, or frames of a fifth of a second or more), draw at
       // most twice a second: drawing every frame would keep the browser too busy for the page.
       if (!crawling || time - drawnAt >= 499) { drawnAt = time; draw(); }
-      if (s.visible && !document.hidden && !lost) raf = requestAnimationFrame(frame);
+      if (s.visible && !document.hidden && !lost && !paused) raf = requestAnimationFrame(frame);
     }
     function wake() {
-      if (lost) return;
+      if (lost || paused) return;
       if (still) { draw(); return; }
       if (!raf && s.visible && !document.hidden) { last = performance.now(); resumed = true; raf = requestAnimationFrame(frame); }
     }
-    const pet = { stop, wake, gone: () => !canvas.isConnected, setAura: (value) => { aura = value; wake(); } };
+    const pet = {
+      stop, wake,
+      pause: () => { paused = true; cancelAnimationFrame(raf); raf = 0; },
+      resume: () => { paused = false; wake(); },
+      gone: () => !canvas.isConnected, setAura: (value) => { aura = value; wake(); } };
     live.add(pet);
 
     on(canvas, "webglcontextlost", (e) => { e.preventDefault(); lost = true; cancelAnimationFrame(raf); raf = 0; });
@@ -2568,9 +2572,17 @@
       try { streakPet(host); } catch (err) { host.classList.add("no-gl"); }
     });
   }
-  window.addEventListener("DOMContentLoaded", init);
+  // After an account switch the profile card opens first; the pet starts once it is up.
+  window.addEventListener("DOMContentLoaded", () => {
+    if (document.documentElement.dataset.cardReopen === "1") setTimeout(init, 600);
+    else init();
+  });
   // The dashboard arrives by an htmx swap when a tab is clicked or a send ends.
   document.addEventListener("htmx:afterSettle", init);
+
+  // A switch in flight: the pets stop drawing so the click is answered at once.
+  window.addEventListener("nyro:pause", () => live.forEach((pet) => pet.pause()));
+  window.addEventListener("nyro:resume", () => live.forEach((pet) => pet.resume()));
 
   // Settings switches the aura on and off.
   window.addEventListener("nyro:aura", (e) => {

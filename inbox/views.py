@@ -318,8 +318,9 @@ def account_switch(request, pk):
     messages.success(request, f"Now using {account.label}.")
     if request.headers.get("HX-Request"):
         # The profile card switches by htmx; a full reload makes every page
-        # script pick up the new account.
-        response = HttpResponse(status=204)
+        # script pick up the new account. The answer carries the new account's
+        # card so the reloaded page can show it without another request.
+        response = _render_profile(request)
         response["HX-Refresh"] = "true"
         return response
     return _back_to_accounts()
@@ -344,6 +345,10 @@ def account_remove(request, pk):
 def profile(request):
     """The numbers in the profile card. Loaded when the card opens, so ordinary
     page loads do not pay for these queries."""
+    return _render_profile(request)
+
+
+def _render_profile(request):
     account = services.current_account(request)
     streaks = account.conversations.filter(streak_days__gt=0, removed=False)
     return render(
