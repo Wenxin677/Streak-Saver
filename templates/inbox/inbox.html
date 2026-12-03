@@ -51,14 +51,14 @@
       {% for chat in chats %}
         <div class="chat-card rise{% if chat.unread %} unread{% endif %}">
           {% if chat.handle in send_handles %}<input type="checkbox" class="pick-send" data-pick-send value="{{ chat.handle }}" aria-label="Send only to {{ chat.name }}">{% endif %}
-          <span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}{% if chat.avatar_url %}<img src="{{ chat.avatar_url }}" alt="" width="56" height="56" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
+          {% if chat.send_paused %}{% firstof "dim" as ring %}{% elif not chat.has_streak %}{% firstof "none" as ring %}{% elif chat.pk in done %}{% firstof "ok" as ring %}{% elif chat.awaiting_reply %}{% firstof "dim" as ring %}{% else %}{% firstof "todo" as ring %}{% endif %}
+          <span class="ring {{ ring }}"{% if chat.has_streak and chat.awaiting_reply and chat.pk not in done %} title="They sent something. Reply to light it up."{% endif %}><span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}{% if chat.avatar_url %}<img src="{{ chat.avatar_url }}" alt="" width="56" height="56" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span></span>
           <b class="chat-name">{{ chat.name }}</b>
           <span class="chat-meta">
             {% if chat.has_streak %}
-              <span class="chat-days"><span class="flame{% if chat.awaiting_reply %} dim{% endif %}"{% if chat.awaiting_reply %} title="They sent something. Reply to light it up."{% endif %}><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg></span></span>
-              <span class="state {% if chat.pk in done %}ok{% endif %}">{% if chat.send_paused %}Paused{% elif chat.awaiting_reply and chat.pk not in done %}Waiting for your reply{% elif chat.pk in done %}Sent today{% else %}Not sent today{% endif %}</span>
+              <span class="state {{ ring }}"><span aria-hidden="true">{% if chat.send_paused %}Paused{% elif chat.pk in done %}Sent{% elif chat.awaiting_reply %}Reply{% else %}To send{% endif %}</span><span class="sr-only">{% if chat.send_paused %}Paused{% elif chat.awaiting_reply and chat.pk not in done %}Waiting for your reply{% elif chat.pk in done %}Sent today{% else %}Not sent today{% endif %}</span></span>
             {% else %}
-              <span class="state">No streak</span>
+              <span class="state none">No streak</span>
             {% endif %}
             {% if chat.is_group or chat.is_new %}<span class="chat-tags">{% if chat.is_group %}<span class="tag group">Group</span>{% endif %}{% if chat.is_new %}<span class="tag new">New</span>{% endif %}</span>{% endif %}
           </span>

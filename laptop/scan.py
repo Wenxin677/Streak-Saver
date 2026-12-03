@@ -400,21 +400,31 @@ def _read_rows(page, sel):
     )
 
 
-def _read_settled(page, sel, patient=True):
+def _read_settled(page, sel, patient=True, name_free=None):
     """Read the rows, first waiting for rows that have not finished loading.
 
     Returns (rows, settled). Rows that never get their name are returned anyway
     after SETTLE_TRIES waits, with settled False so the caller stops waiting for
-    them again (a page whose name label this file does not know)."""
+    them again (a page whose name label this file does not know).
+
+    `name_free(row)` is true for a row whose use does not depend on its name; such
+    a row is not waited for."""
+
+    def loaded(rows):
+        return all(
+            r.get("ready", True) or (name_free is not None and name_free(r))
+            for r in rows
+        )
+
     rows = _read_rows(page, sel)
     if not patient:
         return rows, False
     for _ in range(SETTLE_TRIES):
-        if all(r.get("ready", True) for r in rows):
+        if loaded(rows):
             return rows, True
         page.wait_for_timeout(SETTLE_WAIT_MS)
         rows = _read_rows(page, sel)
-    return rows, all(r.get("ready", True) for r in rows)
+    return rows, loaded(rows)
 
 
 def _row_key(row):
@@ -610,8 +620,18 @@ def wait_for_chats(page, context, sel, should_stop, say, wait=LOGIN_WAIT):
             _signed_in(context, sel)
         ):
             page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded")
-        page.wait_for_timeout(1000)
+        _wait_a_second_for_a_row(page, sel)
     raise ScanError("TikTok did not show your chats. Press Connect to try again.")
+
+
+def _wait_a_second_for_a_row(page, sel):
+    """Wait up to a second, but return as soon as a chat row is on the page."""
+    from playwright.sync_api import TimeoutError as PlaywrightTimeout  # noqa: PLC0415
+
+    try:
+        page.locator(sel.CHAT_ROW).first.wait_for(state="attached", timeout=1000)
+    except PlaywrightTimeout:
+        pass  # no row yet: the loop checks Stop, sign-in and the address again
 
 
 class SignInNeeded(ScanError):

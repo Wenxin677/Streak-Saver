@@ -40,20 +40,42 @@ FIND_STALL = 4
 # are still missing after a pass that sent something, go down once more, at most
 # this many passes in all. A chat that failed is tried once more on a later pass.
 MAX_PASSES = 3
+# A chat never met in a pass that read the whole list can only have jumped to the
+# top (a chat sent to moves there). So the extra pass for it looks at the top rows
+# only: one row for every chat tried so far, plus HUNT_ROWS_MARGIN for chats that
+# got a new message. A step moves about half a screen; HUNT_ROWS_PER_STEP is a
+# low guess at the rows that is, so the budget errs on the long side.
+HUNT_ROWS_PER_STEP = 4
+HUNT_ROWS_MARGIN = 10
+# After this many sticker failures in a row the rest of the run sends the flame
+# emoji at once (the fallback it would reach anyway), not a sticker first.
+STICKER_GIVE_UP = 2
 # No single browser step may wait longer than this, so a stuck page fails the
 # chat instead of hanging the run.
 STEP_TIMEOUT_MS = 15_000
 
+
+def hunt_steps(tried):
+    """Scroll steps the extra pass for a never-met chat may take."""
+    return -(-(tried + HUNT_ROWS_MARGIN) // HUNT_ROWS_PER_STEP)
+
+
 # Back to the first row. The nearest scrollable parent of a row is the list.
+# Returns false when the list was already at the top (nothing had to move).
 TOP_JS = """
 (row) => {
-  row.scrollIntoView({ block: "start" });
+  let was = 0;
+  let list = null;
   for (let el = row.parentElement; el; el = el.parentElement) {
     if (el.scrollHeight > el.clientHeight + 4) {
-      el.scrollTop = 0;
+      list = el;
+      was = el.scrollTop;
       break;
     }
   }
+  row.scrollIntoView({ block: "start" });
+  if (list) list.scrollTop = 0;
+  return was > 0;
 }
 """
 
@@ -77,13 +99,21 @@ def find_row(page, sel, handle):
 
 
 def scroll_to_top(page, sel):
+    """Back to the first row. The list gets 300 ms to redraw only when it moved
+    (a fresh page is already at the top)."""
+    moved = False
     rows = page.locator(sel.CHAT_ROW)
     if rows.count():
-        rows.first.evaluate(TOP_JS)
+        moved = rows.first.evaluate(TOP_JS) is not False
     lists = page.locator(sel.CHAT_LIST)
     if lists.count():
-        lists.first.evaluate("(list) => { list.scrollTop = 0; }")
-    page.wait_for_timeout(300)
+        was = lists.first.evaluate(
+            "(list) => { const was = list.scrollTop; list.scrollTop = 0;"
+            " return was > 0; }"
+        )
+        moved = moved or was is not False
+    if moved:
+        page.wait_for_timeout(300)
 
 
 # One step down: about half of the visible list, so every row is on screen for two
@@ -136,7 +166,7 @@ def settled_count(page, sel, poll_ms=250, quiet_ms=1_000, max_ms=3_000):
     return count
 
 
-def count_grew(page, sel, before, poll_ms=250):
+def count_grew(page, sel, before, poll_ms=100):
     waited = 0
     while True:
         if page.locator(sel.MESSAGE_ITEM).count() > before:
@@ -164,11 +194,13 @@ def send_emoji(page, sel, box):
         raise SendError("TikTok did not send the message.")
 
 
-def send_in_open_chat(page, sel, dry_run, emoji_only):
+def send_in_open_chat(page, sel, dry_run, emoji_only, state=None):
     """Returns "sent", "emoji" (the fallback was used) or raises SendError.
 
     With `emoji_only` the flame emoji is typed as the message and no sticker is
-    tried; that is "sent", because it is what was asked for."""
+    tried; that is "sent", because it is what was asked for. `state` (the run's
+    state, optional) counts sticker failures in a row: after STICKER_GIVE_UP of
+    them the emoji is sent at once, still reported as "emoji"."""
     from playwright.sync_api import TimeoutError as PlaywrightTimeout  # noqa: PLC0415
 
     try:
@@ -182,12 +214,19 @@ def send_in_open_chat(page, sel, dry_run, emoji_only):
         if emoji_only:
             send_emoji(page, sel, box)
             return "sent"
-        try:
-            send_sticker(page, sel, box)
-            return "sent"
-        except SendError, PlaywrightTimeout:
+        if state is not None and state.get("sticker_fails", 0) >= STICKER_GIVE_UP:
             send_emoji(page, sel, box)
             return "emoji"
+        try:
+            send_sticker(page, sel, box)
+        except SendError, PlaywrightTimeout:
+            if state is not None:
+                state["sticker_fails"] = state.get("sticker_fails", 0) + 1
+            send_emoji(page, sel, box)
+            return "emoji"
+        if state is not None:
+            state["sticker_fails"] = 0
+        return "sent"
     except PlaywrightTimeout as exc:
         raise SendError("The message box did not open.") from exc
 
@@ -249,7 +288,11 @@ def wanted_on_screen(page, sel, wanted, state):
     chats with the same picture (or none) are still told apart by order. Only
     names that more than one chat has are matched by picture: a chat with a name
     of its own is found by its name, even if its picture changed."""
-    rows, settled = scan._read_settled(page, sel, state["patient"])
+    # A row with a profile link or @name is keyed by that, not by its name, so it
+    # is not waited for; only name-keyed rows are (see name_only).
+    rows, settled = scan._read_settled(
+        page, sel, state["patient"], name_free=lambda row: not name_only(row)
+    )
     state["patient"] = state["patient"] and settled
     snapshot = scan._snapshot_indexed(rows)
     who = state["who"]
@@ -279,21 +322,33 @@ def wanted_on_screen(page, sel, wanted, state):
     return hits
 
 
-def sweep(page, sel, wanted, dry_run, should_stop, emoji_only, out, state):
+def sweep(
+    page, sel, wanted, dry_run, should_stop, emoji_only, out, state, max_steps=None
+):
     """One pass from the top of the inbox to the bottom.
 
     Reads the rows on screen; a row whose key is in `wanted` is sent to and taken
     out of `wanted`, anything else is scrolled past. Ends when `wanted` is empty,
-    at the end of the list, on Stop, or when `out["problem"]` is set. `state` is
-    {"in_a_row": failures in a row, "tried": chats tried, "patient": wait for
-    names, "who": picture of each name-only chat, "retried" / "later": chats
-    that failed once / to try again}."""
+    at the end of the list, after `max_steps` scroll steps (when given), on Stop,
+    or when `out["problem"]` is set. `state` is {"in_a_row": failures in a row,
+    "tried": chats tried, "patient": wait for names, "who": picture of each
+    name-only chat, "retried": chats that failed once, "pause": wait before the
+    next read}.
+
+    The pause between chats comes before the rows are read, so the row that is
+    clicked is the row that was read (a message arriving during a pause could
+    move the rows). A chat that fails once is put back into `wanted` and tried
+    again after the next pause, while its row is still on screen."""
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
 
     scroll_to_top(page, sel)
     state["ended"] = False
+    limit = FIND_ROUNDS if max_steps is None else min(FIND_ROUNDS, max_steps)
     last, same, scrolls = None, 0, 0
     while wanted and not out["problem"]:
+        if state["pause"]:
+            page.wait_for_timeout(PAUSE_MS)
+            state["pause"] = False
         if should_stop():
             out["problem"] = "Stopped from the Settings page."
             return
@@ -302,30 +357,29 @@ def sweep(page, sel, wanted, dry_run, should_stop, emoji_only, out, state):
             key, index = hits[0]
             wanted.discard(key)
             state["met"].add(key)
-            if state["tried"]:
-                page.wait_for_timeout(PAUSE_MS)
             state["tried"] += 1
+            state["pause"] = True
             try:
                 page.locator(sel.CHAT_ROW).nth(index).click()
-                kind = send_in_open_chat(page, sel, dry_run, emoji_only)
+                kind = send_in_open_chat(page, sel, dry_run, emoji_only, state)
             except SendError, PlaywrightError:
                 if key in state["retried"]:
                     out["failed"].append(key)
-                else:  # a slow page can fail once: try again on the next pass
+                else:  # a slow page can fail once: try again after the pause
                     state["retried"].add(key)
-                    state["later"].add(key)
+                    wanted.add(key)
                 state["in_a_row"] += 1
                 if state["in_a_row"] >= MAX_FAILS_IN_A_ROW:
                     out["problem"] = (
-                        f"Stopped after {state['in_a_row']} chats in a row could "
-                        "not be sent. The chats not tried are still to send."
+                        f"Stopped after {state['in_a_row']} tries in a row failed. "
+                        "The chats not tried are still to send."
                     )
             else:
                 state["in_a_row"] = 0
                 out["sent" if kind == "sent" else "emoji"].append(key)
             last, same = None, 0
             continue  # read again from here: a sent chat may have moved up
-        if scrolls >= FIND_ROUNDS:
+        if scrolls >= limit:
             return
         step = scroll_step(page, sel)
         at_end = not isinstance(step, dict) or bool(step.get("end", True))
@@ -339,7 +393,25 @@ def sweep(page, sel, wanted, dry_run, should_stop, emoji_only, out, state):
             return
 
 
-def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
+def new_state():
+    return {
+        "in_a_row": 0,
+        "tried": 0,
+        "patient": True,
+        "who": {},
+        "retried": set(),
+        "pause": False,
+        "shared": set(),
+        "met": set(),
+        "ended": False,
+        "hunted": set(),
+        "sticker_fails": 0,
+    }
+
+
+def send_loop(
+    page, sel, handles, dry_run, should_stop, emoji_only, out, *, reload=None
+):
     """Send to every handle in one pass down the inbox, filling `out`.
 
     The chats are not looked up one by one: the inbox is read from the top and a
@@ -349,47 +421,84 @@ def send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out):
     not in the inbox) and, once a pass has read the list to its real end (two
     passes if something else was sent, as a chat can jump to the top), also in
     out["missing"] (a subset of "failed"); chats not tried because the run
-    stopped are left out."""
+    stopped are left out.
+
+    Before chats are given up as missing, `reload()` (when given) reloads the
+    Messages page and one more full sweep looks for them; those found are sent
+    to. A stop or problem during that sweep reports no chat as missing."""
+    from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
+
     wanted = set(handles)
-    state = {
-        "in_a_row": 0,
-        "tried": 0,
-        "patient": True,
-        "who": {},
-        "retried": set(),
-        "later": set(),
-        "shared": set(),
-        "met": set(),
-        "ended": False,
-        "hunted": set(),
-    }
+    state = new_state()
     lost = set()  # not met in sweeps that reached the real end of the list
     for _ in range(MAX_PASSES):
         tried = state["tried"]
-        sweep(page, sel, wanted, dry_run, should_stop, emoji_only, out, state)
-        retry, state["later"] = state["later"], set()
+        # Only never-met chats left: they can only be at the top, so look there.
+        hunting = bool(wanted) and wanted <= state["hunted"]
+        sweep(
+            page,
+            sel,
+            wanted,
+            dry_run,
+            should_stop,
+            emoji_only,
+            out,
+            state,
+            max_steps=hunt_steps(tried) if hunting else None,
+        )
         if out["problem"]:
             # failed once, and the run ended before they could be tried again
-            out["failed"].extend(h for h in handles if h in retry or h in lost)
+            out["failed"].extend(
+                h for h in handles if h in lost or (h in wanted and h in state["met"])
+            )
             return
-        if state["ended"]:
+        if hunting:
+            # Looked at the top rows; whatever is still wanted is lost (it is
+            # "missing" only if it was never met, see below).
+            lost |= wanted
+            wanted = set()
+        elif state["ended"]:
             # The whole list was read and these chats are not in it. A chat may
             # have jumped to the top while the sweep was sending lower down, so a
-            # never-met chat gets exactly one more pass, and only if this pass
-            # sent something. After that it is lost (missing).
+            # never-met chat, or one that failed once and then moved out of sight,
+            # gets one more look at the top rows, and only if this pass tried
+            # something. After that it is lost (missing if never met).
             sent_now = state["tried"] != tried
             keep = set()
             for h in wanted:
-                if sent_now and h not in state["met"] and h not in state["hunted"]:
+                unseen = h not in state["met"] or h in state["retried"]
+                if sent_now and unseen and h not in state["hunted"]:
                     state["hunted"].add(h)
                     keep.add(h)
                 else:
                     lost.add(h)
-            wanted = keep | retry
-        else:
-            wanted |= retry
+            wanted = keep
         if not wanted or state["tried"] == tried:
             break
+    gone = {h for h in lost if h not in state["met"]}
+    if gone and not out["problem"] and not should_stop():
+        ready = True
+        if reload is not None:
+            try:
+                reload()
+            except PlaywrightError, scan.ScanError:
+                ready = False  # the page would not reload: keep what we know
+        if ready:
+            again = new_state()
+            looking = set(gone)
+            sweep(page, sel, looking, dry_run, should_stop, emoji_only, out, again)
+            state["met"] |= again["met"]
+            wanted -= again["met"]
+            lost -= again["met"]
+            # found, but its send failed once and the sweep ended before a retry
+            wanted |= looking & again["met"]
+            if looking and (out["problem"] or not again["ended"]):
+                # not a full look: these are failed, but not known to be missing
+                wanted |= looking
+                lost -= looking
+            if out["problem"]:
+                out["failed"].extend(h for h in handles if h in wanted or h in lost)
+                return
     out["failed"].extend(h for h in handles if h in wanted or h in lost)
     out.setdefault("missing", [])
     out["missing"].extend(h for h in handles if h in lost and h not in state["met"])
@@ -442,7 +551,16 @@ def send_chats(
             page.set_default_timeout(STEP_TIMEOUT_MS)
             page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000)
             scan.wait_for_chats(page, context, sel, should_stop, say)
-            send_loop(page, sel, handles, dry_run, should_stop, emoji_only, out)
+
+            def reload():
+                page.goto(
+                    sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000
+                )
+                scan.wait_for_chats(page, context, sel, should_stop, say)
+
+            send_loop(
+                page, sel, handles, dry_run, should_stop, emoji_only, out, reload=reload
+            )
         except PlaywrightError as exc:
             if not (out["sent"] or out["emoji"] or out["failed"]):
                 raise scan.ScanError(
