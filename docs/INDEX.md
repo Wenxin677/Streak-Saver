@@ -45,6 +45,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-03-theme-switch-no-view-transition.md](changes/2026/2026-12-03-theme-switch-no-view-transition.md): the light/dark switch changes at once with no view transition (supersedes the circle reveal) after the tab showed "Aw, Snap!".
 - [changes/2026/2026-12-02-streak-card-ring.md](changes/2026/2026-12-02-streak-card-ring.md): Streaks cards show the state as a ring around the avatar (orange to send, green sent, dashed grey waiting or paused) with one short state word, and no day count.
 - [changes/2026/2026-12-02-recheck-missing-chat-on-send.md](changes/2026/2026-12-02-recheck-missing-chat-on-send.md): Send now reloads TikTok's Messages page and looks once more for a chat it could not find before reporting it missing (helper version 23).
 - [changes/2026/2026-12-02-hide-chats-gone-from-tiktok.md](changes/2026/2026-12-02-hide-chats-gone-from-tiktok.md): chats a read no longer lists are hidden (no streak: first miss; streak: second miss in a row) and come back when listed again (migration `inbox/0011`).

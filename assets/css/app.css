@@ -249,14 +249,6 @@ p a:hover, .help a:hover, .lead a:hover, .sub a:hover { text-decoration-thicknes
 [data-mode="dark"] .theme-icon .icon-moon { opacity: 0; transform: rotate(90deg) scale(.4); }
 [data-mode="dark"] .theme-icon .icon-sun { opacity: 1; transform: none; }
 :root.theme-ready .theme-icon svg { transition: transform 350ms var(--ease-out), opacity 250ms ease; }
-/* A theme change while a view transition is available: the new theme grows as a
-   circle from the pressed toggle (theme.js drives the clip). The bar and the page
-   lose their names for that moment so they belong to the one root picture, and
-   the pressed toggle keeps its own layer so it stays crisp above the circle. */
-:root.vt-theme .side, :root.vt-theme .main { view-transition-name: none; }
-:root.vt-theme::view-transition-old(root), :root.vt-theme::view-transition-new(root),
-:root.vt-theme::view-transition-old(theme-toggle), :root.vt-theme::view-transition-new(theme-toggle) { animation: none; mix-blend-mode: normal; }
-.theme-toggle-active { view-transition-name: theme-toggle; }
 
 .main { position: relative; width: min(1440px, 100%); margin-inline: auto; padding: 8px 36px var(--pad); }
 /* A page that is slow to arrive: a thin bar runs along the top of the window and

@@ -2,6 +2,7 @@
 - Date: 2026-12-02
 - Type: feat
 - Related: [2026-11-04-theme-toggle.md](2026-11-04-theme-toggle.md)
+- Status: superseded by [2026-12-03-theme-switch-no-view-transition.md](2026-12-03-theme-switch-no-view-transition.md)
 
 ## Problem
 The theme flipped instantly. The browser bar colour (`meta theme-color`) stayed light blue in dark mode.
