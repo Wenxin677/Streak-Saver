@@ -5,9 +5,6 @@
   const KEY = "theme";
   const root = document.documentElement;
   const dark = matchMedia("(prefers-color-scheme: dark)");
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
-  const EASE = "cubic-bezier(.23, 1, .32, 1)"; // --ease-out
-  let running = false; // a reveal is on screen: further presses are ignored
 
   function saved() {
     try {
@@ -49,50 +46,12 @@
     sync();
   }
 
-  // The new theme grows as a circle from the pressed toggle. Without view
-  // transitions, or with reduced motion, the theme simply changes.
-  function reveal(next, button, e) {
-    const box = button.getBoundingClientRect();
-    const keyboard = !e.clientX && !e.clientY;
-    const x = keyboard ? box.left + box.width / 2 : e.clientX;
-    const y = keyboard ? box.top + box.height / 2 : e.clientY;
-    const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-    const round = button.classList.contains("theme-toggle");
-    running = true;
-    root.classList.add("vt-theme");
-    button.classList.add("theme-toggle-active");
-    const end = () => {
-      running = false;
-      root.classList.remove("vt-theme");
-      button.classList.remove("theme-toggle-active");
-    };
-    let transition;
-    try {
-      transition = document.startViewTransition(() => apply(next));
-    } catch (err) {
-      end();
-      apply(next);
-      return;
-    }
-    transition.ready.then(() => {
-      root.animate(
-        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
-        { duration: 450, easing: EASE, pseudoElement: "::view-transition-new(root)" },
-      );
-      const turn = round ? "rotate(90deg) scale(.4)" : "scale(.9)";
-      const back = round ? "rotate(-90deg) scale(.4)" : "scale(.9)";
-      root.animate({ opacity: [1, 0], transform: ["none", turn] }, { duration: 300, easing: EASE, fill: "both", pseudoElement: "::view-transition-old(theme-toggle)" });
-      root.animate({ opacity: [0, 1], transform: [back, "none"] }, { duration: 300, easing: EASE, fill: "both", pseudoElement: "::view-transition-new(theme-toggle)" });
-    }, () => {});
-    transition.finished.then(end, end);
-  }
-
+  // The theme changes at once. No view transition runs here: a same-document
+  // transition over the whole page is what crashed the tab (docs/changes).
   document.addEventListener("click", (e) => {
     const button = e.target.closest("[data-theme-toggle]");
-    if (!button || running) return;
-    const next = current() === "dark" ? "light" : "dark";
-    if (typeof document.startViewTransition !== "function" || reduce.matches) apply(next);
-    else reveal(next, button, e);
+    if (!button) return;
+    apply(current() === "dark" ? "light" : "dark");
   });
 
   dark.addEventListener("change", sync);

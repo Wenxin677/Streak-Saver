@@ -1,5 +1,6 @@
-"""The light / dark switch (assets/js/theme.js): the new theme grows as a circle
-from the pressed toggle, in both directions, and the browser bar colour follows.
+"""The light / dark switch (assets/js/theme.js): the theme changes at once, in both
+directions, without any view transition (a same-document transition over the whole
+page crashed the tab), and the browser bar colour follows.
 Checked in a real Chromium against the live test server; skipped when no browser
 is installed. Database work is done before the browser starts (see
 test_page_transitions)."""
@@ -14,7 +15,7 @@ from inbox.tests.helpers import chat, make_account, seed
 from inbox.tests.test_page_transitions import _OneRequestAtATime
 from inbox.tests.test_preload_tabs import _launch
 
-# Counts the view transitions the page starts and notes if a reveal clip ran.
+# Counts the view transitions the page starts (the switch must start none).
 SPY = """
 window.__vt = 0;
 const start = Document.prototype.startViewTransition;
@@ -32,8 +33,6 @@ STATE = """() => ({
   bar: document.querySelector('meta[name=theme-color]').content,
   bg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
   vt: window.__vt,
-  busy: document.documentElement.classList.contains('vt-theme'),
-  names: [...document.querySelectorAll('.theme-toggle-active')].length,
 })"""
 
 
@@ -75,6 +74,7 @@ class ThemeTransitionTests(StaticLiveServerTestCase):
                 page = context.new_page()
                 errors = []
                 page.on("pageerror", lambda exc: errors.append(str(exc)))
+                page.on("crash", lambda: errors.append("the page crashed"))
                 page.goto(self.home if signed_in else self.login)
                 page.wait_for_load_state("load")
                 check(page)
@@ -82,12 +82,7 @@ class ThemeTransitionTests(StaticLiveServerTestCase):
             finally:
                 browser.close()
 
-    def _settled(self, page):
-        page.wait_for_function(
-            "() => !document.documentElement.classList.contains('vt-theme')"
-        )
-
-    def test_both_directions_reveal_and_the_browser_bar_follows(self):
+    def test_both_directions_switch_at_once_and_the_browser_bar_follows(self):
         def check(page):
             page.evaluate("localStorage.clear()")
             page.reload()
@@ -96,18 +91,52 @@ class ThemeTransitionTests(StaticLiveServerTestCase):
             go = "dark" if start["bg"] == "#eef2f8" else "light"
             for want in (go, "light" if go == "dark" else "dark"):
                 toggle.click()
-                self._settled(page)
                 now = page.evaluate(STATE)
                 self.assertEqual(now["theme"], want)
                 self.assertEqual(now["stored"], want)
                 self.assertEqual(now["bar"], now["bg"])
-                self.assertFalse(now["busy"])
-                self.assertEqual(now["names"], 0)
                 self.assertEqual(
                     toggle.get_attribute("aria-label"),
                     f"Switch to {'light' if want == 'dark' else 'dark'} mode",
                 )
-            self.assertEqual(page.evaluate(STATE)["vt"], 2)
+            self.assertEqual(page.evaluate(STATE)["vt"], 0)
+
+        self._run(check, color_scheme="light")
+
+    def test_rapid_presses_stay_stable_and_the_last_one_is_kept(self):
+        def check(page):
+            page.evaluate("localStorage.clear()")
+            page.reload()
+            start = page.evaluate(STATE)["theme"]
+            toggle = page.locator("header .theme-toggle")
+            for _ in range(41):  # odd: ends opposite to where it began
+                toggle.click(no_wait_after=True)
+            now = page.evaluate(STATE)
+            first = "dark" if start != "dark" else "light"
+            self.assertEqual(now["theme"], first)
+            self.assertEqual(now["stored"], first)
+            self.assertEqual(now["bar"], now["bg"])
+            self.assertEqual(now["vt"], 0)
+            page.reload()  # the choice survives a refresh
+            self.assertEqual(page.evaluate(STATE)["theme"], first)
+
+        self._run(check, color_scheme="light")
+
+    def test_switching_while_changing_tab_stays_stable(self):
+        def check(page):
+            page.evaluate("localStorage.clear()")
+            page.reload()
+            toggle = page.locator("header .theme-toggle")
+            for i in range(6):
+                section = "inbox" if i % 2 == 0 else "home"
+                page.locator(f'.tabs[data-tabs] a[data-section="{section}"]').click()
+                toggle.click()
+                page.wait_for_selector(f'#main[data-section="{section}"]')
+            now = page.evaluate(STATE)
+            self.assertEqual(
+                now["theme"], "light" if now["bg"] == "#eef2f8" else "dark"
+            )
+            self.assertEqual(now["bar"], now["bg"])
 
         self._run(check, color_scheme="light")
 
@@ -143,11 +172,9 @@ class ThemeTransitionTests(StaticLiveServerTestCase):
             page.wait_for_selector("dialog.profile[open]")
             button = page.locator(".profile-foot [data-theme-toggle]")
             button.click()
-            self._settled(page)
             self.assertEqual(page.evaluate(STATE)["theme"], "dark")
             self.assertIn("Light mode", button.inner_text())
             button.click()
-            self._settled(page)
             self.assertEqual(page.evaluate(STATE)["theme"], "light")
 
         self._run(check, color_scheme="light")
@@ -157,7 +184,6 @@ class ThemeTransitionTests(StaticLiveServerTestCase):
             page.evaluate("localStorage.clear()")
             page.reload()
             page.locator("[data-theme-toggle]").click()
-            self._settled(page)
             now = page.evaluate(STATE)
             self.assertEqual(now["theme"], "dark")
             self.assertEqual(now["bar"], now["bg"])
