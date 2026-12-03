@@ -45,6 +45,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-03-chat-names-not-messages.md](changes/2026/2026-12-03-chat-names-not-messages.md): rows whose name was guessed from their text (no link, no @name, no name label) are no longer chats, system lines such as "Message request accepted" are never names, and stale new chats are hidden (helper version 24).
 - [changes/2026/2026-12-02-theme-circle-reveal.md](changes/2026/2026-12-02-theme-circle-reveal.md): the light / dark switch grows the new theme as a circle from the pressed toggle (instant with reduced motion or no view transitions), the sun and moon turn into each other, and the browser bar colour now follows the theme.
 - [changes/2026/2026-12-02-send-only-to-waiting-chats.md](changes/2026/2026-12-02-send-only-to-waiting-chats.md): the dashboard can send to only the chats still waiting, from a menu beside Send now and from Nyro's bubble; Send now is unchanged.
 - [changes/2026/2026-12-02-change-notices-as-popups.md](changes/2026/2026-12-02-change-notices-as-popups.md): the dashboard's "Changed" card (name or picture changed) is now pop-ups in the top-right that count down 4 s and fold away; closing one dismisses it on the server.

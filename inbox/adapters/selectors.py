@@ -84,7 +84,9 @@ READ_ROWS = """
     // never a name.
     const previewText = text(row.querySelector(previewSel));
     const activity = /^(you\\s+)?(sent|shared|replied|reacted|liked|forwarded)\\b/i;
-    const system = /this message type isn.t supported|download tiktok app/i;
+    const system = new RegExp(
+      "this message type isn.t supported|download tiktok app"
+      + "|message request accepted|you can start chatting", "i");
     const wrong = (s) => !s || activity.test(s) || system.test(s) || s === previewText;
     // A time or date ("· 10:57", "· 11/5/2026") is never a name either.
     const notName = (s) => wrong(s) || flame.test(s)

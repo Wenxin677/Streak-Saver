@@ -194,7 +194,11 @@ ACTIVITY = re.compile(
 
 # TikTok's own placeholder for a message it cannot show. It is never a name; a
 # chat whose only readable text is this has no name or @name to read.
-SYSTEM_TEXT = re.compile(r"this message type isn.t supported|download tiktok app", re.I)
+SYSTEM_TEXT = re.compile(
+    r"this message type isn.t supported|download tiktok app"
+    r"|message request accepted|you can start chatting",
+    re.I,
+)
 UNNAMED = "Unnamed chat"
 # Key prefix of a chat named only by symbols; inbox/services.py keeps these.
 SYMBOL_KEY = "~"
@@ -216,6 +220,19 @@ def symbol_name(row):
         return False
     name = " ".join(INVISIBLE.sub("", row.get("name") or "").split())
     return bool(name) and not any(c.isalnum() for c in name)
+
+
+def guessed(row):
+    """A row with no profile link, no @name and no name label of its own: its
+    name was guessed from the row's text, so it may be the last message."""
+    return not (row.get("link") or row.get("handle") or row.get("labeled"))
+
+
+def drops_guessed(rows):
+    """Whether guessed rows are left out of this pass: only when at least one row
+    is trustworthy (link, @name or name label). When none is, the name label is
+    probably wrong for the whole page, so every row is kept as before."""
+    return any(not guessed(r) for r in rows)
 
 
 def not_a_chat(row):
@@ -426,14 +443,18 @@ def load_all_rows(page, sel):
 LAST_STATS = {}
 
 
-def _snapshot_indexed(rows):
+def _snapshot_indexed(rows, skip_guessed=False):
     """Rows on screen -> [(key, row, index)]. Rows with no profile link are keyed by
     name, so two chats with the same name get "name", "name#2" in page order
-    instead of being merged into one. `index` is the row's place among all rows."""
+    instead of being merged into one. `index` is the row's place among all rows.
+    With `skip_guessed`, rows whose name was guessed are left out (see
+    drops_guessed); the send leaves it off so it still finds a chat stored under
+    a guessed name."""
     out, count = [], {}
+    drop = skip_guessed and drops_guessed(rows)
     for index, row in enumerate(rows):
         key = _row_key(row)
-        if not key or not_a_chat(row):
+        if not key or not_a_chat(row) or (drop and guessed(row)):
             continue
         count[key] = count.get(key, 0) + 1
         by_name = not (row.get("link") or row.get("handle"))
@@ -443,8 +464,8 @@ def _snapshot_indexed(rows):
     return out
 
 
-def _snapshot(rows):
-    return [(key, row) for key, row, _ in _snapshot_indexed(rows)]
+def _snapshot(rows, skip_guessed=False):
+    return [(key, row) for key, row, _ in _snapshot_indexed(rows, skip_guessed)]
 
 
 def read_chats(page, sel, ids=None, found=None):
@@ -465,8 +486,12 @@ def read_chats(page, sel, ids=None, found=None):
         before = len(seen)
         rows, settled = _read_settled(page, sel, patient)
         patient = patient and settled
-        skipped = max(skipped, sum(1 for r in rows if not _row_key(r)))
-        for key, row in _snapshot(rows):
+        drop = drops_guessed(rows)
+        skipped = max(
+            skipped,
+            sum(1 for r in rows if not _row_key(r) or (drop and guessed(r))),
+        )
+        for key, row in _snapshot(rows, skip_guessed=True):
             if key not in seen:
                 seen[key] = {**row, "key": key}
         if found:

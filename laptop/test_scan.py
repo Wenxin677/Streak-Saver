@@ -505,6 +505,77 @@ class UnknownLabelTests(unittest.TestCase):
         self.assertEqual([c["name"] for c in chats], ["Cyzie", "M'ny"])
 
 
+SYSTEM_LINE = "Message request accepted. You can start chatting."
+
+
+class GuessedNameTests(unittest.TestCase):
+    """A row whose name was guessed from its text (no link, no @name, no name
+    label) may be showing the last message, so it is not kept as a chat."""
+
+    def trusted(self, **kw):
+        return {"name": "Mia", "link": "mia", "labeled": True, **kw}
+
+    def guessed(self, name="Haha", **kw):
+        return {"name": name, "labeled": False, "preview": "", **kw}
+
+    def test_an_unlabeled_row_with_no_link_or_handle_is_left_out(self):
+        rows = [self.trusted(), self.guessed("Haha")]
+        self.assertEqual([k for k, _ in scan._snapshot(rows, True)], ["@mia"])
+
+    def test_a_link_or_a_handle_or_a_label_each_make_a_row_trustworthy(self):
+        rows = [
+            self.guessed("A", link="a"),
+            self.guessed("B", handle="@b"),
+            self.guessed("C", labeled=True),
+            self.guessed("Haha"),
+        ]
+        self.assertEqual([k for k, _ in scan._snapshot(rows, True)], ["@a", "@b", "C"])
+
+    def test_the_system_line_is_never_a_name_or_a_key(self):
+        row = self.guessed(SYSTEM_LINE)
+        self.assertEqual(scan.display_name({**row, "avatar": "x"}), "Unnamed chat")
+        self.assertFalse(scan.SYSTEM_TEXT.search("Haha"))
+        for text in (SYSTEM_LINE, "message request accepted", "You can start chatting"):
+            self.assertTrue(scan.SYSTEM_TEXT.search(text), text)
+        keys = [k for k, _ in scan._snapshot([self.trusted(), row], True)]
+        self.assertEqual(keys, ["@mia"])
+        self.assertNotIn(SYSTEM_LINE, [c["name"] for c in scan.chats_from_rows([row])])
+
+    def test_a_labeled_row_named_like_the_system_line_gets_a_placeholder(self):
+        row = {"name": SYSTEM_LINE, "labeled": True, "avatar": "", "preview": ""}
+        self.assertNotEqual(scan.display_name(row), SYSTEM_LINE)
+
+    def test_nothing_trustworthy_keeps_every_row(self):
+        rows = [self.guessed("Haha"), self.guessed("Kyo")]
+        self.assertFalse(scan.drops_guessed(rows))
+        self.assertEqual([k for k, _ in scan._snapshot(rows, True)], ["Haha", "Kyo"])
+
+    def test_read_chats_keeps_the_trusted_row_and_counts_the_other_as_skipped(self):
+        rows = [self.trusted(), self.guessed("Haha")]
+        with (
+            mock.patch.object(scan, "_read_settled", return_value=(rows, True)),
+            mock.patch.object(scan, "_scroll_once"),
+            mock.patch.object(scan, "STALL_ROUNDS", 1),
+            mock.patch.object(scan, "SCROLL_WAIT_MS", 0),
+        ):
+            chats = scan.read_chats(object(), object())
+        self.assertEqual([c["handle"] for c in chats], ["@mia"])
+        self.assertEqual(scan.LAST_STATS["skipped"], 1)
+        self.assertEqual(scan.LAST_STATS["rows"], 1)
+
+    def test_read_chats_keeps_all_rows_when_none_is_trustworthy(self):
+        rows = [self.guessed("Haha"), self.guessed("Kyo")]
+        with (
+            mock.patch.object(scan, "_read_settled", return_value=(rows, True)),
+            mock.patch.object(scan, "_scroll_once"),
+            mock.patch.object(scan, "STALL_ROUNDS", 1),
+            mock.patch.object(scan, "SCROLL_WAIT_MS", 0),
+        ):
+            chats = scan.read_chats(object(), object())
+        self.assertEqual([c["handle"] for c in chats], ["Haha", "Kyo"])
+        self.assertEqual(scan.LAST_STATS["skipped"], 0)
+
+
 class StableIdTests(unittest.TestCase):
     def test_pairs_an_at_name_with_its_number_anywhere_in_the_json(self):
         body = {

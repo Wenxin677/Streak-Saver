@@ -1,5 +1,6 @@
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from inbox.models import Conversation
 from inbox.tests.helpers import PASSWORD, chat, make_account, page_text, seed
@@ -52,3 +53,62 @@ class StaleStreakTests(TestCase):
         body = page_text(self.client.get(reverse("home")))
         self.assertNotIn("Mia", body)
         self.assertIn("Sam", body)
+
+
+class StaleNewChatTests(TestCase):
+    """New chats keyed by guessed text that a later full read no longer lists."""
+
+    def hidden(self, account):
+        return set(
+            Conversation.objects.filter(account=account, removed=True).values_list(
+                "handle", flat=True
+            )
+        )
+
+    def start(self, account, *chats):
+        seed(account, [chat("@base")])  # the first read marks nothing new
+        seed(account, [chat("@base"), *chats])  # later reads mark new chats new
+
+    def test_hides_an_unlisted_new_chat_with_no_streak_and_no_at(self):
+        account = make_account()
+        self.start(account, chat("Haha"))
+        seed(account, [chat("@base")])
+        self.assertEqual(self.hidden(account), {"Haha"})
+        self.assertTrue(Conversation.objects.filter(handle="Haha").exists())
+
+    def test_keeps_at_chats_listed_chats_and_streak_chats(self):
+        account = make_account()
+        self.start(account, chat("@new"), chat("Kyo"), chat("Streaky", 4))
+        Conversation.objects.create(
+            account=account,
+            handle="Typed",
+            name="Typed",
+            is_new=True,
+            streak_days=3,
+            streak_manual=True,
+            seen_at=timezone.now(),
+        )
+        seed(account, [chat("@base"), chat("Kyo")])
+        self.assertEqual(self.hidden(account), set())
+
+    def test_keeps_a_chat_the_owner_already_answered(self):
+        account = make_account()
+        self.start(account, chat("Haha"))
+        Conversation.objects.filter(handle="Haha").update(is_new=False)
+        seed(account, [chat("@base")])
+        self.assertEqual(self.hidden(account), set())
+
+    def test_an_empty_read_hides_nothing(self):
+        account = make_account()
+        self.start(account, chat("Haha"))
+        seed(account, [])
+        self.assertEqual(self.hidden(account), set())
+
+    def test_other_accounts_are_untouched(self):
+        ana = make_account("ana")
+        bob = make_account("bob")
+        self.start(ana, chat("Haha"))
+        self.start(bob, chat("Haha"))
+        seed(ana, [chat("@base")])
+        self.assertEqual(self.hidden(ana), {"Haha"})
+        self.assertEqual(self.hidden(bob), set())

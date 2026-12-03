@@ -81,6 +81,23 @@ def hide_non_chats(account):
     return len(stale)
 
 
+def hide_unlisted_new_chats(account, handles):
+    """Hide new chats that a full read no longer lists (hidden, not deleted).
+
+    A chat keyed by guessed text (a last message such as "Haha") is a new chat
+    every time its text changes, and the old key is never listed again. Only
+    chats that are still marked new, have no streak (detected or typed) and are
+    keyed by name rather than "@" are touched. Returns how many."""
+    return (
+        account.conversations.filter(
+            removed=False, is_new=True, streak_days=0, streak_manual=False
+        )
+        .exclude(handle__in=handles)
+        .exclude(handle__startswith="@")
+        .update(removed=True)
+    )
+
+
 SESSION_KEY = "tiktok_account"
 MAX_ACCOUNTS = 5
 MAX_LABEL = 60
@@ -315,6 +332,7 @@ def _store(account, chats, changes=None):
             by_uid[obj.tiktok_id] = obj
     hide_non_chats(account)
     if chats:
+        hide_unlisted_new_chats(account, [chat.handle for chat in chats])
         # A streak chat missing from a non-empty check has ended or left the list.
         # A streak the owner typed in stays until the owner changes it.
         Conversation.objects.filter(
