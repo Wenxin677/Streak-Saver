@@ -114,6 +114,34 @@ class SenderPageTests(unittest.TestCase):
         self.assertEqual((kind, messages), ("sent", [sender.EMOJI_TEXT]))
         self.assertNotIn(1_000, waits)
         self.assertLessEqual(max(waits, default=0), 250)
+        # the confirming poll after the send is 100 ms (the quiet check before
+        # typing keeps its 250 ms polls)
+        self.assertEqual(sender.count_grew.__defaults__, (100,))
+
+    def test_after_two_sticker_failures_the_emoji_is_sent_at_once(self):
+        state = {"sticker_fails": sender.STICKER_GIVE_UP}
+
+        def action(page, sel):
+            kind = sender.send_in_open_chat(page, sel, False, False, state)
+            return kind, page.query_selector(sel.STICKER_ITEM)
+
+        (kind, sticker), messages = self.run_page(action, broken=True)
+        # no sticker was even opened, and the result is still the "emoji" one
+        self.assertEqual(
+            (kind, sticker, messages), ("emoji", None, [sender.EMOJI_TEXT])
+        )
+
+    def test_sticker_failures_are_counted_and_a_good_sticker_resets_the_count(self):
+        state = {"sticker_fails": 0}
+        kind, _ = self.run_page(
+            lambda p, s: sender.send_in_open_chat(p, s, False, False, state),
+            broken=True,
+        )
+        self.assertEqual((kind, state["sticker_fails"]), ("emoji", 1))
+        kind, _ = self.run_page(
+            lambda p, s: sender.send_in_open_chat(p, s, False, False, state)
+        )
+        self.assertEqual((kind, state["sticker_fails"]), ("sent", 0))
 
 
 LONG_PAGE = """
@@ -199,6 +227,7 @@ class PassDownTests(unittest.TestCase):
         flaky=False,
         extra_patches=(),
         waits=None,
+        on_wait=None,
     ):
         from playwright.sync_api import sync_playwright
 
@@ -215,11 +244,14 @@ class PassDownTests(unittest.TestCase):
                 try:
                     page = browser.new_page()
                     page.set_content(html or LONG_PAGE)
-                    if waits is not None:
+                    if waits is not None or on_wait is not None:
                         real_wait = page.wait_for_timeout
 
                         def wait(ms):
-                            waits.append(ms)
+                            if waits is not None:
+                                waits.append(ms)
+                            if on_wait is not None:
+                                on_wait(page, ms)
                             return real_wait(ms)
 
                         page.wait_for_timeout = wait
@@ -243,6 +275,7 @@ class PassDownTests(unittest.TestCase):
                     patches = [
                         mock.patch.object(scan, "SCROLL_WAIT_MS", 50),
                         mock.patch.object(scan, "SETTLE_WAIT_MS", 300),
+                        mock.patch.object(scan, "SETTLE_TRIES", 8),
                         mock.patch.object(sender, "PAUSE_MS", 0),
                         mock.patch.object(sender, "scroll_to_top", top),
                         mock.patch.object(sender, "scroll_step", step),
@@ -318,7 +351,10 @@ class PassDownTests(unittest.TestCase):
         n = sender.MAX_FAILS_IN_A_ROW
         handles = [f"@user{i}" for i in range(n + 3)]
         out, _, _ = self.run_loop(handles, fail_after=0)
-        self.assertEqual(out["failed"], handles[:n])
+        # Every attempt counts, and a chat is tried twice (the second time right
+        # away): so the run ends after n attempts, in the third chat.
+        self.assertEqual(out["failed"], handles[:3])
+        self.assertNotIn(handles[3], out["failed"])
         self.assertIn("still to send", out["problem"])
 
     def test_a_chat_never_met_is_missing_and_failed(self):
@@ -327,9 +363,41 @@ class PassDownTests(unittest.TestCase):
         )
         self.assertEqual(clicked, ["user30"])
         self.assertEqual((out["failed"], out["missing"]), (["@nobody"], ["@nobody"]))
-        # at most one extra pass hunting for the missing chat, then it is given up
+        # one extra look at the top rows for the missing chat, then it is given up
         self.assertEqual(calls["top"], 2)
         self.assertLessEqual(calls["step"], 120)
+
+    def test_the_extra_look_for_a_never_met_chat_scrolls_only_a_few_steps(self):
+        seen, passes, steps = [], [], [0]
+        real_sweep, real_step = sender.sweep, sender.scroll_step
+
+        def counted_step(*args):
+            steps[0] += 1
+            return real_step(*args)
+
+        def spy(*args, **kwargs):
+            seen.append(kwargs.get("max_steps"))
+            before = steps[0]
+            try:
+                return real_sweep(*args, **kwargs)
+            finally:
+                passes.append(steps[0] - before)
+
+        out, _, _ = self.run_loop(
+            ["@nobody", "@user30"],
+            extra_patches=reaches_the_end()
+            + [
+                mock.patch.object(sender, "sweep", spy),
+                mock.patch.object(sender, "scroll_step", counted_step),
+            ],
+        )
+        # a whole pass first (no step limit), then a look limited to the top rows
+        self.assertEqual(seen, [None, sender.hunt_steps(1)])
+        self.assertEqual(out["missing"], ["@nobody"])
+        self.assertGreater(passes[0], 20)  # the whole list
+        self.assertLessEqual(passes[1], sender.hunt_steps(1))
+        self.assertEqual(sender.hunt_steps(0), 3)
+        self.assertEqual(sender.hunt_steps(30), 10)
 
     def test_a_chat_that_is_never_found_costs_one_sweep_when_nothing_else_is_sent(
         self,
@@ -363,12 +431,13 @@ class PassDownTests(unittest.TestCase):
         out, _, _ = self.run_loop(["@nobody"], extra_patches=[not_at_the_end])
         self.assertEqual((out["failed"], out["missing"]), (["@nobody"], []))
 
-    def test_a_missing_chat_does_not_stop_a_failed_chat_from_a_second_pass(self):
+    def test_a_missing_chat_does_not_stop_a_failed_chat_from_being_tried_again(self):
         out, _, calls = self.run_loop(
             ["@user3", "@nobody"], flaky=True, extra_patches=reaches_the_end()
         )
         self.assertEqual((out["sent"], out["missing"]), (["@user3"], ["@nobody"]))
-        self.assertEqual(calls["top"], 2)  # the retry of @user3 only
+        # @user3 is tried again at once; the second pass is the look for @nobody
+        self.assertEqual(calls["top"], 2)
 
     def test_a_chat_that_failed_twice_is_not_missing(self):
         out, _, _ = self.run_loop(["@user3"], fail_after=0)
@@ -400,21 +469,68 @@ class PassDownTests(unittest.TestCase):
         self.assertEqual((out["sent"], out["failed"]), (["Late"], []))
         self.assertEqual(clicked, ["late"])
 
-    def test_a_chat_that_failed_once_is_tried_again_on_the_next_pass(self):
-        out, clicked, _ = self.run_loop(["@user3"], flaky=True)
+    def test_a_chat_that_failed_once_is_tried_again_at_once_without_a_new_pass(self):
+        out, clicked, calls = self.run_loop(["@user3"], flaky=True)
         self.assertEqual((out["sent"], out["failed"]), (["@user3"], []))
         self.assertEqual(out["problem"], "")
+        self.assertEqual(calls["top"], 1)  # no second trip down the inbox
 
     def test_a_chat_that_fails_twice_is_reported_failed(self):
         out, _, _ = self.run_loop(["@user3"], fail_after=0)
         self.assertEqual((out["sent"], out["failed"]), ([], ["@user3"]))
 
-    def test_a_retry_finds_the_same_name_chat_again_after_the_order_changed(self):
-        # Ann (picture a) fails once; Ann#2 (picture b) is then sent and moves to
-        # the top, so the page now calls picture b "Ann". The retry must still be a.
+    def test_a_chat_that_failed_once_and_moved_out_of_sight_is_found_at_the_top(self):
+        # user30 fails once; while the pause runs it jumps to the top of the list,
+        # so it is no longer on screen for its second try. It gets one look at the
+        # top rows instead of being given up.
+        moved = []
+
+        def jumps_to_the_top(page, ms):
+            if ms == 1234 and not moved:
+                moved.append(1)
+                page.evaluate(
+                    "order = [30, ...order.filter((n) => n !== 30)]; render();"
+                )
+
+        out, clicked, _ = self.run_loop(
+            ["@user30"],
+            html=JUMP_PAGE,
+            flaky=True,
+            on_wait=jumps_to_the_top,
+            extra_patches=reaches_the_end()
+            + [mock.patch.object(sender, "PAUSE_MS", 1234)],
+        )
+        self.assertEqual(
+            (out["sent"], out["failed"], out["missing"]), (["@user30"], [], [])
+        )
+
+    def test_a_retry_finds_the_same_name_chat_again(self):
+        # Ann (picture a) fails once and is tried again at once (still the row for
+        # picture a); then Ann#2 (picture b) is sent.
         out, clicked, _ = self.run_loop(["Ann", "Ann#2"], html=ANN_PAGE, flaky=True)
-        self.assertEqual(clicked, ["a", "b", "a"])
+        self.assertEqual(clicked, ["a", "a", "b"])
         self.assertEqual((sorted(out["sent"]), out["failed"]), (["Ann", "Ann#2"], []))
+
+    def test_the_rows_are_read_after_the_pause_so_the_click_hits_the_row_read(self):
+        # A message arriving during the pause adds a row at the top. The chat is
+        # found again after the pause, so the click does not land on its neighbour.
+        def a_new_chat_arrives(page, ms):
+            if ms == 1234:
+                page.evaluate(PREPEND_CHAT_JS)
+
+        _, clicked, _ = self.run_loop(
+            ["@user2", "@user3"],
+            on_wait=a_new_chat_arrives,
+            extra_patches=[mock.patch.object(sender, "PAUSE_MS", 1234)],
+        )
+        self.assertEqual(clicked, ["user2", "user3"])
+
+    def test_a_row_with_a_profile_link_is_not_waited_for_its_name(self):
+        waits = []
+        out, clicked, _ = self.run_loop(["@nameless"], html=NAMELESS_PAGE, waits=waits)
+        self.assertEqual((out["sent"], out["failed"]), (["@nameless"], []))
+        self.assertEqual(clicked, ["nameless"])
+        self.assertNotIn(300, waits)  # the patched wait for names never ran
 
     def test_same_name_chats_without_pictures_are_told_apart_by_order(self):
         out, clicked, _ = self.run_loop(["Ann#2"], html=ANN_PAGE_NO_PICTURES)
@@ -477,6 +593,33 @@ RESIGN_PAGE = """
 """
 
 
+# A chat arrives at the top of the list (during the pause between two sends).
+PREPEND_CHAT_JS = """
+(() => {
+  const list = document.getElementById('list');
+  const d = document.createElement('div');
+  d.setAttribute('data-e2e', 'chat-list-item');
+  d.style.height = '60px';
+  d.innerHTML = '<a href="/@intruder">x</a>'
+    + '<span data-e2e="chat-nickname">Intruder</span>';
+  d.onclick = () => window.log.push('intruder');
+  list.prepend(d);
+})()
+"""
+
+# A chat with a profile link whose name label never loads.
+NAMELESS_PAGE = """
+<div data-e2e="chat-list" id="list" style="height:200px;overflow:auto">
+  <div data-e2e="chat-list-item" id="n"><a href="/@nameless">x</a></div>
+</div>
+<div data-e2e="message-input-area"><div contenteditable="true"></div></div>
+<script>
+  window.log = [];
+  document.getElementById('n').onclick = () => window.log.push('nameless');
+</script>
+"""
+
+
 ANN_PAGE = ann_page(True)
 ANN_PAGE_NO_PICTURES = ann_page(False)
 
@@ -529,7 +672,9 @@ class StepTests(unittest.TestCase):
 
 
 class ScrollWaitTests(unittest.TestCase):
-    def waits_for_one_step(self, *, scrolled_to_end, full_wait):
+    def waits_for_one_step(
+        self, *, scrolled_to_end, full_wait, action=sender.scroll_step
+    ):
         from playwright.sync_api import sync_playwright
 
         sel = scan.load_selectors()
@@ -555,12 +700,24 @@ class ScrollWaitTests(unittest.TestCase):
                         real_wait(min(ms, 50)),
                     )
                     with mock.patch.object(scan, "SCROLL_WAIT_MS", full_wait):
-                        sender.scroll_step(page, sel)
+                        action(page, sel)
                 finally:
                     browser.close()
         except Exception as exc:  # noqa: BLE001
             raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
         return waits
+
+    def test_going_to_the_top_of_a_list_already_at_the_top_waits_for_nothing(self):
+        waits = self.waits_for_one_step(
+            scrolled_to_end=False, full_wait=3000, action=sender.scroll_to_top
+        )
+        self.assertEqual(waits, [])
+
+    def test_going_to_the_top_of_a_scrolled_list_waits_for_it_to_redraw(self):
+        waits = self.waits_for_one_step(
+            scrolled_to_end=True, full_wait=3000, action=sender.scroll_to_top
+        )
+        self.assertEqual(waits, [300])
 
     def test_a_step_in_the_middle_of_the_list_waits_only_the_short_wait(self):
         waits = self.waits_for_one_step(scrolled_to_end=False, full_wait=3000)
