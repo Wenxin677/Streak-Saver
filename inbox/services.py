@@ -87,7 +87,8 @@ def hide_unlisted_new_chats(account, handles):
     A chat keyed by guessed text (a last message such as "Haha") is a new chat
     every time its text changes, and the old key is never listed again. Only
     chats that are still marked new, have no streak (detected or typed) and are
-    keyed by name rather than "@" are touched. Returns how many."""
+    keyed by name rather than "@" (so "~" symbol keys and "#2" copies too) are
+    touched. A later read that lists one brings it back. Returns how many."""
     return (
         account.conversations.filter(
             removed=False, is_new=True, streak_days=0, streak_manual=False
@@ -317,6 +318,10 @@ def _store(account, chats, changes=None):
             defaults["tiktok_id"] = uid
         if old is not None:
             defaults.update(_change_notice(old, chat.name, avatar, now))
+            if old.removed and old.is_new:
+                # Hidden by hide_unlisted_new_chats, not removed by the owner
+                # (remove_chat clears is_new): a read that lists it brings it back.
+                defaults["removed"] = False
         if old is None:
             if not first_read:
                 defaults["is_new"] = True  # not the first read: tell the owner

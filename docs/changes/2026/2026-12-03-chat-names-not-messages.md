@@ -22,8 +22,8 @@ The dashboard's "New chats" listed last-message text ("Haha", "Message request a
 - Docs: `docs/architecture/components/inbox.md`, `docs/architecture/components/laptop-bot.md`, `docs/INDEX.md`
 
 ## Verification
-- `DEBUG=1 uv run python manage.py test laptop inbox streaks`: 713 tests OK before; after the change see the hand-off message.
-- New tests: guessed rows left out and counted; the system line is never a name or key; nothing trustworthy keeps every row; `read_chats` on a fake page keeps one of two; `READ_ROWS` returns `labeled` false for a row without a name label and does not read the system line as a name (real Chromium); the stale hide hides an unlisted new non-streak non-@ chat and keeps @ chats, streak chats (detected and typed), answered chats and listed chats, and does nothing on an empty read.
+- `DEBUG=1 uv run python manage.py test laptop inbox streaks`: 713 tests OK before; 727 OK after (full run), plus the reversible-hide tests below.
+- New tests: guessed rows left out and counted; the system line is never a name or key; nothing trustworthy keeps every row; `read_chats` on a fake page keeps one of two; `READ_ROWS` returns `labeled` false for a row without a name label and does not read the system line as a name (real Chromium); the stale hide hides an unlisted new non-streak non-@ chat and keeps @ chats, streak chats (detected and typed), answered chats and listed chats, does nothing on an empty read, brings a hidden chat back when a later read lists it, and leaves an owner-removed chat hidden.
 - `uv run ruff check .` and `uv run ruff format --check .` clean.
 - Not verified: real TikTok markup was not available, so `CHAT_NAME`, the system lines and `labeled` on the live page are unverified; the tests use pages shaped like the inbox. If the name label is wrong on the real page for every row, the safeguard keeps the old behaviour (guessed names stay).
 

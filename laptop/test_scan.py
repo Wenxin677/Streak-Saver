@@ -512,6 +512,9 @@ class GuessedNameTests(unittest.TestCase):
     """A row whose name was guessed from its text (no link, no @name, no name
     label) may be showing the last message, so it is not kept as a chat."""
 
+    def tearDown(self):
+        scan.LAST_STATS.clear()  # read_chats leaves it set for other test files
+
     def trusted(self, **kw):
         return {"name": "Mia", "link": "mia", "labeled": True, **kw}
 
