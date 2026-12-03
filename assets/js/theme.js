@@ -47,7 +47,7 @@
   }
 
   // The theme changes at once. No view transition runs here: a same-document
-  // transition over the whole page is what crashed the tab (docs/changes).
+  // transition over the whole page is what crashed the tab (docs/changes/2026/2026-12-03-theme-switch-no-view-transition.md).
   document.addEventListener("click", (e) => {
     const button = e.target.closest("[data-theme-toggle]");
     if (!button) return;

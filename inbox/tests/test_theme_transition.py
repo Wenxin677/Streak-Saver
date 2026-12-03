@@ -133,9 +133,8 @@ class ThemeTransitionTests(StaticLiveServerTestCase):
                 toggle.click()
                 page.wait_for_selector(f'#main[data-section="{section}"]')
             now = page.evaluate(STATE)
-            self.assertEqual(
-                now["theme"], "light" if now["bg"] == "#eef2f8" else "dark"
-            )
+            self.assertEqual(now["theme"], "light")  # six presses: back to the start
+            self.assertEqual(now["stored"], "light")
             self.assertEqual(now["bar"], now["bg"])
 
         self._run(check, color_scheme="light")
