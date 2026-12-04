@@ -33,12 +33,12 @@ MAX_ROUNDS = 600
 # The most a scroll step waits for the list to change; it moves on the moment the
 # rows change, checking every POLL_MS.
 SCROLL_WAIT_MS = 2500
-POLL_MS = 100
+POLL_MS = 50
 # Rows draw their last message before their name and picture. Before rows are
 # kept, wait until every row on screen has its name, up to SETTLE_TRIES waits
 # (8 s in all), checking every SETTLE_WAIT_MS.
-SETTLE_WAIT_MS = 250
-SETTLE_TRIES = 32
+SETTLE_WAIT_MS = 100
+SETTLE_TRIES = 80
 # How long to wait for the owner to sign in, and for the page to load.
 LOGIN_WAIT = 300
 PAGE_WAIT_MS = 45_000
@@ -188,8 +188,13 @@ class IdCollector:
 
 INVISIBLE = re.compile(r"[​-‏⁠﻿]")
 ACTIVITY = re.compile(
-    r"^(you\s+)?(sent|shared|replied|reacted|liked|forwarded)\b", re.I
+    r"^(you\s+)?(sent|shared|replied|reacted|liked|forwarded)\b"
+    r"|^\S+\s+(sent|shared|replied to|reacted to)\s+(a|an|you|your|the)\b",
+    re.I,
 )
+# A lone placeholder for a media message. Only a row with no link or @name is
+# dropped for it, so a contact really named "Video" who has a link is kept.
+MEDIA_WORD = re.compile(r"^\[?(sticker|video|photo|image|gif|voice message)\]?$", re.I)
 
 
 # TikTok's own placeholder for a message it cannot show. It is never a name; a
@@ -242,7 +247,11 @@ def not_a_chat(row):
     if row.get("link") or row.get("handle") or unnamed(row) or symbol_name(row):
         return False
     name = " ".join(INVISIBLE.sub("", row.get("name") or "").split())
-    return bool(ACTIVITY.match(name)) or not any(c.isalnum() for c in name)
+    return (
+        bool(ACTIVITY.match(name))
+        or bool(MEDIA_WORD.match(name))
+        or not any(c.isalnum() for c in name)
+    )
 
 
 def display_name(row):
@@ -396,6 +405,7 @@ def _read_rows(page, sel):
             MAX_CHATS,
             sel.CHAT_PROFILE_LINK,
             getattr(sel, "CHAT_AVATAR", 'img[src^="http"]'),
+            False,  # the badge is never used here; skipping it saves a DOM walk
         ],
     )
 
@@ -478,6 +488,16 @@ def _snapshot(rows, skip_guessed=False):
     return [(key, row) for key, row, _ in _snapshot_indexed(rows, skip_guessed)]
 
 
+def _fill_in(kept, row):
+    """A chat first read before its picture or name label had loaded gets them
+    from a later read of the same chat. Only empty things are filled, and only
+    from a row with the same key, so nothing kept is ever replaced."""
+    if not kept.get("avatar") and row.get("avatar"):
+        kept["avatar"] = row["avatar"]
+    if not kept.get("labeled") and row.get("labeled") and row.get("name"):
+        kept["name"], kept["labeled"] = row["name"], True
+
+
 def read_chats(page, sel, ids=None, found=None):
     """Every chat on an open Messages page.
 
@@ -504,6 +524,8 @@ def read_chats(page, sel, ids=None, found=None):
         for key, row in _snapshot(rows, skip_guessed=True):
             if key not in seen:
                 seen[key] = {**row, "key": key}
+            else:
+                _fill_in(seen[key], row)
         if found:
             found(len(seen))
         if len(seen) >= MAX_CHATS:

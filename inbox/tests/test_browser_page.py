@@ -109,3 +109,49 @@ class UnlabeledRowTests(SimpleTestCase):
         self.assertNotIn("accepted", rows[1]["name"].lower())
         self.assertNotIn("start chatting", rows[1]["name"].lower())
         self.assertFalse(rows[1]["ready"])
+
+
+ACTIVITY_PAGE = """
+<div>
+ <div data-e2e="chat-list-item">
+   <span data-e2e="chat-nickname">Mia sent a video</span>
+   <p data-e2e="chat-lastmsg">x</p></div>
+ <div data-e2e="chat-list-item">
+   <span data-e2e="chat-nickname">Mia</span><span data-e2e="chat-uniqueid">@mia</span>
+   <p data-e2e="chat-lastmsg">hi</p><span class="badge">\U0001f525 41</span></div>
+</div>
+"""
+
+
+class FasterReadTests(SimpleTestCase):
+    def read(self, *extra):
+        from playwright.sync_api import sync_playwright
+
+        try:
+            with sync_playwright() as pw:
+                browser = _launch(pw)
+                page = browser.new_page()
+                page.set_content(ACTIVITY_PAGE)
+                rows = page.locator(sel.CHAT_ROW).evaluate_all(
+                    sel.READ_ROWS,
+                    [sel.CHAT_NAME, sel.CHAT_HANDLE, sel.CHAT_PREVIEW, 50, *extra],
+                )
+                browser.close()
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
+        return rows
+
+    def test_someone_sent_a_video_is_not_a_name(self):
+        rows = self.read()
+        self.assertFalse(rows[0]["ready"])
+        self.assertFalse(rows[0]["labeled"])
+        self.assertTrue(rows[1]["ready"])
+
+    def test_skipping_the_badge_changes_nothing_else(self):
+        link, avatar = sel.CHAT_PROFILE_LINK, 'img[src^="http"]'
+        with_badge = self.read(link, avatar, True)
+        without = self.read(link, avatar, False)
+        self.assertEqual(with_badge[1]["badge"], "\U0001f525 41")
+        self.assertEqual(without[1]["badge"], "")
+        for a, b in zip(with_badge, without, strict=True):
+            self.assertEqual({**a, "badge": ""}, {**b, "badge": ""})

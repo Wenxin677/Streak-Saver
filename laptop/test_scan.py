@@ -883,3 +883,34 @@ class OwnNameTests(unittest.TestCase):
             page.evaluate.return_value = value
             with self.subTest(value=value):
                 self.assertEqual(scan.read_me(page, sel), "")
+
+
+class SteadierReadTests(unittest.TestCase):
+    def row(self, name, **extra):
+        return {"name": name, "link": "", "handle": "", "labeled": False, **extra}
+
+    def test_a_media_word_with_no_link_is_not_a_chat(self):
+        for word in ("Sticker", "[Video]", "Voice message", "mia sent a video"):
+            self.assertTrue(scan.not_a_chat(self.row(word)), word)
+
+    def test_a_contact_with_a_link_named_like_a_media_word_is_kept(self):
+        self.assertFalse(scan.not_a_chat(self.row("Video", link="video_fan")))
+
+    def test_a_real_name_is_still_a_chat(self):
+        self.assertFalse(scan.not_a_chat(self.row("Sam")))
+
+    def test_a_later_read_fills_in_a_missing_picture_and_label(self):
+        kept = self.row("x", avatar="", key="@mia", link="mia")
+        scan._fill_in(
+            kept, self.row("Mia", avatar="https://a/b.jpg", labeled=True, link="mia")
+        )
+        self.assertEqual(kept["avatar"], "https://a/b.jpg")
+        self.assertEqual(kept["name"], "Mia")
+
+    def test_a_later_read_never_replaces_what_was_kept(self):
+        kept = self.row("Mia", avatar="https://a/1.jpg", labeled=True)
+        scan._fill_in(kept, self.row("Other", avatar="https://a/2.jpg", labeled=True))
+        self.assertEqual((kept["name"], kept["avatar"]), ("Mia", "https://a/1.jpg"))
+
+    def test_the_settle_wait_keeps_its_eight_second_limit(self):
+        self.assertEqual(scan.SETTLE_WAIT_MS * scan.SETTLE_TRIES, 8000)
