@@ -30,6 +30,13 @@ MAX_CHATS = 1000
 # nudge the list (see SCROLL_ROWS).
 STALL_ROUNDS = 5
 MAX_ROUNDS = 600
+# The end can be called sooner (after FAST_END_ROUNDS quiet rounds and FAST_END_S
+# seconds) when the page itself shows it: the list is scrolled to its bottom, its
+# height did not change since the last round, and TikTok has no data request in
+# flight. Anything less certain (no scrollable list, a request still pending)
+# keeps the slower rule above.
+FAST_END_ROUNDS = 2
+FAST_END_S = 4.0
 # The most a scroll step waits for the list to change; it moves on the moment the
 # rows change, checking every POLL_MS.
 SCROLL_WAIT_MS = 2500
@@ -371,6 +378,71 @@ def _wait_for_change(page, sel, before, limit_ms):
             return
 
 
+# [height, at the bottom] of the scrollable box that holds the rows (the nearest
+# scrollable parent of the last row, as SCROLL_ROWS finds it), or null when there
+# is none, so the quick end is never called for a list that does not scroll.
+END_STATE = """
+(rows) => {
+  const last = rows[rows.length - 1];
+  if (!last) return null;
+  for (let el = last.parentElement; el; el = el.parentElement) {
+    if (el.scrollHeight > el.clientHeight + 4) {
+      return [el.scrollHeight,
+              el.scrollTop + el.clientHeight >= el.scrollHeight - 4];
+    }
+  }
+  return null;
+}
+"""
+
+
+def _end_state(page, sel):
+    try:
+        got = page.locator(sel.CHAT_ROW).evaluate_all(END_STATE)
+    except Exception:  # noqa: BLE001 - a page that is changing: not the end
+        return None
+    return tuple(got) if got else None
+
+
+class InFlight:
+    """Counts the page's data requests (fetch and XHR) that have not finished. A
+    page that cannot report requests counts as busy, so the slow rule applies."""
+
+    KINDS = ("xhr", "fetch")
+
+    def __init__(self, page):
+        self.page = page
+        self.pending = 0
+        self.ok = hasattr(page, "on") and hasattr(page, "remove_listener")
+        self.events = (
+            ("request", self._start),
+            ("requestfinished", self._end),
+            ("requestfailed", self._end),
+        )
+        if self.ok:
+            for name, handler in self.events:
+                page.on(name, handler)
+
+    def _start(self, request):
+        if request.resource_type in self.KINDS:
+            self.pending += 1
+
+    def _end(self, request):
+        if request.resource_type in self.KINDS and self.pending:
+            self.pending -= 1
+
+    def idle(self):
+        return self.ok and self.pending == 0
+
+    def close(self):
+        if self.ok:
+            for name, handler in self.events:
+                try:
+                    self.page.remove_listener(name, handler)
+                except Exception:  # noqa: BLE001, S110 - the page is already gone
+                    pass
+
+
 def _scroll_once(page, sel, nudge=False):
     before = _signature(page, sel)
     rows = page.locator(sel.CHAT_ROW)
@@ -511,6 +583,9 @@ def read_chats(page, sel, ids=None, found=None):
     stop = "rounds"
     patient = True
     last_new = time.monotonic()
+    flight = InFlight(page)
+    height = None
+    fast_end = False
     while rounds < MAX_ROUNDS:
         rounds += 1
         before = len(seen)
@@ -536,13 +611,24 @@ def read_chats(page, sel, ids=None, found=None):
             last_new = time.monotonic()
         else:
             still += 1
-        if (
-            still >= STALL_ROUNDS
-            and time.monotonic() - last_new >= STALL_ROUNDS * SCROLL_WAIT_MS / 1000
-        ):
+        quiet = time.monotonic() - last_new
+        if still >= STALL_ROUNDS and quiet >= STALL_ROUNDS * SCROLL_WAIT_MS / 1000:
             stop = "end"
             break
+        state = _end_state(page, sel) if still >= 1 else None
+        if (
+            still >= FAST_END_ROUNDS
+            and state
+            and state[1]
+            and state[0] == height
+            and quiet >= FAST_END_S
+            and flight.idle()
+        ):
+            stop, fast_end = "end", True
+            break
+        height = state[0] if state else None
         _scroll_once(page, sel, nudge=still > 0)
+    flight.close()
     chats = chats_from_rows(list(seen.values())[:MAX_CHATS], ids)
     LAST_STATS.clear()
     LAST_STATS.update(
@@ -553,6 +639,7 @@ def read_chats(page, sel, ids=None, found=None):
         ids=sum(1 for c in chats if c["uid"]),
         rounds=rounds,
         stop=stop,
+        fast_end=fast_end,
     )
     return chats
 

@@ -1,5 +1,6 @@
 """The chat-list reader: the pure parts, and the page script in a real Chromium."""
 
+import time
 import unittest
 from unittest import mock
 
@@ -914,3 +915,78 @@ class SteadierReadTests(unittest.TestCase):
 
     def test_the_settle_wait_keeps_its_eight_second_limit(self):
         self.assertEqual(scan.SETTLE_WAIT_MS * scan.SETTLE_TRIES, 8000)
+
+
+SLOW_PAGE = """
+<div data-e2e="chat-list" id="box" style="height:200px;overflow:auto"></div>
+<script>
+  const box = document.getElementById("box");
+  let n = 0, busy = false, batches = 0;
+  function add(count) {
+    for (let i = 0; i < count; i++, n++) {
+      const d = document.createElement("div");
+      d.setAttribute("data-e2e", "chat-list-item");
+      d.style.height = "60px";
+      d.innerHTML = '<a href="/@user' + n + '">x</a>' +
+        '<span data-e2e="chat-nickname">User ' + n + '</span>';
+      box.appendChild(d);
+    }
+  }
+  add(10);
+  box.addEventListener("scroll", () => {
+    if (busy || batches >= 1) return;
+    if (box.scrollTop + box.clientHeight < box.scrollHeight - 5) return;
+    busy = true;
+    fetch("%(url)s").then(() => { add(10); batches++; busy = false; });
+  });
+</script>
+"""
+
+
+def _slow_server(delay):
+    import http.server
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            time.sleep(delay)
+            self.send_response(200)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *_args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+class FastEndTests(unittest.TestCase):
+    def run_page(self, html):
+        return _page_run(html, lambda page, sel: scan.read_chats(page, sel))
+
+    def test_a_list_at_its_end_is_called_finished_in_seconds(self):
+        chats = self.run_page(LAZY_PAGE)
+        self.assertEqual(len(chats), 230)
+        self.assertEqual(scan.LAST_STATS["stop"], "end")
+        self.assertTrue(scan.LAST_STATS["fast_end"])
+
+    def test_a_request_still_loading_more_chats_is_waited_for(self):
+        server = _slow_server(6)
+        try:
+            url = f"http://127.0.0.1:{server.server_address[1]}/more"
+            chats = self.run_page(SLOW_PAGE % {"url": url})
+        finally:
+            server.shutdown()
+        self.assertEqual(len(chats), 20)
+
+    def test_a_list_that_does_not_scroll_keeps_the_slow_rule(self):
+        with mock.patch.object(scan, "SCROLL_WAIT_MS", 300):
+            self.run_page(SAME_NAME_PAGE)
+        self.assertFalse(scan.LAST_STATS["fast_end"])
+        self.assertEqual(scan.LAST_STATS["stop"], "end")
+
+    def test_a_page_that_cannot_report_requests_keeps_the_slow_rule(self):
+        self.assertFalse(scan.InFlight(object()).idle())
