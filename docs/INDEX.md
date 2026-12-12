@@ -37,6 +37,10 @@ These rules were carried over from the Computer Science A project, with its agen
 - [decisions/ADR-0003-send-now-free-hosting.md](decisions/ADR-0003-send-now-free-hosting.md): Send now on the free web service; the schedule waits for a worker (superseded by ADR-0010).
 - [decisions/ADR-0010-remove-server-side-tiktok.md](decisions/ADR-0010-remove-server-side-tiktok.md): the server-side TikTok connection (cookie, headless browser, worker, cron) is removed; only the laptop browser login stays.
 
+## Plans (`plans/`)
+
+- [plans/chat-read-speed/README.md](plans/chat-read-speed/README.md): the approved plan to make the chat read faster (timing log, quick read, warm window, power-aware, all accounts), task order T01 to T09 and how each task runs; one file per task beside it.
+
 ## Security, testing
 
 - [security/threat-model.md](security/threat-model.md): assets, threats, mitigations, accepted risks.
