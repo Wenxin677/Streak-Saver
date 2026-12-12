@@ -26,6 +26,10 @@
   var LAST = "autoReadAt" + ACCOUNT; // each account has its own 30 minute clock
   var WANT = parseInt(root.dataset.version, 10) || 0; // the helper version the site hands out
   var NOTICE = "helperUpdateNoticed"; // sessionStorage: warned already in this tab
+  var QUICK_HELPER = 30; // the first helper version that takes the known chats for a quick read
+  var FULL = "nyroFullReadAt" + ACCOUNT; // when this account was last read in full
+  var READ_ACCOUNT = "nyroReadAccount"; // the account of the last import from this browser
+  var MAX_PLAN_BODY = 120000; // bytes; the helper takes 128 KB
   var RUN = "autoReadRun"; // {account, startedAt}: a read started here that is not imported yet
 
   function get(key) {
@@ -183,21 +187,45 @@
     paintRead();
   }
 
-  function save(chats, me) {
+  // A quick read is only for the on-open read, and only when the last full read of
+  // this account was today (local date) and under 3 days ago. Anything missing or
+  // unreadable means a full read.
+  function wantsQuick() {
+    var at = Number(get(FULL));
+    if (!at || at > Date.now() || Date.now() - at >= 3 * 24 * 60 * 60 * 1000) return false;
+    if (get(READ_ACCOUNT) !== String(ACCOUNT)) return false;
+    return new Date(at).toDateString() === new Date().toDateString();
+  }
+
+  // The site's plan of the chats it knows, or null (a failure never blocks the read).
+  function fetchPlan() {
+    var controller = new AbortController();
+    var stop = setTimeout(function () { controller.abort(); }, 4000);
+    return fetch(root.dataset.plan + "?account=" + ACCOUNT, { credentials: "same-origin", signal: controller.signal })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { return d && d.plan && typeof d.plan === "object" ? d.plan : null; })
+      .catch(function () { return null; })
+      .finally(function () { clearTimeout(stop); });
+  }
+
+  function save(chats, me, stats) {
+    var partial = !!stats && stats.partial === true;
     var shown = text(me, 30);
     var began = Date.now();
     return fetch(root.dataset.import, {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRFToken": root.dataset.csrf },
-      body: JSON.stringify({ account: ACCOUNT, chats: chats, me: shown })
+      body: JSON.stringify({ account: ACCOUNT, chats: chats, me: shown, partial: partial })
     }).then(function (r) {
       if (!r.ok) return;
       put(LAST, String(Date.now()));
+      put(READ_ACCOUNT, String(ACCOUNT));
+      if (!partial) put(FULL, String(Date.now()));
       put("nyroReadSave", JSON.stringify({ ms: Math.max(0, Date.now() - began), at: Date.now() }));
       return r.json().then(function (d) { return d; }, function () { return null; }).then(function (d) {
         var n = d && d.new;
-        toast(n ? n + " new TikTok chat" + (n === 1 ? "" : "s") + " found. Open Streaks to pick which have a streak." : "Your TikTok chats were refreshed.");
+        toast(n ? n + " new TikTok chat" + (n === 1 ? "" : "s") + " found. Open Streaks to pick which have a streak." : partial ? "Your TikTok chats were refreshed (quick read)." : "Your TikTok chats were refreshed.");
         var renames = d ? count(d.renames) : 0;
         if (renames > 0) toast("Nyro found " + renames + " chat(s) that may have a new name. Check the dashboard.");
         if (d && Array.isArray(d.changed)) {
@@ -218,7 +246,7 @@
     busyRead = true;
     reading = { phase: "done", found: count(d.found), saving: true };
     paintRead();
-    return save(d.chats, d.me).then(endRead, endRead);
+    return save(d.chats, d.me, d.stats).then(endRead, endRead);
   }
 
   function miss() {
@@ -290,7 +318,7 @@
   }
 
   // Starts a read when the helper at hand can take one; resolves to true if it did.
-  function begin(s) {
+  function begin(s, onOpen) {
     if (s.running || s.scanning || !s.can_scan) return Promise.resolve(false);
     // A helper older than version 4 would read the first account's chats.
     if (PROFILE && (s.version || 0) < 4) return Promise.resolve(false);
@@ -298,7 +326,18 @@
     // ignore the flag and show the window as before).
     var body = { background: true };
     if (PROFILE) body.profile = PROFILE;
-    return call("POST", "/scan", body).then(function (started) {
+    var planned = Promise.resolve(null);
+    if (onOpen && root.dataset.plan && (s.version || 0) >= QUICK_HELPER && wantsQuick()) planned = fetchPlan();
+    return planned.then(function (plan) {
+      if (plan) {
+        var quick = { background: body.background, known: plan, quick: true };
+        if (body.profile) quick.profile = body.profile;
+        var size = 0;
+        try { size = new Blob([JSON.stringify(quick)]).size; } catch (e) { size = MAX_PLAN_BODY + 1; }
+        if (size <= MAX_PLAN_BODY) body = quick;
+      }
+      return call("POST", "/scan", body);
+    }).then(function (started) {
       if (started.status !== 202) return false;
       deadline = Date.now() + 4 * 60 * 1000;
       ownRead = true;
@@ -353,7 +392,7 @@
     return resume(s).then(function (taken) {
       if (taken || settings || !due || busyRead) return;
       busyRead = true;
-      return begin(s).then(function (started) { if (!started) busyRead = false; });
+      return begin(s, true).then(function (started) { if (!started) busyRead = false; });
     });
   }, function () { /* the helper is not running; stay quiet */ });
 })();
