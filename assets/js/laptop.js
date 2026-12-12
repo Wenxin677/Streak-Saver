@@ -254,6 +254,7 @@
 
   function sendChats(chats, stats, me) {
     show("Found " + chats.length + " chats. Saving them...", "busy");
+    var began = Date.now();
     fetch(box.dataset.import, {
       method: "POST",
       credentials: "same-origin",
@@ -265,6 +266,9 @@
       busy(false);
       var next = res.data && res.data.next;
       if (res.ok && typeof next === "string" && next.charAt(0) === "/" && next.charAt(1) !== "/") {
+        try {
+          window.localStorage.setItem("nyroReadSave", JSON.stringify({ ms: Math.max(0, Date.now() - began), at: Date.now() }));
+        } catch (e) { /* the page works without storage */ }
         var fresh = res.data.new ? " " + res.data.new + " new since last time." : "";
         show("Saved " + res.data.count + " chats." + fresh + " Now pick which have a streak.", "ok");
         window.location.href = next + scanQuery(stats);
@@ -407,6 +411,34 @@
   var updateBtn = document.getElementById("helper-update");
   if (updateBtn) updateBtn.addEventListener("click", updateHelper);
 
+  // The helper's last read, phase by phase, plus the save time this browser measured.
+  // Any problem leaves the line hidden.
+  function showReadTimes() {
+    var line = document.getElementById("read-times");
+    if (!line) return Promise.resolve();
+    function secs(v) {
+      return typeof v === "number" && isFinite(v) && v >= 0 && v <= 3600000 ? (v / 1000).toFixed(1) + " s" : "";
+    }
+    return call("GET", "/scan").then(function (res) {
+      var t = res.status === 200 && res.data && res.data.stats && res.data.stats.times;
+      if (!t || typeof t !== "object" || Array.isArray(t)) return;
+      var saved = null;
+      try {
+        var rec = JSON.parse(window.localStorage.getItem("nyroReadSave") || "null");
+        if (rec && typeof rec === "object") saved = rec.ms;
+      } catch (e) { /* no save time */ }
+      var parts = [];
+      [["launch", t.launch_ms], ["page", t.load_ms], ["names", t.names_ms], ["scroll", t.scroll_ms],
+        ["end of list", t.end_ms], ["save", saved], ["total", t.total_ms]].forEach(function (p) {
+        var s = secs(p[1]);
+        if (s) parts.push(p[0] + " " + s);
+      });
+      if (!parts.length) return;
+      line.textContent = "Last read: " + parts.join(", ") + ". This is the helper's latest read, whichever account it was for.";
+      line.hidden = false;
+    }).catch(function () { /* the line stays hidden */ });
+  }
+
   // Check helper: is it running, is it the version this site expects, what can it do.
   // quiet: no Allow prompt (page load with a saved token); a failure just says so.
   function checkHelper(quiet) {
@@ -423,6 +455,7 @@
         if (!(d.can_scan && d.can_send)) revealSetup(true);
         else if (setupBox) setupBox.hidden = true;
         fill(stateEl, "Running, up to date (version " + d.version + "), " + can + ".", d.can_scan && d.can_send ? "ok" : "error");
+        return showReadTimes();
       }, function () { quiet ? (stateEl && fill(stateEl, "Not reachable. Press Check Nyro for steps.", "error")) : notRunning(); });
     });
   }

@@ -59,7 +59,7 @@ except ImportError:  # run as `python laptop/helper.py`
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 28
+HELPER_VERSION = 29
 # CREATE_NO_WINDOW. Never add DETACHED_PROCESS (0x8) to it: that cancels this flag
 # and the new helper's child python opens a visible console.
 WINDOWS_NO_WINDOW = 0x08000000
@@ -257,6 +257,24 @@ def _gui_installed():
 
 def _scan_installed():
     return importlib.util.find_spec("playwright") is not None
+
+
+TIME_KEYS = ("launch_ms", "load_ms", "names_ms", "scroll_ms", "end_ms", "total_ms")
+MAX_TIME_MS = 3_600_000  # an hour: anything above is not a real time
+
+
+def clean_times(value):
+    """The read's phase times: only the known keys, each a whole number of
+    milliseconds from 0 to an hour. Anything else is dropped."""
+    if not isinstance(value, dict):
+        return {}
+    return {
+        k: v
+        for k in TIME_KEYS
+        if isinstance(v := value.get(k), int)
+        and not isinstance(v, bool)
+        and 0 <= v <= MAX_TIME_MS
+    }
 
 
 def safe_problem(exc):
@@ -659,6 +677,9 @@ class HelperCore:
                     )
                     if k in stats
                 }
+                times = clean_times(stats.get("times"))
+                if times:
+                    self._scan["stats"]["times"] = times
 
     def _work(self, dry_run, handles=None, emoji_only=False, profile=""):
         try:

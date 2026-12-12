@@ -185,6 +185,7 @@
 
   function save(chats, me) {
     var shown = text(me, 30);
+    var began = Date.now();
     return fetch(root.dataset.import, {
       method: "POST",
       credentials: "same-origin",
@@ -193,6 +194,7 @@
     }).then(function (r) {
       if (!r.ok) return;
       put(LAST, String(Date.now()));
+      put("nyroReadSave", JSON.stringify({ ms: Math.max(0, Date.now() - began), at: Date.now() }));
       return r.json().then(function (d) { return d; }, function () { return null; }).then(function (d) {
         var n = d && d.new;
         toast(n ? n + " new TikTok chat" + (n === 1 ? "" : "s") + " found. Open Streaks to pick which have a streak." : "Your TikTok chats were refreshed.");

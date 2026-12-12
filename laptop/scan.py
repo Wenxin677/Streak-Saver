@@ -583,13 +583,17 @@ def read_chats(page, sel, ids=None, found=None):
     stop = "rounds"
     patient = True
     last_new = time.monotonic()
+    names_total = scroll_total = 0.0  # seconds spent so far, for the times
+    names_at_new = scroll_at_new = 0.0  # the totals when the last new chat came
     flight = InFlight(page)
     height = None
     fast_end = False
     while rounds < MAX_ROUNDS:
         rounds += 1
         before = len(seen)
+        began = time.monotonic()
         rows, settled = _read_settled(page, sel, patient)
+        names_total += time.monotonic() - began
         patient = patient and settled
         drop = drops_guessed(rows)
         skipped = max(
@@ -609,13 +613,16 @@ def read_chats(page, sel, ids=None, found=None):
         if len(seen) > before:
             still = 0
             last_new = time.monotonic()
+            names_at_new, scroll_at_new = names_total, scroll_total
         else:
             still += 1
         quiet = time.monotonic() - last_new
         if still >= STALL_ROUNDS and quiet >= STALL_ROUNDS * SCROLL_WAIT_MS / 1000:
             stop = "end"
             break
+        began = time.monotonic()
         state = _end_state(page, sel) if still >= 1 else None
+        scroll_total += time.monotonic() - began
         if (
             still >= FAST_END_ROUNDS
             and state
@@ -627,8 +634,11 @@ def read_chats(page, sel, ids=None, found=None):
             stop, fast_end = "end", True
             break
         height = state[0] if state else None
+        began = time.monotonic()
         _scroll_once(page, sel, nudge=still > 0)
+        scroll_total += time.monotonic() - began
     flight.close()
+    end_s = time.monotonic() - last_new
     chats = chats_from_rows(list(seen.values())[:MAX_CHATS], ids)
     LAST_STATS.clear()
     LAST_STATS.update(
@@ -640,6 +650,11 @@ def read_chats(page, sel, ids=None, found=None):
         rounds=rounds,
         stop=stop,
         fast_end=fast_end,
+        times={
+            "names_ms": round(names_at_new * 1000),
+            "scroll_ms": round(scroll_at_new * 1000),
+            "end_ms": round(end_s * 1000),
+        },
     )
     return chats
 
@@ -807,8 +822,11 @@ def _scan_once(
     from playwright.sync_api import sync_playwright  # noqa: PLC0415
 
     sel = selectors or load_selectors()
+    started = time.monotonic()
     with sync_playwright() as pw:
+        began = time.monotonic()
         context = launcher(pw, Path(profile), background=background)
+        launch_s = time.monotonic() - began
 
         def phase_say(phase):
             # Slow chats are not a sign-out; a missing login cookie is.
@@ -825,19 +843,27 @@ def _scan_once(
             shape_file = os.environ.get("NYRO_SHAPE_FILE", "")
             collector = IdCollector(shapes=bool(shape_file))
             page.on("response", collector.on_response)
+            began = time.monotonic()
             page.goto(
                 sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=PAGE_WAIT_MS
             )
             wait_for_chats(page, context, sel, should_stop, phase_say)
+            load_s = time.monotonic() - began
             say("reading")
+            began = time.monotonic()
             try:
                 page.locator(sel.CHAT_ROW).filter(
                     has_text=re.compile(r"\S")
                 ).first.wait_for(timeout=PAGE_WAIT_MS)
             except PlaywrightError:  # the read below reports an empty list
                 pass
+            text_s = time.monotonic() - began
             chats = read_chats(page, sel, collector.ids, found)
             LAST_STATS["me"] = read_me(page, sel)  # after: read_chats clears it
+            times = LAST_STATS.setdefault("times", {})
+            times["launch_ms"] = round(launch_s * 1000)
+            times["load_ms"] = round(load_s * 1000)
+            times["names_ms"] = times.get("names_ms", 0) + round(text_s * 1000)
             if shape_file:
                 collector.write_shapes(shape_file)
         except PlaywrightError as exc:
@@ -850,6 +876,9 @@ def _scan_once(
                 context.close()
             except Exception:  # noqa: BLE001, S110 - closing must never raise
                 pass
+    LAST_STATS.setdefault("times", {})["total_ms"] = round(
+        (time.monotonic() - started) * 1000
+    )
     if not chats:
         raise ScanError(
             "No chats were found on TikTok's Messages page. "

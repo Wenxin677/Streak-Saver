@@ -34,6 +34,7 @@ These rules were carried over from the Computer Science A project, with its agen
 - [decisions/ADR-0009-connect-reads-chats-in-laptop-browser.md](decisions/ADR-0009-connect-reads-chats-in-laptop-browser.md): Connect opens a browser window on the laptop, reads every chat, and the site asks which chats have a streak.
 - [decisions/ADR-0011-offer-uv-install.md](decisions/ADR-0011-offer-uv-install.md): the installer offers to install `uv` when it is missing, and only after a yes.
 - [decisions/ADR-0012-helper-self-update.md](decisions/ADR-0012-helper-self-update.md): accepted: the helper updates itself on one click from Settings; no silent updates until updates are signed.
+- [decisions/ADR-0013-read-timing-in-scan-stats.md](decisions/ADR-0013-read-timing-in-scan-stats.md): accepted: the read's phase times travel in `GET /scan` `stats.times`; the save time is measured by the page; Settings shows one line.
 - [decisions/ADR-0003-send-now-free-hosting.md](decisions/ADR-0003-send-now-free-hosting.md): Send now on the free web service; the schedule waits for a worker (superseded by ADR-0010).
 - [decisions/ADR-0010-remove-server-side-tiktok.md](decisions/ADR-0010-remove-server-side-tiktok.md): the server-side TikTok connection (cookie, headless browser, worker, cron) is removed; only the laptop browser login stays.
 
@@ -49,6 +50,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-12-read-timing-log.md](changes/2026/2026-12-12-read-timing-log.md): the chat read records launch, page, names, scroll, end-of-list and total times; Settings shows them with the save time (helper version 29).
 - [changes/2026/2026-12-03-theme-switch-no-view-transition.md](changes/2026/2026-12-03-theme-switch-no-view-transition.md): the light/dark switch changes at once with no view transition (supersedes the circle reveal) after the tab showed "Aw, Snap!".
 - [changes/2026/2026-12-02-streak-card-ring.md](changes/2026/2026-12-02-streak-card-ring.md): Streaks cards show the state as a ring around the avatar (orange to send, green sent, dashed grey waiting or paused) with one short state word, and no day count.
 - [changes/2026/2026-12-02-recheck-missing-chat-on-send.md](changes/2026/2026-12-02-recheck-missing-chat-on-send.md): Send now reloads TikTok's Messages page and looks once more for a chat it could not find before reporting it missing (helper version 23).

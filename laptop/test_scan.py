@@ -102,6 +102,41 @@ class ReopenToSignInTests(unittest.TestCase):
         self.assertEqual([b for b, _ in launches], [True])
 
 
+class ScanOnceTimesTests(unittest.TestCase):
+    def test_scan_once_adds_launch_load_and_total_times(self):
+        import types
+
+        sel = types.SimpleNamespace(
+            SESSION_COOKIE="sessionid", CHAT_ROW="x", MESSAGES_URL="https://t"
+        )
+
+        def fake_read(page, s, ids=None, found=None):
+            scan.LAST_STATS.clear()
+            return [{"name": "A"}]
+
+        pw_mod = mock.MagicMock()
+        pw_mod.Error = type("Error", (Exception,), {})
+        with (
+            mock.patch.dict(
+                "sys.modules", {"playwright": pw_mod, "playwright.sync_api": pw_mod}
+            ),
+            mock.patch.object(scan, "wait_for_chats", lambda *a, **k: None),
+            mock.patch.object(scan, "read_chats", fake_read),
+        ):
+            scan.scan(
+                "p",
+                lambda: False,
+                lambda phase: None,
+                selectors=sel,
+                launcher=lambda pw, profile, background=False: FakeContext(True),
+            )
+        times = scan.LAST_STATS["times"]
+        for key in ("launch_ms", "load_ms", "names_ms", "total_ms"):
+            self.assertIsInstance(times[key], int)
+            self.assertGreaterEqual(times[key], 0)
+        self.assertGreaterEqual(times["total_ms"], times["launch_ms"])
+
+
 class PureTests(unittest.TestCase):
     def test_key_is_the_link_then_the_at_name_then_the_name(self):
         self.assertEqual(scan.chat_key("mia", "@m", "Mia"), "@mia")
@@ -815,6 +850,13 @@ class StallTimeTests(unittest.TestCase):
         )
         self.assertEqual(scan.LAST_STATS["stop"], "end")
 
+    def test_end_time_covers_the_quiet_rounds_before_the_stop(self):
+        with mock.patch.object(scan, "SCROLL_WAIT_MS", 300):
+            _page_run(CLOCK_PAGE, lambda page, sel: scan.read_chats(page, sel))
+        self.assertGreaterEqual(
+            scan.LAST_STATS["times"]["end_ms"], scan.STALL_ROUNDS * 300
+        )
+
 
 class NudgeTests(unittest.TestCase):
     def test_a_list_stuck_at_its_end_is_nudged_into_loading_more(self):
@@ -972,6 +1014,14 @@ class FastEndTests(unittest.TestCase):
         self.assertEqual(len(chats), 230)
         self.assertEqual(scan.LAST_STATS["stop"], "end")
         self.assertTrue(scan.LAST_STATS["fast_end"])
+
+    def test_a_read_records_names_scroll_and_end_times(self):
+        self.run_page(LAZY_PAGE)
+        times = scan.LAST_STATS["times"]
+        self.assertEqual(set(times), {"names_ms", "scroll_ms", "end_ms"})
+        for value in times.values():
+            self.assertIsInstance(value, int)
+            self.assertGreaterEqual(value, 0)
 
     def test_a_request_still_loading_more_chats_is_waited_for(self):
         server = _slow_server(6)
