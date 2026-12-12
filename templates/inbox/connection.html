@@ -49,6 +49,7 @@
               <div class="set-tile set-fact"><span class="set-fact-label">Last read</span><span class="set-fact-value">{% if account.checked_at %}{{ account.checked_at|timesince }} ago{% else %}Never{% endif %}</span></div>
               <div class="set-tile set-fact"><span class="set-fact-label">Nyro version</span><span class="set-fact-value">{{ helper_version }}</span></div>
             </div>
+            <p class="set-meta" id="read-times" hidden></p>
             <p class="set-meta" id="helper-state" data-state="">Nyro is the small app on your laptop that does the sending. Press Check Nyro to see if it is ready.</p>
             <div class="set-tile set-strip">
               <div class="set-actions">

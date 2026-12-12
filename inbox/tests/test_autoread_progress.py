@@ -286,6 +286,18 @@ class ReadProgressTests(SimpleTestCase):
         self.assertEqual(body["account"], 1)
         self.assertEqual(len(body["chats"]), 1)
 
+    def test_a_saved_read_records_its_save_time(self):
+        def check(page):
+            tick(page)
+            page.wait_for_timeout(100)
+            return page.evaluate("localStorage.getItem('nyroReadSave')")
+
+        raw = run([done()], then=check)
+        self.assertIsNotNone(raw)
+        saved = json.loads(raw)
+        self.assertGreaterEqual(saved["ms"], 0)
+        self.assertGreater(saved["at"], 0)
+
     def test_a_missing_me_is_sent_as_an_empty_text(self):
         old = {
             "running": False,

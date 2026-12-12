@@ -125,9 +125,45 @@ class ScanTests(CoreCase):
             {"running": False, "phase": "", "chats": None, "problem": ""},
         )
 
-    def test_status_version_is_28(self):
+    def test_status_version_is_29(self):
         self.make_scan()
-        self.assertEqual(self.call("GET", "/status").body["version"], 28)
+        self.assertEqual(self.call("GET", "/status").body["version"], 29)
+
+    def read_with_stats(self, stats):
+        self.make_scan()
+        with mock.patch.dict(scan.LAST_STATS, stats, clear=True):
+            self.call("POST", "/scan")
+            self.core.wait(5)
+        return self.call("GET", "/scan").body["stats"]
+
+    def test_scan_state_has_the_read_times(self):
+        times = {
+            "launch_ms": 1200,
+            "load_ms": 3400,
+            "names_ms": 2000,
+            "scroll_ms": 8100,
+            "end_ms": 4000,
+            "total_ms": 19300,
+        }
+        stats = self.read_with_stats({"rows": 1, "times": times})
+        self.assertEqual(stats["times"], times)
+
+    def test_bad_read_times_are_dropped(self):
+        bad = {
+            "launch_ms": "5",
+            "load_ms": -1,
+            "names_ms": True,
+            "scroll_ms": 3_600_001,
+            "end_ms": 1.5,
+            "other_ms": 7,
+            "total_ms": 3_600_000,
+        }
+        stats = self.read_with_stats({"rows": 1, "times": bad})
+        self.assertEqual(stats["times"], {"total_ms": 3_600_000})
+        for nothing in ({k: v for k, v in bad.items() if k != "total_ms"}, [1], "x"):
+            with self.subTest(nothing=nothing):
+                stats = self.read_with_stats({"rows": 1, "times": nothing})
+                self.assertNotIn("times", stats)
 
     def test_the_phase_is_visible_while_running(self):
         self.make_scan(FakeScan(hold=True))
