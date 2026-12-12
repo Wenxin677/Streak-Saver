@@ -1,5 +1,6 @@
 """The chat-list reader: the pure parts, and the page script in a real Chromium."""
 
+import time
 import unittest
 from unittest import mock
 
@@ -883,3 +884,109 @@ class OwnNameTests(unittest.TestCase):
             page.evaluate.return_value = value
             with self.subTest(value=value):
                 self.assertEqual(scan.read_me(page, sel), "")
+
+
+class SteadierReadTests(unittest.TestCase):
+    def row(self, name, **extra):
+        return {"name": name, "link": "", "handle": "", "labeled": False, **extra}
+
+    def test_a_media_word_with_no_link_is_not_a_chat(self):
+        for word in ("Sticker", "[Video]", "Voice message", "mia sent a video"):
+            self.assertTrue(scan.not_a_chat(self.row(word)), word)
+
+    def test_a_contact_with_a_link_named_like_a_media_word_is_kept(self):
+        self.assertFalse(scan.not_a_chat(self.row("Video", link="video_fan")))
+
+    def test_a_real_name_is_still_a_chat(self):
+        self.assertFalse(scan.not_a_chat(self.row("Sam")))
+
+    def test_a_later_read_fills_in_a_missing_picture_and_label(self):
+        kept = self.row("x", avatar="", key="@mia", link="mia")
+        scan._fill_in(
+            kept, self.row("Mia", avatar="https://a/b.jpg", labeled=True, link="mia")
+        )
+        self.assertEqual(kept["avatar"], "https://a/b.jpg")
+        self.assertEqual(kept["name"], "Mia")
+
+    def test_a_later_read_never_replaces_what_was_kept(self):
+        kept = self.row("Mia", avatar="https://a/1.jpg", labeled=True)
+        scan._fill_in(kept, self.row("Other", avatar="https://a/2.jpg", labeled=True))
+        self.assertEqual((kept["name"], kept["avatar"]), ("Mia", "https://a/1.jpg"))
+
+    def test_the_settle_wait_keeps_its_eight_second_limit(self):
+        self.assertEqual(scan.SETTLE_WAIT_MS * scan.SETTLE_TRIES, 8000)
+
+
+SLOW_PAGE = """
+<div data-e2e="chat-list" id="box" style="height:200px;overflow:auto"></div>
+<script>
+  const box = document.getElementById("box");
+  let n = 0, busy = false, batches = 0;
+  function add(count) {
+    for (let i = 0; i < count; i++, n++) {
+      const d = document.createElement("div");
+      d.setAttribute("data-e2e", "chat-list-item");
+      d.style.height = "60px";
+      d.innerHTML = '<a href="/@user' + n + '">x</a>' +
+        '<span data-e2e="chat-nickname">User ' + n + '</span>';
+      box.appendChild(d);
+    }
+  }
+  add(10);
+  box.addEventListener("scroll", () => {
+    if (busy || batches >= 1) return;
+    if (box.scrollTop + box.clientHeight < box.scrollHeight - 5) return;
+    busy = true;
+    fetch("%(url)s").then(() => { add(10); batches++; busy = false; });
+  });
+</script>
+"""
+
+
+def _slow_server(delay):
+    import http.server
+    import threading
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            time.sleep(delay)
+            self.send_response(200)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *_args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+class FastEndTests(unittest.TestCase):
+    def run_page(self, html):
+        return _page_run(html, lambda page, sel: scan.read_chats(page, sel))
+
+    def test_a_list_at_its_end_is_called_finished_in_seconds(self):
+        chats = self.run_page(LAZY_PAGE)
+        self.assertEqual(len(chats), 230)
+        self.assertEqual(scan.LAST_STATS["stop"], "end")
+        self.assertTrue(scan.LAST_STATS["fast_end"])
+
+    def test_a_request_still_loading_more_chats_is_waited_for(self):
+        server = _slow_server(6)
+        try:
+            url = f"http://127.0.0.1:{server.server_address[1]}/more"
+            chats = self.run_page(SLOW_PAGE % {"url": url})
+        finally:
+            server.shutdown()
+        self.assertEqual(len(chats), 20)
+
+    def test_a_list_that_does_not_scroll_keeps_the_slow_rule(self):
+        with mock.patch.object(scan, "SCROLL_WAIT_MS", 300):
+            self.run_page(SAME_NAME_PAGE)
+        self.assertFalse(scan.LAST_STATS["fast_end"])
+        self.assertEqual(scan.LAST_STATS["stop"], "end")
+
+    def test_a_page_that_cannot_report_requests_keeps_the_slow_rule(self):
+        self.assertFalse(scan.InFlight(object()).idle())

@@ -62,15 +62,17 @@ SESSION_COOKIE = "sessionid"
 READ_ROWS = """
 (found, [
   nameSel, handleSel, previewSel, limit,
-  linkSel = 'a[href*="/@"]', avatarSel = 'img[src^="http"]',
+  linkSel = 'a[href*="/@"]', avatarSel = 'img[src^="http"]', withBadge = true,
 ]) => {
   const text = (el) => (el ? el.textContent.trim() : "");
   const flame = /^\\s*(\\u{1F525}\\s*\\d{1,4}|\\d{1,4}\\s*\\u{1F525})\\s*$/u;
   return found.slice(0, limit).map((row) => {
-    const skip = new Set(row.querySelectorAll(
-      `${nameSel}, ${handleSel}, ${previewSel}`));
+    const skip = withBadge ? new Set(row.querySelectorAll(
+      `${nameSel}, ${handleSel}, ${previewSel}`)) : null;
     let badge = "";
-    for (const el of row.querySelectorAll("*")) {
+    // The laptop read passes withBadge false: it never uses the badge, and this
+    // walk over every element of every row is the costliest part of the script.
+    for (const el of (withBadge ? row.querySelectorAll("*") : [])) {
       if (el.children.length) continue;
       let inside = false;
       for (const s of skip) if (s.contains(el)) { inside = true; break; }
@@ -83,7 +85,11 @@ READ_ROWS = """
     // an activity line ("You sent a sticker") or repeats the last message is
     // never a name.
     const previewText = text(row.querySelector(previewSel));
-    const activity = /^(you\\s+)?(sent|shared|replied|reacted|liked|forwarded)\\b/i;
+    const activity = new RegExp(
+      "^(you\\\\s+)?(sent|shared|replied|reacted|liked|forwarded)\\\\b"
+      + "|^\\\\S+\\\\s+(sent|shared|replied to|reacted to)\\\\s+"
+      + "(a|an|you|your|the)\\\\b",
+      "i");
     const system = new RegExp(
       "this message type isn.t supported|download tiktok app"
       + "|message request accepted|you can start chatting", "i");
