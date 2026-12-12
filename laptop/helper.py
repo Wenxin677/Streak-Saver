@@ -59,7 +59,7 @@ except ImportError:  # run as `python laptop/helper.py`
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 30
+HELPER_VERSION = 31
 # CREATE_NO_WINDOW. Never add DETACHED_PROCESS (0x8) to it: that cancels this flag
 # and the new helper's child python opens a visible console.
 WINDOWS_NO_WINDOW = 0x08000000
@@ -711,6 +711,11 @@ class HelperCore:
                     "top_missing",
                 ):
                     self._scan["stats"]["fallback"] = stats["fallback"]
+                stop_at = stats.get("quick_stop_at", False)
+                if stop_at is None or (
+                    type(stop_at) is int and 0 <= stop_at <= scan.MAX_CHATS
+                ):
+                    self._scan["stats"]["quick_stop_at"] = stop_at
                 times = clean_times(stats.get("times"))
                 if times:
                     self._scan["stats"]["times"] = times

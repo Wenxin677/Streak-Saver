@@ -139,9 +139,9 @@ class ScanTests(CoreCase):
         self.assertEqual(response.body["error"], "Send a JSON body.")
         self.assertFalse(self.fake.started.is_set())
 
-    def test_status_version_is_30(self):
+    def test_status_version_is_31(self):
         self.make_scan()
-        self.assertEqual(self.call("GET", "/status").body["version"], 30)
+        self.assertEqual(self.call("GET", "/status").body["version"], 31)
 
     def read_with_stats(self, stats):
         self.make_scan()
@@ -396,6 +396,20 @@ class ScanTests(CoreCase):
             (stats["mode"], stats["partial"], stats["fallback"]),
             ("full", False, "far_off"),
         )
+
+    def test_scan_stats_pass_the_stop_point(self):
+        for value in (0, 10, scan.MAX_CHATS, None):
+            with self.subTest(value=value):
+                stats = self.read_with_stats({"rows": 1, "quick_stop_at": value})
+                self.assertIn("quick_stop_at", stats)
+                self.assertEqual(stats["quick_stop_at"], value)
+        self.assertNotIn("quick_stop_at", self.read_with_stats({"rows": 1}))
+
+    def test_a_bad_stop_point_is_dropped(self):
+        for value in (-1, scan.MAX_CHATS + 1, True, 1.5, "10", [10], {"n": 1}):
+            with self.subTest(value=value):
+                stats = self.read_with_stats({"rows": 1, "quick_stop_at": value})
+                self.assertNotIn("quick_stop_at", stats)
 
     def test_bad_mode_partial_and_fallback_are_dropped(self):
         stats = self.read_with_stats(

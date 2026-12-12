@@ -111,20 +111,32 @@ def import_chat_list(request):
     account = services.account_named_in(request, data)
     chats = data.get("chats") if isinstance(data, dict) else None
     changed = []
+    compare_at = data.get("compare_at") if isinstance(data, dict) else None
+    quick_check = None
+    if (
+        isinstance(compare_at, int)
+        and not isinstance(compare_at, bool)
+        and 0 <= compare_at <= services.MAX_IMPORT
+        and not partial
+    ):
+        quick_check = {"from": compare_at}  # anything else is ignored, never a 400
     try:
-        count = services.import_chats(account, chats, changed, partial=partial)
+        count = services.import_chats(
+            account, chats, changed, partial=partial, quick_check=quick_check
+        )
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     services.sync_label(account, data.get("me"), chats)
-    return JsonResponse(
-        {
-            "count": count,
-            "new": services.new_chat_count(account),
-            "next": reverse("inbox:edit"),
-            "renames": len(services.rename_suggestions(account)),
-            "changed": changed,
-        }
-    )
+    reply = {
+        "count": count,
+        "new": services.new_chat_count(account),
+        "next": reverse("inbox:edit"),
+        "renames": len(services.rename_suggestions(account)),
+        "changed": changed,
+    }
+    if quick_check is not None:
+        reply["quick_miss"] = quick_check["missed"]
+    return JsonResponse(reply)
 
 
 @require_POST

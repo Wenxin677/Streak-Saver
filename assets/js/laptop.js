@@ -26,6 +26,9 @@
   var ACCOUNT = parseInt(box.dataset.account, 10) || 0; // the TikTok account this page works on
   var PROFILE = box.dataset.profile || ""; // its browser folder on the laptop ("" is the first)
   var PROFILE_HELPER = 4; // the first helper version that understands a profile
+  var QUICK_HELPER = 30; // the first helper version that takes the known chats (as in autoread.js)
+  var MAX_PLAN_BODY = 120000; // bytes; the helper takes 128 KB
+  var QUICK_CHECK = "nyroQuickCheck" + ACCOUNT; // {missed: int | null, at: epoch ms}
 
   // Another account needs a helper that knows about profiles; an older one would
   // quietly use the first account's login. Resolves to true when it is safe.
@@ -255,11 +258,17 @@
   function sendChats(chats, stats, me) {
     show("Found " + chats.length + " chats. Saving them...", "busy");
     var began = Date.now();
+    // Where a quick read would have stopped: an int, null (it would have read it all),
+    // or absent (an older helper, or a read that was not given the known chats).
+    var stop = stats && stats.partial !== true ? stats.quick_stop_at : undefined;
+    var compare = typeof stop === "number" && isFinite(stop) && stop >= 0 && Math.floor(stop) === stop;
+    var sent = { account: ACCOUNT, chats: chats, me: typeof me === "string" ? me.slice(0, 30) : "" };
+    if (compare) sent.compare_at = stop;
     fetch(box.dataset.import, {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRFToken": box.dataset.csrf },
-      body: JSON.stringify({ account: ACCOUNT, chats: chats, me: typeof me === "string" ? me.slice(0, 30) : "" })
+      body: JSON.stringify(sent)
     }).then(function (r) {
       return r.json().then(function (data) { return { ok: r.ok, data: data }; });
     }).then(function (res) {
@@ -274,6 +283,15 @@
           window.localStorage.setItem("nyroFullReadAt" + ACCOUNT, String(Date.now()));
           window.localStorage.setItem("nyroReadAccount", String(ACCOUNT));
         } catch (e) { /* the next read is simply a full one */ }
+        var miss = res.data.quick_miss;
+        var verdict;
+        if (compare && typeof miss === "number" && isFinite(miss) && miss >= 0) verdict = Math.floor(miss);
+        else if (stop === null) verdict = null;
+        if (verdict !== undefined) {
+          try {
+            window.localStorage.setItem(QUICK_CHECK, JSON.stringify({ missed: verdict, at: Date.now() }));
+          } catch (e) { /* the line just stays as it was */ }
+        }
         var fresh = res.data.new ? " " + res.data.new + " new since last time." : "";
         show("Saved " + res.data.count + " chats." + fresh + " Now pick which have a streak.", "ok");
         window.location.href = next + scanQuery(stats);
@@ -316,11 +334,35 @@
     }, 2000);
   }
 
+  // The site's plan of the chats it knows, or null (a failure never blocks the read).
+  function fetchPlan() {
+    var controller = new AbortController();
+    var stop = setTimeout(function () { controller.abort(); }, 4000);
+    return fetch(box.dataset.plan + "?account=" + ACCOUNT, { credentials: "same-origin", signal: controller.signal })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { return d && d.plan && typeof d.plan === "object" ? d.plan : null; })
+      .catch(function () { return null; })
+      .finally(function () { clearTimeout(stop); });
+  }
+
   // Read quietly off-screen; Nyro opens a visible window only if TikTok needs a sign-in.
+  // A helper that takes the known chats gets them, so it can say where a quick read
+  // would have stopped. Resolves to the body; any failure gives the plain one.
   function scanBody() {
     var body = { background: true, reopen_to_sign_in: true };
     if (PROFILE) body.profile = PROFILE;
-    return body;
+    if (!box.dataset.plan) return Promise.resolve(body);
+    return call("GET", "/status").then(function (res) {
+      if (res.status !== 200 || !res.data || (res.data.version || 0) < QUICK_HELPER) return body;
+      return fetchPlan().then(function (plan) {
+        if (!plan) return body;
+        var withPlan = { background: body.background, reopen_to_sign_in: true, known: plan };
+        if (PROFILE) withPlan.profile = PROFILE;
+        var size = 0;
+        try { size = new Blob([JSON.stringify(withPlan)]).size; } catch (e) { size = MAX_PLAN_BODY + 1; }
+        return size <= MAX_PLAN_BODY ? withPlan : body;
+      });
+    }).catch(function () { return body; });
   }
 
   function scanChats() {
@@ -331,7 +373,7 @@
       return profileOk().then(function (fine) {
         if (!fine) return;
         show(PHASES.opening, "busy");
-        return call("POST", "/scan", scanBody()).then(function (res) {
+        return scanBody().then(function (body) { return call("POST", "/scan", body); }).then(function (res) {
           if (res.status === 202 || res.status === 409) { pollScan(); return; }
           busy(false);
           if (res.status === 403) wrongToken();
@@ -450,6 +492,37 @@
       line.hidden = false;
     }).catch(function () { /* the line stays hidden */ });
   }
+
+  // How long ago, in the biggest whole unit: "less than a minute", "5 minutes", "3 hours", "2 days".
+  function since(ms) {
+    var m = Math.floor(Math.max(0, ms) / 60000);
+    if (m < 1) return "less than a minute";
+    if (m < 60) return m + (m === 1 ? " minute" : " minutes");
+    var h = Math.floor(m / 60);
+    if (h < 24) return h + (h === 1 ? " hour" : " hours");
+    var d = Math.floor(h / 24);
+    return d + (d === 1 ? " day" : " days");
+  }
+
+  // What the last full read says a quick read would have missed (counts only).
+  // A missing or unreadable record leaves the line hidden.
+  function showQuickCheck() {
+    var line = document.getElementById("quick-check");
+    if (!line) return;
+    try {
+      var rec = JSON.parse(window.localStorage.getItem(QUICK_CHECK) || "null");
+      if (!rec || typeof rec !== "object" || typeof rec.at !== "number" || !isFinite(rec.at)) return;
+      var m = rec.missed, tail;
+      if (m === null) tail = "a quick read would have read the whole list.";
+      else if (typeof m === "number" && isFinite(m) && m >= 0 && m <= 100000) {
+        m = Math.floor(m);
+        tail = m + (m === 1 ? " streak chat would" : " streak chats would") + " have been missed.";
+      } else return;
+      line.textContent = "Quick read check, last full read " + since(Date.now() - rec.at) + " ago: " + tail;
+      line.hidden = false;
+    } catch (e) { /* the line stays hidden */ }
+  }
+  showQuickCheck();
 
   // Check helper: is it running, is it the version this site expects, what can it do.
   // quiet: no Allow prompt (page load with a saved token); a failure just says so.

@@ -6,7 +6,7 @@ from django.urls import reverse
 
 from inbox import services
 from inbox.models import Conversation
-from inbox.tests.helpers import PASSWORD, make_account
+from inbox.tests.helpers import PASSWORD, chat, make_account, seed
 
 CHATS = [
     {"handle": "@mia", "name": "Mia", "preview": "hi"},
@@ -188,6 +188,45 @@ class ImportViewTests(TestCase):
                 response.json(), {"error": "partial must be true or false."}
             )
         self.assertEqual(self.account.conversations.count(), 0)
+
+    def seed_streak_below(self):
+        seed(self.account, [chat("@sam"), chat("@mia", 4)])
+
+    def test_compare_at_returns_quick_miss(self):
+        self.client.login(username="ana", password=PASSWORD)
+        self.seed_streak_below()
+        chats = [CHATS[1], CHATS[0]]
+        reply = self.post({"chats": chats, "compare_at": 1}).json()
+        self.assertEqual(reply["quick_miss"], 1)
+        self.assertEqual(reply["count"], 2)
+        self.assertEqual(
+            set(reply), {"count", "new", "next", "renames", "changed", "quick_miss"}
+        )
+        self.assertEqual(
+            self.post({"chats": chats, "compare_at": 2}).json()["quick_miss"], 0
+        )
+        self.assertNotIn("quick_miss", self.post({"chats": chats}).json())
+
+    def test_compare_at_is_ignored_on_a_partial_read(self):
+        self.client.login(username="ana", password=PASSWORD)
+        self.seed_streak_below()
+        response = self.post(
+            {"chats": [CHATS[1], CHATS[0]], "compare_at": 1, "partial": True}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("quick_miss", response.json())
+
+    def test_a_bad_compare_at_is_ignored_and_the_chats_are_saved(self):
+        self.client.login(username="ana", password=PASSWORD)
+        self.seed_streak_below()
+        too_big = services.MAX_IMPORT + 1
+        for bad in ("1", 1.5, True, -1, too_big, None, [1], {"a": 1}):
+            with self.subTest(bad=bad):
+                response = self.post({"chats": CHATS, "compare_at": bad})
+                self.assertEqual(response.status_code, 200)
+                self.assertNotIn("quick_miss", response.json())
+                self.assertEqual(response.json()["count"], 2)
+        self.assertEqual(self.account.conversations.count(), 2)
 
     def test_another_users_account_is_untouched(self):
         other = make_account("bo", connected=False)

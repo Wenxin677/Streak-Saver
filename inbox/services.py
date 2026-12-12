@@ -288,8 +288,11 @@ def _drop_missing(account, listed):
 
 
 @transaction.atomic
-def _store(account, chats, changes=None, partial=False):
+def _store(account, chats, changes=None, partial=False, quick_check=None):
     now = timezone.now()
+    check_from = quick_check["from"] if quick_check is not None else None
+    moved = 0  # chats from the stop point down that had a streak before this read
+    created_below = []
     rows = list(Conversation.objects.filter(account=account))
     known = {c.handle: c for c in rows}
     by_uid = {c.tiktok_id: c for c in rows if c.tiktok_id}
@@ -309,6 +312,9 @@ def _store(account, chats, changes=None, partial=False):
             and old.name != chat.name
         ):
             changes.append({"from": old.name[:200], "to": chat.name[:200]})
+        below = check_from is not None and place >= check_from
+        if below and old is not None and old.streak_days > 0:
+            moved += 1  # read before the fields below are overwritten
         manual = bool(old and old.streak_manual)
         if days:
             manual = False  # TikTok's own badge wins over the owner's number
@@ -345,6 +351,8 @@ def _store(account, chats, changes=None, partial=False):
                 defaults["is_new"] = True  # not the first read: tell the owner
             obj = Conversation.objects.create(account=account, **defaults)
             created.append(obj.pk)
+            if below:
+                created_below.append(obj.pk)
         else:
             for field, value in defaults.items():
                 setattr(old, field, value)
@@ -357,6 +365,11 @@ def _store(account, chats, changes=None, partial=False):
     if not partial:
         hide_non_chats(account)
     suggest_renames(account, now, [] if partial else created)
+    if quick_check is not None:
+        renamed = account.conversations.filter(
+            pk__in=created_below, rename_of__streak_days__gt=0
+        ).count()
+        quick_check["missed"] = moved + renamed
     if partial:
         # Chats this read did not list keep their order, behind the listed ones.
         Conversation.objects.filter(account=account, removed=False).exclude(
@@ -636,7 +649,7 @@ def sync_label(account, raw, raw_chats):
 MAX_IMPORT = 1000
 
 
-def import_chats(account, raw, changes=None, partial=False):
+def import_chats(account, raw, changes=None, partial=False, quick_check=None):
     """Store the chat list the laptop helper read from TikTok's Messages page.
 
     `raw` is a list of {handle, name, preview, avatar}; `avatar` is optional and
@@ -646,13 +659,19 @@ def import_chats(account, raw, changes=None, partial=False):
     of chats. `changes`, if given, collects {"from", "to"} for each known chat whose
     display name changed (at most 20). `partial` marks a read that stopped early:
     it stores the chats it lists but never hides a chat or counts a miss.
+    `quick_check`, if given, is {"from": raw list index}: the read's compare check.
+    It sets quick_check["missed"] to the streak chats from there down that a quick
+    read would have missed; nothing that is stored changes.
     """
     if not isinstance(raw, list) or not raw:
         raise ValueError("No chats came back from TikTok.")
     if len(raw) > MAX_IMPORT:
         raise ValueError("Too many chats.")
     chats = []
-    for item in raw:
+    kept_from = None  # the compare index among the chats kept
+    for index, item in enumerate(raw):
+        if quick_check is not None and index == quick_check["from"]:
+            kept_from = len(chats)
         if not isinstance(item, dict):
             raise ValueError("The chat list was not understood.")
         handle, name, preview = (
@@ -678,7 +697,10 @@ def import_chats(account, raw, changes=None, partial=False):
         )
     if not chats:
         raise ValueError("No chats came back from TikTok.")
-    count = _store(account, chats, changes, partial)
+    if quick_check is not None:
+        # past the end of the list: nothing is below it
+        quick_check["from"] = len(chats) if kept_from is None else kept_from
+    count = _store(account, chats, changes, partial, quick_check)
     account.connected_at = timezone.now()
     account.save(update_fields=["connected_at"])
     return count

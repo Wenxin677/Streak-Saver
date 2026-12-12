@@ -2,6 +2,7 @@
 against a fake helper (fetch is replaced; nothing leaves the page)."""
 
 import json
+import time
 from pathlib import Path
 from unittest import SkipTest
 
@@ -17,6 +18,7 @@ PAGE = """
   <p id="helper-state"></p>
   <p data-helper-status></p>
   <p id="read-times" hidden></p>
+  <p id="quick-check" hidden></p>
   <button id="helper-check">Check</button>
   <button id="helper-run">Run</button>
   <button id="helper-test">Test</button>
@@ -83,8 +85,10 @@ def line(scan, storage=None):
             return page.evaluate(
                 """() => {
                   const el = document.getElementById("read-times");
+                  const q = document.getElementById("quick-check");
                   return { hidden: el.hidden, text: el.textContent,
-                           tags: el.querySelectorAll("*").length };
+                           tags: el.querySelectorAll("*").length,
+                           quickHidden: q.hidden, quickText: q.textContent };
                 }"""
             )
         finally:
@@ -154,3 +158,45 @@ class ReadTimesTests(SimpleTestCase):
             "Last read: scroll 8.1 s, end of list 4.0 s. "
             "This is the helper's latest read, whichever account it was for.",
         )
+
+
+def checked(missed, minutes_ago=5):
+    """Storage of a browser whose last full read left this quick-check record."""
+    at = int(time.time() * 1000) - minutes_ago * 60 * 1000
+    return {"nyroQuickCheck1": json.dumps({"missed": missed, "at": at})}
+
+
+class QuickCheckLineTests(SimpleTestCase):
+    def test_settings_shows_the_quick_check_count(self):
+        for missed, words in ((0, "0 streak chats would"), (1, "1 streak chat would")):
+            with self.subTest(missed=missed):
+                got = line(scan_with(TIMES), checked(missed))
+                self.assertFalse(got["quickHidden"])
+                self.assertEqual(
+                    got["quickText"],
+                    f"Quick read check, last full read 5 minutes ago: {words} "
+                    "have been missed.",
+                )
+
+    def test_settings_says_when_a_quick_read_would_have_read_everything(self):
+        got = line(scan_with(TIMES), checked(None, minutes_ago=3 * 60))
+        self.assertFalse(got["quickHidden"])
+        self.assertEqual(
+            got["quickText"],
+            "Quick read check, last full read 3 hours ago: "
+            "a quick read would have read the whole list.",
+        )
+
+    def test_no_quick_check_shows_nothing(self):
+        broken = (
+            {},
+            {"nyroQuickCheck1": "{not json"},
+            {"nyroQuickCheck1": json.dumps({"missed": "<b>1</b>", "at": 1})},
+            {"nyroQuickCheck1": json.dumps({"missed": 2})},
+            {"nyroQuickCheck2": checked(3)["nyroQuickCheck1"]},  # another account
+        )
+        for storage in broken:
+            with self.subTest(storage=storage):
+                got = line(scan_with(TIMES), storage)
+                self.assertTrue(got["quickHidden"])
+                self.assertEqual(got["quickText"], "")

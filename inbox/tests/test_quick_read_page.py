@@ -59,8 +59,8 @@ class QuickReadScheduleTests(SimpleTestCase):
         posts, plans = start_body({})
         self.assertEqual(len(posts), 1)
         self.assertNotIn("quick", posts[0])
-        self.assertNotIn("known", posts[0])
-        self.assertEqual(plans, [])
+        self.assertEqual(posts[0]["known"], PLAN["plan"])  # a full read is compared too
+        self.assertEqual(plans, ["/inbox/read-plan/?account=1"])
 
     def test_a_full_read_earlier_today_makes_the_open_read_quick(self):
         posts, plans = start_body(after_full_read())
@@ -76,14 +76,16 @@ class QuickReadScheduleTests(SimpleTestCase):
                 storage = after_full_read(nyroFullReadAt1=str(now_ms() - ago))
                 posts, plans = start_body(storage)
                 self.assertNotIn("quick", posts[0])
-                self.assertEqual(plans, [])
+                self.assertEqual(posts[0]["known"], PLAN["plan"])
+                self.assertEqual(len(plans), 1)
 
     def test_another_account_last_makes_it_full(self):
         for value in ("2", ""):
             with self.subTest(account=value):
                 posts, plans = start_body(after_full_read(nyroReadAccount=value))
                 self.assertNotIn("quick", posts[0])
-                self.assertEqual(plans, [])
+                self.assertEqual(posts[0]["known"], PLAN["plan"])
+                self.assertEqual(len(plans), 1)
 
     def test_an_old_helper_gets_a_full_read(self):
         posts, plans = start_body(after_full_read(), status={**IDLE, "version": 29})
@@ -105,8 +107,8 @@ class QuickReadScheduleTests(SimpleTestCase):
         self.assertTrue(started)
         self.assertEqual(len(posts), 1)
         self.assertNotIn("quick", posts[0])
-        self.assertNotIn("known", posts[0])
-        self.assertEqual(plans, [])
+        self.assertEqual(posts[0]["known"], PLAN["plan"])  # sent, but never as quick
+        self.assertEqual(len(plans), 1)
 
     def test_a_failed_or_too_large_plan_gives_a_full_read(self):
         big = {
@@ -182,3 +184,61 @@ class QuickReadImportTests(SimpleTestCase):
         _, stored, _ = import_after_read(done(), before)
         self.assertGreater(int(stored["full"]), now_ms() - 60 * 1000)
         self.assertEqual(stored["account"], "1")
+
+
+def compare_run(last, storage):
+    """One read that ends with `last` (given the plan); return the scan body, the
+    import body and the quick-check record the page left in storage."""
+
+    def check(page):
+        tick(page)
+        page.wait_for_timeout(100)
+        return (
+            scan_posts(page),
+            imports(page),
+            page.evaluate('() => localStorage.getItem("nyroQuickCheck1")'),
+        )
+
+    return run(
+        [last],
+        status=NEW_HELPER,
+        storage=storage,
+        plan=PLAN,
+        import_reply={"new": 0, "renames": 0, "changed": [], "quick_miss": 2},
+        then=check,
+    )
+
+
+class QuickCheckTests(SimpleTestCase):
+    def test_a_full_read_sends_known_and_compare_at(self):
+        last = {**done(), "stats": {"partial": False, "quick_stop_at": 7}}
+        posts, sent, stored = compare_run(last, {})
+        self.assertEqual(posts[0]["known"], PLAN["plan"])
+        self.assertNotIn("quick", posts[0])
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["compare_at"], 7)
+        self.assertIs(sent[0]["partial"], False)
+        record = json.loads(stored)
+        self.assertEqual(record["missed"], 2)
+        self.assertGreater(record["at"], now_ms() - 60 * 1000)
+
+        # A quick read would not have stopped: nothing to compare, the record says so.
+        last = {**done(), "stats": {"partial": False, "quick_stop_at": None}}
+        _, sent, stored = compare_run(last, {})
+        self.assertNotIn("compare_at", sent[0])
+        self.assertIsNone(json.loads(stored)["missed"])
+
+        # An older helper says nothing about it: no compare, no record.
+        last = {**done(), "stats": {"partial": False}}
+        _, sent, stored = compare_run(last, {})
+        self.assertNotIn("compare_at", sent[0])
+        self.assertIsNone(stored)
+
+    def test_a_quick_read_leaves_the_quick_check_alone(self):
+        before = json.dumps({"missed": 4, "at": 5})
+        last = {**done(), "stats": {"partial": True, "quick_stop_at": 3}}
+        _, sent, stored = compare_run(last, {"nyroQuickCheck1": before})
+        self.assertEqual(len(sent), 1)
+        self.assertIs(sent[0]["partial"], True)
+        self.assertNotIn("compare_at", sent[0])
+        self.assertEqual(stored, before)
