@@ -930,6 +930,30 @@ class PartialResultTests(unittest.TestCase):
         self.assertTrue(callable(seen["reload"]))
         self.assertEqual(wait.call_count, 2)  # first load, then the reload
 
+    def test_send_on_page_without_navigate_scrolls_to_top(self):
+        page = mock.MagicMock()
+        out = {"sent": [], "emoji": [], "failed": [], "missing": [], "problem": ""}
+        with (
+            mock.patch.object(sender, "scroll_to_top") as top,
+            mock.patch.object(sender, "send_loop") as loop,
+            mock.patch.object(scan, "wait_for_chats") as wait,
+        ):
+            result = sender.send_on_page(
+                page,
+                mock.MagicMock(),
+                mock.MagicMock(),
+                ["a"],
+                False,
+                lambda: False,
+                out=out,
+                navigate=False,
+            )
+        top.assert_called_once()
+        page.goto.assert_not_called()
+        wait.assert_not_called()
+        loop.assert_called_once()
+        self.assertIs(result, out)
+
     def test_a_signed_out_background_window_ends_the_run_and_closes(self):
         def wait(page, context, sel, should_stop, say):
             say("login")

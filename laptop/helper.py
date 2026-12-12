@@ -50,16 +50,17 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 try:
-    from laptop import scan, sender, streak_bot, updater
+    from laptop import scan, sender, streak_bot, updater, warm
 except ImportError:  # run as `python laptop/helper.py`
     import scan
     import sender
     import streak_bot
     import updater
+    import warm
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 31
+HELPER_VERSION = 32
 # CREATE_NO_WINDOW. Never add DETACHED_PROCESS (0x8) to it: that cancels this flag
 # and the new helper's child python opens a visible console.
 WINDOWS_NO_WINDOW = 0x08000000
@@ -69,6 +70,8 @@ DEFAULT_PORT = 18765
 MAX_BODY = 32 * 1024
 # /scan may also carry the stored top chats of a quick read.
 MAX_SCAN_BODY = 128 * 1024
+# /warm and /warm/close carry at most {"profile": key}.
+WARM_MAX_BODY = 1024
 # Which TikTok account's browser folder to use. The site sends a short key per
 # account; no key means the original folder (the first account).
 PROFILE_KEY = re.compile(r"[a-z0-9]{1,16}")
@@ -309,6 +312,7 @@ class HelperCore:
         pair_approve=None,
         apply_update=None,
         on_restart=None,
+        warm_pool=None,
     ):
         if len(token) < TOKEN_MIN_LENGTH:
             raise ValueError("token too short")
@@ -340,6 +344,13 @@ class HelperCore:
         self.apply_update = apply_update
         self.on_restart = on_restart
         self._updating = False
+        # warm.WarmPool, or None: the hidden window kept open for one account.
+        self.warm_pool = warm_pool
+
+    def busy(self):
+        """True while a read, a send or an update runs (the pool opens no window)."""
+        with self._lock:
+            return self._running or self._scan["running"] or self._updating
 
     # -- checks
 
@@ -405,6 +416,8 @@ class HelperCore:
             ("POST", "/stop"): lambda: self._stop_run(),
             ("POST", "/quit"): lambda: self._quit(),
             ("POST", "/update"): lambda: self._update(),
+            ("POST", "/warm"): lambda: self._warm(headers, read_body),
+            ("POST", "/warm/close"): lambda: self._warm(headers, read_body, True),
         }.get((method, path))
         if route is None:
             known = path in (
@@ -415,6 +428,8 @@ class HelperCore:
                 "/stop",
                 "/quit",
                 "/update",
+                "/warm",
+                "/warm/close",
                 "/pair",
             )
             response = Response(405 if known else 404, {"error": "Not available."})
@@ -455,6 +470,8 @@ class HelperCore:
                 "can_scan": bool(self.scan_chats) and bool(self.scan_installed()),
                 "can_send": bool(self.send_chats) and bool(self.scan_installed()),
                 "can_update": bool(self.apply_update) and bool(self.on_restart),
+                "can_warm": self._can_warm(),
+                "warm": self.warm_pool.state() if self.warm_pool else [],
                 "images": present,
                 "last": last,
                 "progress": self._progress_of(progress) if running else None,
@@ -535,6 +552,40 @@ class HelperCore:
                 self._stop.set()
         return Response(202 if running else 200, {"stopping": running})
 
+    def _can_warm(self):
+        return self.warm_pool is not None and bool(self.scan_installed())
+
+    def _warm(self, headers, read_body, closing=False):
+        """POST /warm: the owner is on the site (a heartbeat). POST /warm/close:
+        close the named account's hidden window, or all. Body: {"profile": key},
+        optional; other keys are ignored."""
+        if not self._can_warm():
+            return Response(404, {"error": "Not available."})
+        with self._lock:
+            if self._updating:
+                return Response(409, {"error": "Nyro is updating."})
+        data = {}
+        length = headers.get("content-length", "")
+        if length not in ("", "0"):
+            if not length.isascii() or not length.isdigit():
+                return Response(400, {"error": "Send a small JSON body."})
+            if int(length) > WARM_MAX_BODY:
+                return Response(413, {"error": "The request is too large."})
+            try:
+                data = json.loads(read_body(int(length)) or b"null")
+            except ValueError, RecursionError:
+                data = None
+            if not isinstance(data, dict):
+                return Response(400, {"error": "Send a JSON body."})
+        profile = clean_profile(data.get("profile"))
+        if profile is None:
+            return Response(400, {"error": "profile must be a short lowercase word."})
+        if closing:
+            # no "profile" key at all closes every window
+            closed = self.warm_pool.close(profile if "profile" in data else None)
+            return Response(202, {"closing": closed})
+        return Response(200, {"warm": self.warm_pool.beat(profile)})
+
     def _quit(self):
         """Stop any run, then ask the server to shut down after this answer."""
         if self.on_quit is None:
@@ -542,8 +593,15 @@ class HelperCore:
         with self._lock:
             if self._running or self._scan["running"]:
                 self._stop.set()
+        if self.warm_pool:
+            self.warm_pool.close_all(warm.CLOSE_WAIT_S)
         self.on_quit()
         return Response(202, {"quitting": True})
+
+    def _resume_warm(self):
+        """An update that did not restart the helper: windows may open again."""
+        if self.warm_pool:
+            self.warm_pool.resume()
 
     def _update(self):
         """Fetch the site's newer helper, swap it in, then restart (ADR-0012).
@@ -556,18 +614,23 @@ class HelperCore:
             if self._running or self._scan["running"] or self._updating:
                 return Response(409, {"error": "Something is already running."})
             self._updating = True
+        if self.warm_pool:
+            self.warm_pool.close_all(warm.CLOSE_WAIT_S)
         try:
             out = self.apply_update(self.site, HELPER_VERSION)
         except updater.UpdateError as exc:
+            self._resume_warm()
             with self._lock:
                 self._updating = False
             return Response(502, {"error": str(exc)})
         except Exception:
             traceback.print_exc()
+            self._resume_warm()
             with self._lock:
                 self._updating = False
             return Response(500, {"error": "The update failed."})
         if not out.get("updated"):
+            self._resume_warm()
             with self._lock:
                 self._updating = False
             return Response(200, out)
@@ -667,7 +730,15 @@ class HelperCore:
             extra["known"] = known
             extra["quick"] = quick
         try:
-            chats = self.scan_chats(self._stop.is_set, self._set_phase, **extra)
+            chats = None
+            if background:
+                chats = self._warm_read(profile, known, quick)
+            elif self._can_warm():
+                self._close_warm(profile)  # Connect never uses the warm window
+            if chats is None:
+                chats = self.scan_chats(self._stop.is_set, self._set_phase, **extra)
+                if chats and self.warm_pool:
+                    self.warm_pool.clear_problem(profile)
         except scan.ScanError as exc:
             problem = str(exc)
         except Exception as exc:
@@ -720,6 +791,68 @@ class HelperCore:
                 if times:
                     self._scan["stats"]["times"] = times
 
+    def _close_warm(self, profile):
+        """Close the account's warm window and wait, before a cold launch uses
+        its folder."""
+        self.warm_pool.close(profile)
+        if not self.warm_pool.wait_closed(profile):
+            raise scan.ScanError(warm.CLOSING_TEXT)
+
+    def _warm_read(self, profile, known, quick):
+        """The chats read in the warm window, or None when there is none."""
+        if not self._can_warm():
+            return None
+
+        def job(page, context, sel, should_stop, ids, window):
+            from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
+
+            try:
+                sender.scroll_to_top(page, sel)
+            except PlaywrightError as exc:
+                raise scan.ScanError(scan.WINDOW_CLOSED) from exc
+            chats = scan.read_page(
+                page,
+                context,
+                sel,
+                should_stop,
+                self._set_phase,
+                ids=ids,
+                found=self._set_found,
+                known=known,
+                quick=quick,
+            )
+            scan.LAST_STATS.setdefault("times", {})["launch_ms"] = 0
+            return chats
+
+        try:
+            return self.warm_pool.run_in(profile, job, self._stop.is_set)
+        except warm.WarmUnavailable:
+            return None
+
+    def _warm_send(self, dry_run, handles, emoji_only, profile, live):
+        """The send done in the warm window, or None when there is none."""
+        if not self._can_warm():
+            return None
+
+        def job(page, context, sel, should_stop, ids, window):
+            return sender.send_on_page(
+                page,
+                context,
+                sel,
+                handles,
+                dry_run,
+                should_stop,
+                emoji_only=emoji_only,
+                background=True,
+                out=live,
+                navigate=False,
+            )
+
+        try:
+            return self.warm_pool.run_in(profile, job, self._stop.is_set)
+        except warm.WarmUnavailable:
+            return None
+
     def _work(self, dry_run, handles=None, emoji_only=False, profile=""):
         try:
             if handles is not None:
@@ -757,7 +890,11 @@ class HelperCore:
             self._progress = (len(handles), live)
         extra["out"] = live  # the bot fills it as it goes; /status reads it
         started = time.monotonic()
-        out = self.send_chats(dry_run, self._stop.is_set, handles, **extra)
+        out = self._warm_send(dry_run, handles, emoji_only, profile, live)
+        if out is None:
+            out = self.send_chats(dry_run, self._stop.is_set, handles, **extra)
+            if self.warm_pool and not out["problem"]:
+                self.warm_pool.clear_problem(profile)
         # Counts only: stdout goes to helper.log, which must not hold names.
         done = len(out["sent"]) + len(out["emoji"])
         seconds = time.monotonic() - started
@@ -1333,6 +1470,8 @@ def serve(args):
         # Most likely the helper is already running (started at login).
         print(f"Cannot listen on {HOST}:{args.port}: {exc.strerror}. Already running?")
         return 0
+    core.warm_pool = warm.WarmPool(profile_dir=profile_dir, is_busy=core.busy)
+    core.warm_pool.start()
     core.on_quit = lambda: threading.Thread(
         target=_shut_down, args=(core, server), daemon=True
     ).start()

@@ -22,7 +22,7 @@ PYPROJECT = '[project]\nname = "streak-saver-laptop"\nversion = "0.1.0"\n'
 def real_files(version=None):
     """The files the site hands out, as the installer unpacks them."""
     files = {"pyproject.toml": PYPROJECT.encode(), "laptop/__init__.py": b""}
-    for name in ("helper", "scan", "sender", "streak_bot", "updater"):
+    for name in ("helper", "scan", "sender", "streak_bot", "updater", "warm"):
         files[f"laptop/{name}.py"] = (LAPTOP / f"{name}.py").read_bytes()
     files["laptop/tiktok_selectors.py"] = SELECTORS.read_bytes()
     if version is not None:

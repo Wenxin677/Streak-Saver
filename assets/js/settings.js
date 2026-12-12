@@ -36,6 +36,14 @@
         try { window.localStorage.setItem("autoReadChats", toggle.checked ? "on" : "off"); } catch (e) { /* works without storage */ }
       });
     }
+    var warm = document.getElementById("warm-toggle");
+    if (warm) {
+      try { warm.checked = window.localStorage.getItem("nyroWarm") !== "off"; } catch (e) { /* default on */ }
+      warm.addEventListener("change", function () {
+        try { window.localStorage.setItem("nyroWarm", warm.checked ? "on" : "off"); } catch (e) { /* works without storage */ }
+        window.dispatchEvent(new CustomEvent("nyro:warm", { detail: { on: warm.checked } }));
+      });
+    }
     var aura = document.getElementById("aura-toggle");
     if (aura) {
       try { aura.checked = window.localStorage.getItem("nyroAura") !== "off"; } catch (e) { /* default on */ }

@@ -1,6 +1,6 @@
 # T05: Warm window for one account
 
-- Status: planned, not started
+- Status: built (PR pending); [ADR-0017](../../decisions/ADR-0017-warm-window-owner-thread.md)
 - Depends on: T04 merged (T01 to T04 in [README.md](README.md)); idea 6, decision 3
 - Branch: `feat/warm-window`; one PR
 - Unverified against the real site and real laptops: window flags, Page Visibility and focus behaviour, TikTok keeping a long-open Messages page live. Code defensively; every warm failure falls back to today's cold launch.

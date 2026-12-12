@@ -2,7 +2,7 @@ import json
 import threading
 from unittest import mock
 
-from laptop import scan
+from laptop import scan, sender, warm
 from laptop.test_helper import (
     CoreCase,
     FakeBot,
@@ -139,9 +139,9 @@ class ScanTests(CoreCase):
         self.assertEqual(response.body["error"], "Send a JSON body.")
         self.assertFalse(self.fake.started.is_set())
 
-    def test_status_version_is_31(self):
+    def test_status_version_is_32(self):
         self.make_scan()
-        self.assertEqual(self.call("GET", "/status").body["version"], 31)
+        self.assertEqual(self.call("GET", "/status").body["version"], 32)
 
     def read_with_stats(self, stats):
         self.make_scan()
@@ -591,6 +591,341 @@ class SendByHandlesTests(CoreCase):
         body = json.dumps({"dry_run": True}).encode()
         response = self.call("POST", "/run", post_headers(body), body)
         self.assertEqual(response.status, 422)
+
+
+class FakePool:
+    """Stands in for warm.WarmPool and records what the helper asks of it."""
+
+    def __init__(self, result=None, unavailable=False, call_job=False):
+        self.result = result
+        self.unavailable = unavailable
+        self.call_job = call_job
+        self.calls = []
+        self.busy = None
+
+    def beat(self, profile):
+        self.calls.append(("beat", profile))
+        return [{"profile": profile, "state": "opening", "problem": ""}]
+
+    def run_in(self, profile, job, should_stop):
+        self.calls.append(("run_in", profile))
+        if self.unavailable:
+            raise warm.WarmUnavailable("none")
+        if self.call_job:
+            return job("page", "context", "sel", should_stop, {"1": "x"}, None)
+        return self.result
+
+    def close(self, profile=None):
+        self.calls.append(("close", profile))
+        return 1
+
+    def wait_closed(self, profile=None, wait_s=0):
+        self.calls.append(("wait_closed", profile))
+        return True
+
+    def close_all(self, wait_s):
+        self.calls.append(("close_all", wait_s))
+
+    def clear_problem(self, profile):
+        self.calls.append(("clear_problem", profile))
+
+    def resume(self):
+        self.calls.append(("resume",))
+
+    def state(self):
+        return [{"profile": "a1b2c3d4", "state": "ready", "problem": ""}]
+
+    def names(self):
+        return [c[0] for c in self.calls]
+
+
+class WarmTests(CoreCase):
+    def make_warm(self, pool=None, installed=True, send=None):
+        scan.LAST_STATS.clear()
+        self.pool = pool or FakePool()
+        self.fake = FakeScan()
+        self.send = send or FakeSend()
+        self.make(bot=FakeBot(hold=True))
+        self.core.warm_pool = self.pool
+        self.core.scan_chats = self.fake
+        self.core.send_chats = self.send
+        self.core.scan_installed = lambda: installed
+        return self.core
+
+    def post(self, path, payload=None, raw=None):
+        body = raw if raw is not None else json.dumps(payload or {}).encode()
+        return self.call("POST", path, post_headers(body), body)
+
+    def read(self, payload):
+        self.assertEqual(self.post("/scan", payload).status, 202)
+        self.core.wait(5)
+
+    def test_warm_needs_token_origin_and_host(self):
+        self.make_warm()
+        for path in ("/warm", "/warm/close"):
+            for bad in (
+                {"authorization": None},
+                {"authorization": "Bearer nope"},
+                {"origin": "https://evil.example"},
+                {"origin": None},
+                {"host": "evil.example"},
+            ):
+                with self.subTest(path=path, bad=bad):
+                    headers = good_headers(**{"content-length": "2", **bad})
+                    response = self.call("POST", path, headers, b"{}")
+                    self.assertEqual(response.status, 403)
+        self.assertEqual(self.pool.calls, [])
+        self.assertEqual(self.call("GET", "/warm").status, 405)
+        self.assertEqual(self.call("GET", "/warm/close").status, 405)
+        self.assertEqual(self.post("/warm", {"profile": "ab12"}).status, 200)
+
+    def test_warm_body_over_the_cap_is_413_and_not_read(self):
+        self.make_warm()
+        reads = []
+        for path in ("/warm", "/warm/close"):
+            headers = good_headers(**{"content-length": "1025"})
+            response = self.core.handle(
+                "POST", path, headers, lambda n: reads.append(n) or b"{}"
+            )
+            self.assertEqual((path, response.status), (path, 413))
+            self.assertEqual(reads, [])
+        body = b'{"profile": "ab12", "pad": "' + b"x" * (1024 - 30) + b'"}'
+        self.assertEqual(len(body), 1024)
+        self.assertEqual(self.post("/warm", raw=body).status, 200)
+        self.assertEqual(self.pool.calls, [("beat", "ab12")])
+
+    def test_warm_bad_profile_is_400(self):
+        self.make_warm()
+        for path in ("/warm", "/warm/close"):
+            for bad in ("../x", "A", "a" * 17, "a b", 5, ["a"]):
+                with self.subTest(path=path, bad=bad):
+                    self.assertEqual(self.post(path, {"profile": bad}).status, 400)
+            for raw in (b"[1]", b"null", b"nope", b'"x"'):
+                with self.subTest(path=path, raw=raw):
+                    self.assertEqual(self.post(path, raw=raw).status, 400)
+            headers = good_headers(**{"content-length": "x1"})
+            self.assertEqual(self.call("POST", path, headers).status, 400)
+        self.assertEqual(self.pool.calls, [])
+
+    def test_warm_unknown_keys_are_ignored(self):
+        self.make_warm()
+        response = self.post("/warm", {"profile": "ab12", "battery": 3, "x": [1]})
+        self.assertEqual(response.status, 200)
+        self.assertEqual(
+            response.body,
+            {"warm": [{"profile": "ab12", "state": "opening", "problem": ""}]},
+        )
+        self.assertEqual(
+            self.post("/warm/close", {"profile": "ab12", "y": 1}).status, 202
+        )
+        self.assertEqual(self.pool.calls, [("beat", "ab12"), ("close", "ab12")])
+        # no body: the first account's folder; close without a profile closes all
+        self.pool.calls.clear()
+        self.assertEqual(self.call("POST", "/warm").status, 200)
+        self.assertEqual(self.call("POST", "/warm/close").body, {"closing": 1})
+        self.assertEqual(self.pool.calls, [("beat", ""), ("close", None)])
+
+    def test_warm_during_update_is_409(self):
+        self.make_warm()
+        self.core._updating = True
+        for path in ("/warm", "/warm/close"):
+            self.assertEqual(self.post(path, {}).status, 409)
+        self.assertEqual(self.pool.calls, [])
+
+    def test_warm_is_404_without_a_pool_or_playwright(self):
+        self.make_warm(installed=False)
+        self.assertEqual(self.post("/warm", {}).status, 404)
+        self.assertEqual(self.post("/warm", {}).body, {"error": "Not available."})
+        self.core.scan_installed = lambda: True
+        self.core.warm_pool = None
+        self.assertEqual(self.post("/warm/close", {}).status, 404)
+        status = self.call("GET", "/status").body
+        self.assertEqual((status["can_warm"], status["warm"]), (False, []))
+
+    def test_status_reports_can_warm_and_windows(self):
+        self.make_warm()
+        status = self.call("GET", "/status").body
+        self.assertTrue(status["can_warm"])
+        self.assertEqual(
+            status["warm"], [{"profile": "a1b2c3d4", "state": "ready", "problem": ""}]
+        )
+        self.core.scan_installed = lambda: False
+        self.assertFalse(self.call("GET", "/status").body["can_warm"])
+
+    def test_busy_while_a_read_a_send_or_an_update_runs(self):
+        self.make_warm()
+        self.assertFalse(self.core.busy())
+        self.core._updating = True
+        self.assertTrue(self.core.busy())
+        self.core._updating = False
+        self.core._scan["running"] = True
+        self.assertTrue(self.core.busy())
+        self.core._scan["running"] = False
+        self.core._running = True
+        self.assertTrue(self.core.busy())
+
+    def test_background_read_uses_the_warm_window(self):
+        self.make_warm(FakePool(call_job=True))
+        with (
+            mock.patch.object(scan, "read_page", return_value=CHATS) as read,
+            mock.patch.object(sender, "scroll_to_top") as top,
+        ):
+            self.read({"background": True, "profile": "a1b2c3d4"})
+        self.assertEqual(self.call("GET", "/scan").body["chats"], CHATS)
+        self.assertFalse(hasattr(self.fake, "profile"))  # the cold read did not run
+        self.assertEqual(self.pool.calls[0], ("run_in", "a1b2c3d4"))
+        top.assert_called_once_with("page", "sel")
+        self.assertEqual(read.call_args.kwargs["ids"], {"1": "x"})
+        self.assertEqual(scan.LAST_STATS["times"]["launch_ms"], 0)
+        self.assertNotIn("clear_problem", self.pool.names())
+
+    def test_a_quick_read_passes_known_to_the_warm_window(self):
+        self.make_warm(FakePool(call_job=True))
+        with (
+            mock.patch.object(scan, "read_page", return_value=CHATS) as read,
+            mock.patch.object(sender, "scroll_to_top"),
+        ):
+            self.read({"background": True, "known": ScanTests.KNOWN, "quick": True})
+        self.assertEqual(read.call_args.kwargs["known"], ScanTests.KNOWN)
+        self.assertTrue(read.call_args.kwargs["quick"])
+
+    def test_a_closed_window_while_scrolling_to_the_top_is_a_safe_error(self):
+        from playwright.sync_api import Error as PlaywrightError
+
+        self.make_warm(FakePool(call_job=True))
+        with (
+            mock.patch.object(scan, "read_page", return_value=CHATS) as read,
+            mock.patch.object(
+                sender, "scroll_to_top", side_effect=PlaywrightError("gone /x/y")
+            ),
+        ):
+            self.read({"background": True})
+        read.assert_not_called()
+        state = self.call("GET", "/scan").body
+        self.assertEqual(state["problem"], scan.WINDOW_CLOSED)
+        self.assertFalse(hasattr(self.fake, "profile"))
+
+    def test_read_falls_back_to_a_cold_launch_when_warm_is_unavailable(self):
+        self.make_warm(FakePool(unavailable=True))
+        self.read({"background": True, "profile": "a1b2c3d4"})
+        self.assertEqual(self.fake.profile, "a1b2c3d4")
+        self.assertTrue(self.fake.background)
+        self.assertEqual(self.call("GET", "/scan").body["chats"], CHATS)
+        self.assertEqual(
+            self.pool.calls,
+            [("run_in", "a1b2c3d4"), ("clear_problem", "a1b2c3d4")],
+        )
+
+    def test_a_warm_read_error_shows_its_safe_text(self):
+        pool = FakePool()
+        pool.run_in = mock.Mock(side_effect=scan.ScanError(warm.CLOSING_TEXT))
+        self.make_warm(pool)
+        self.read({"background": True})
+        state = self.call("GET", "/scan").body
+        self.assertEqual(state["problem"], warm.CLOSING_TEXT)
+        self.assertFalse(hasattr(self.fake, "profile"))
+
+    def test_connect_closes_the_warm_window_before_launching(self):
+        self.make_warm()
+        self.read({"profile": "a1b2c3d4"})
+        self.assertEqual(
+            self.pool.calls,
+            [
+                ("close", "a1b2c3d4"),
+                ("wait_closed", "a1b2c3d4"),
+                ("clear_problem", "a1b2c3d4"),
+            ],
+        )
+        self.assertEqual(self.fake.profile, "a1b2c3d4")
+        self.assertFalse(self.fake.background)
+
+    def test_connect_does_not_launch_while_the_window_will_not_close(self):
+        self.make_warm()
+        self.pool.wait_closed = lambda profile=None, wait_s=0: False
+        self.read({})
+        self.assertEqual(self.call("GET", "/scan").body["problem"], warm.CLOSING_TEXT)
+        self.assertFalse(hasattr(self.fake, "profile"))
+
+    def test_send_uses_the_warm_window(self):
+        out = {
+            "sent": ["@mia"],
+            "emoji": [],
+            "failed": [],
+            "missing": [],
+            "problem": "",
+        }
+        self.make_warm(FakePool(result=out))
+        body = json.dumps(
+            {"dry_run": False, "handles": ["@mia"], "profile": "a1b2c3d4"}
+        ).encode()
+        self.assertEqual(
+            self.call("POST", "/run", post_headers(body), body).status, 202
+        )
+        self.core.wait(5)
+        self.assertEqual(self.send.calls, [])  # no cold launch
+        self.assertEqual(self.pool.calls, [("run_in", "a1b2c3d4")])
+        last = self.call("GET", "/result").body
+        self.assertEqual((last["sent"], last["ok"]), (1, True))
+
+    def test_the_send_job_works_on_the_open_page_without_loading_it(self):
+        self.make_warm(FakePool(call_job=True))
+        body = json.dumps({"dry_run": True, "handles": ["@mia"]}).encode()
+        with mock.patch.object(sender, "send_on_page", return_value={}) as send:
+            self.call("POST", "/run", post_headers(body), body)
+            self.core.wait(5)
+        kwargs = send.call_args.kwargs
+        self.assertIs(kwargs["navigate"], False)
+        self.assertTrue(kwargs["background"])
+        self.assertEqual(send.call_args.args[3:5], (["@mia"], True))
+
+    def test_a_send_falls_back_to_a_cold_launch_when_warm_is_unavailable(self):
+        self.make_warm(FakePool(unavailable=True))
+        body = json.dumps({"dry_run": False, "handles": ["@mia"]}).encode()
+        self.call("POST", "/run", post_headers(body), body)
+        self.core.wait(5)
+        self.assertEqual(self.send.calls, [(False, ["@mia"])])
+        self.assertEqual(self.pool.calls, [("run_in", ""), ("clear_problem", "")])
+
+    def test_quit_closes_warm_windows(self):
+        self.make_warm()
+        self.core.on_quit = lambda: self.pool.calls.append(("on_quit",))
+        self.assertEqual(self.call("POST", "/quit").status, 202)
+        self.assertEqual(
+            self.pool.calls, [("close_all", warm.CLOSE_WAIT_S), ("on_quit",)]
+        )
+
+    def test_an_update_closes_warm_windows_first(self):
+        self.make_warm()
+        order = self.pool.calls
+        self.core.apply_update = lambda site, version: (
+            order.append(("apply",)) or {"updated": False}
+        )
+        self.core.on_restart = lambda: None
+        self.assertEqual(self.call("POST", "/update").status, 200)
+        # nothing was swapped in, so windows may open again
+        self.assertEqual(
+            order, [("close_all", warm.CLOSE_WAIT_S), ("apply",), ("resume",)]
+        )
+
+    def test_nothing_secret_is_logged_by_the_warm_window(self):
+        self.make_warm(FakePool(call_job=True))
+        with (
+            mock.patch("builtins.print") as printed,
+            mock.patch.object(scan, "read_page", return_value=CHATS),
+            mock.patch.object(sender, "scroll_to_top"),
+            mock.patch.object(sender, "send_on_page", return_value={}),
+        ):
+            self.post("/warm", {"profile": "zq9xk2"})
+            self.read({"background": True, "profile": "zq9xk2"})
+            body = json.dumps(
+                {"dry_run": False, "handles": ["@secretname"], "profile": "zq9xk2"}
+            ).encode()
+            self.call("POST", "/run", post_headers(body), body)
+            self.core.wait(5)
+            self.post("/warm/close", {"profile": "zq9xk2"})
+        text = " ".join(str(a) for c in printed.call_args_list for a in c.args)
+        for secret in ("zq9xk2", "secretname", "Mia", "tiktok.com", "Bearer"):
+            self.assertNotIn(secret, text)
 
 
 class ProfileFolderTests(CoreCase):
