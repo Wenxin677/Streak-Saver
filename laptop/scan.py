@@ -23,6 +23,12 @@ from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 MAX_CHATS = 1000
+# Quick read: how many stored chats and streak handles the site sends, how many
+# unchanged chats in a row end the read, and how far past the stored top it looks.
+QUICK_TOP = 50
+QUICK_STREAKS = 200
+QUICK_RUN = 10
+QUICK_MAX_AHEAD = 40
 # The list loads more chats as it is scrolled. Stop once nothing new has been
 # found for STALL_ROUNDS * SCROLL_WAIT_MS of real time (about 12 s), or after
 # MAX_ROUNDS rounds in all. It is time, not a count of rounds, because a round
@@ -531,7 +537,9 @@ def load_all_rows(page, sel):
 
 # What the last read saw, for the page to show: rows seen, chats kept, chats that
 # shared a name with another and were kept apart, nameless rows left out, rounds
-# of scrolling and why it stopped ("end", "limit" or "rounds").
+# of scrolling and why it stopped ("end", "limit", "rounds" or "quick"), whether
+# it was a quick or full read, whether it stopped early (partial) and why a quick
+# read became a full one (fallback).
 LAST_STATS = {}
 
 
@@ -570,14 +578,99 @@ def _fill_in(kept, row):
         kept["name"], kept["labeled"] = row["name"], True
 
 
-def read_chats(page, sel, ids=None, found=None):
+def _clean_text(value, limit, least=0):
+    if not isinstance(value, str) or not least <= len(value) <= limit:
+        raise ValueError("known was not understood.")
+    return value
+
+
+def clean_known(value):
+    """The stored chats a quick read compares with -> {"top": [...], "streaks":
+    [...]}, or None for None. Raises ValueError when it is not the right shape."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError("known was not understood.")
+    top_in, streaks_in = value.get("top"), value.get("streaks")
+    if not isinstance(top_in, list) or not isinstance(streaks_in, list):
+        raise ValueError("known was not understood.")
+    if len(top_in) > QUICK_TOP or len(streaks_in) > QUICK_STREAKS:
+        raise ValueError("known was not understood.")
+    top, seen = [], set()
+    for item in top_in:
+        if not isinstance(item, dict):
+            raise ValueError("known was not understood.")
+        handle = _clean_text(item.get("handle"), 200, 1)
+        name = _clean_text(item.get("name"), 200)
+        preview = _clean_text(item.get("preview"), 300)
+        if handle not in seen:
+            seen.add(handle)
+            top.append({"handle": handle, "name": name, "preview": preview})
+    streaks = []
+    for handle in streaks_in:
+        handle = _clean_text(handle, 200, 1)
+        if handle not in streaks:
+            streaks.append(handle)
+    return {"top": top, "streaks": streaks}
+
+
+def _same_chat(chat, entry):
+    """Whether a read chat equals a stored one after the import's own clean-up."""
+
+    def tidy(item):
+        handle = item["handle"]
+        name = (item["name"] or "").strip()[:200] or handle
+        return handle, name, (item["preview"] or "").strip()[:300]
+
+    return tidy(chat) == tidy(entry)
+
+
+def quick_verdict(chats, known):
+    """Whether a quick read can stop. `chats` are the chats read so far, in read
+    order; `known` is clean_known's result. Returns "go" (keep reading), "stop",
+    or why the read must become a full one: "unreadable", "far_off" or
+    "top_missing". A run is QUICK_RUN read chats in a row that match stored chats
+    in a row; the read stops once there is a run and every streak chat was read."""
+    for chat in chats:
+        if "#" in chat["handle"] or chat["handle"] == UNNAMED:
+            return "unreadable"
+    top = known["top"]
+    place = {entry["handle"]: i for i, entry in enumerate(top)}
+    length, last = 0, None
+    first = None
+    for chat in chats:
+        i = place.get(chat["handle"])
+        if i is None or not _same_chat(chat, top[i]):
+            length, last = 0, None
+            continue
+        length = length + 1 if last is not None and i == last + 1 else 1
+        last = i
+        if length >= QUICK_RUN:
+            first = i - QUICK_RUN + 1
+            break
+    if first is None:
+        if len(chats) >= QUICK_MAX_AHEAD + QUICK_RUN:
+            return "far_off"
+        return "go"
+    read = {chat["handle"] for chat in chats}
+    if any(entry["handle"] not in read for entry in top[:first]):
+        return "top_missing"
+    if all(handle in read for handle in known["streaks"]):
+        return "stop"
+    return "go"
+
+
+def read_chats(page, sel, ids=None, found=None, known=None, quick=False):
     """Every chat on an open Messages page.
 
     The rows on screen are read after every scroll step and kept by chat key, so
     chats are not lost if TikTok removes rows that have scrolled out of view.
     `found(n)`, if given, is called after every round with how many chats are
-    kept so far (the page's progress bar).
+    kept so far (the page's progress bar). With `known` and `quick` the read may
+    stop early (see quick_verdict); anything odd turns it into a full read.
     """
+    asked = quick = bool(quick and known)
+    fallback = ""
     seen = {}
     still = rounds = skipped = 0
     stop = "rounds"
@@ -610,6 +703,15 @@ def read_chats(page, sel, ids=None, found=None):
         if len(seen) >= MAX_CHATS:
             stop = "limit"
             break
+        if quick:
+            verdict = "unreadable" if skipped or not patient else "go"
+            if verdict == "go":
+                verdict = quick_verdict(chats_from_rows(list(seen.values())), known)
+            if verdict == "stop":
+                stop = "quick"
+                break
+            if verdict != "go":
+                fallback, quick = verdict, False
         if len(seen) > before:
             still = 0
             last_new = time.monotonic()
@@ -649,6 +751,9 @@ def read_chats(page, sel, ids=None, found=None):
         ids=sum(1 for c in chats if c["uid"]),
         rounds=rounds,
         stop=stop,
+        mode="quick" if asked and not fallback else "full",
+        partial=stop == "quick",
+        fallback=fallback,
         fast_end=fast_end,
         times={
             "names_ms": round(names_at_new * 1000),
@@ -772,6 +877,8 @@ def scan(
     selectors=None,
     launcher=launch,
     found=None,
+    known=None,
+    quick=False,
 ):
     """Open TikTok in a browser window and return the chat list.
 
@@ -793,6 +900,8 @@ def scan(
                 selectors=selectors,
                 launcher=launcher,
                 found=found,
+                known=known,
+                quick=quick,
             )
         except SignInNeeded:
             say("login")
@@ -804,6 +913,8 @@ def scan(
         selectors=selectors,
         launcher=launcher,
         found=found,
+        known=known,
+        quick=quick,
     )
 
 
@@ -817,6 +928,8 @@ def _scan_once(
     selectors=None,
     launcher=launch,
     found=None,
+    known=None,
+    quick=False,
 ):
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
     from playwright.sync_api import sync_playwright  # noqa: PLC0415
@@ -858,7 +971,9 @@ def _scan_once(
             except PlaywrightError:  # the read below reports an empty list
                 pass
             text_s = time.monotonic() - began
-            chats = read_chats(page, sel, collector.ids, found)
+            chats = read_chats(
+                page, sel, collector.ids, found, known=known, quick=quick
+            )
             LAST_STATS["me"] = read_me(page, sel)  # after: read_chats clears it
             times = LAST_STATS.setdefault("times", {})
             times["launch_ms"] = round(launch_s * 1000)

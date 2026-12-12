@@ -19,6 +19,8 @@ class FakeScan:
         self.chats = CHATS if chats is None else chats
         self.found_n = found
         self.error = error
+        self.known = None
+        self.quick = False
         self.started = threading.Event()
         self.release = threading.Event()
         if not hold:
@@ -32,7 +34,11 @@ class FakeScan:
         background=False,
         reopen_to_sign_in=False,
         found=None,
+        known=None,
+        quick=False,
     ):
+        self.known = known
+        self.quick = quick
         self.should_stop = should_stop
         self.profile = profile
         self.background = background
@@ -125,9 +131,17 @@ class ScanTests(CoreCase):
             {"running": False, "phase": "", "chats": None, "problem": ""},
         )
 
-    def test_status_version_is_29(self):
+    def test_a_deeply_nested_scan_body_is_refused_with_400(self):
         self.make_scan()
-        self.assertEqual(self.call("GET", "/status").body["version"], 29)
+        body = b"[" * 50000 + b"]" * 50000
+        response = self.call("POST", "/scan", post_headers(body), body)
+        self.assertEqual(response.status, 400)
+        self.assertEqual(response.body["error"], "Send a JSON body.")
+        self.assertFalse(self.fake.started.is_set())
+
+    def test_status_version_is_30(self):
+        self.make_scan()
+        self.assertEqual(self.call("GET", "/status").body["version"], 30)
 
     def read_with_stats(self, stats):
         self.make_scan()
@@ -292,6 +306,103 @@ class ScanTests(CoreCase):
     def test_a_scan_body_that_is_not_an_object_is_refused(self):
         self.make_scan()
         self.assertEqual(self.scan_with([1]).status, 400)
+
+    KNOWN = {
+        "top": [{"handle": "@mia", "name": "Mia", "preview": "hi"}],
+        "streaks": ["@mia"],
+    }
+
+    def test_a_quick_scan_passes_the_known_chats(self):
+        self.make_scan()
+        body = {"known": self.KNOWN, "quick": True, "other": 1}
+        self.assertEqual(self.scan_with(body).status, 202)
+        self.core.wait(5)
+        self.assertEqual(self.fake.known, self.KNOWN)
+        self.assertTrue(self.fake.quick)
+
+    def test_a_scan_without_known_passes_nothing(self):
+        self.make_scan()
+        self.assertEqual(self.scan_with({"background": True}).status, 202)
+        self.core.wait(5)
+        self.assertIsNone(self.fake.known)
+        self.assertFalse(self.fake.quick)
+
+    def test_quick_without_known_is_refused(self):
+        self.make_scan()
+        for body in ({"quick": True}, {"quick": True, "known": None}):
+            with self.subTest(body=body):
+                response = self.scan_with(body)
+                self.assertEqual(response.status, 400)
+                self.assertEqual(response.body["error"], "quick needs the known chats.")
+        self.assertEqual(
+            self.scan_with({"known": self.KNOWN, "quick": "yes"}).body["error"],
+            "quick must be true or false.",
+        )
+        self.assertIsNone(self.fake.known)
+
+    def test_bad_known_never_starts_a_scan(self):
+        self.make_scan()
+        top = self.KNOWN["top"]
+        bad_values = (
+            "x",
+            [],
+            {},
+            {"top": "x", "streaks": []},
+            {"top": [], "streaks": "x"},
+            {"top": [{"handle": "", "name": "", "preview": ""}], "streaks": []},
+            {"top": [{"handle": "@a", "name": 1, "preview": ""}], "streaks": []},
+            {"top": top * 51, "streaks": []},
+            {"top": top, "streaks": ["@a"] * 201},
+            {"top": top, "streaks": [5]},
+        )
+        for bad in bad_values:
+            with self.subTest(bad=bad):
+                response = self.scan_with({"known": bad, "quick": True})
+                self.assertEqual(response.status, 400)
+                self.assertEqual(response.body["error"], "known was not understood.")
+        self.assertFalse(self.core._scan["running"])
+        self.assertIsNone(self.fake.known)
+
+    def test_a_scan_body_up_to_128_kb_is_accepted_and_larger_refused(self):
+        self.make_scan()
+        edge = 128 * 1024
+        head = b'{"pad": "'
+        for size, status in ((edge, 202), (edge + 1, 400)):
+            with self.subTest(size=size):
+                body = head + b"x" * (size - len(head) - 2) + b'"}'
+                response = self.call("POST", "/scan", post_headers(body), body)
+                self.assertEqual(response.status, status)
+                if status == 400:
+                    self.assertEqual(response.body["error"], "Send a small JSON body.")
+                self.core.wait(5)
+
+    def test_a_run_body_is_still_capped_at_32_kb(self):
+        self.make_scan()
+        body = b'{"dry_run": true, "pad": "' + b"x" * (32 * 1024) + b'"}'
+        response = self.call("POST", "/run", post_headers(body), body)
+        self.assertEqual(response.status, 413)
+
+    def test_scan_stats_have_mode_partial_and_fallback(self):
+        stats = self.read_with_stats(
+            {"rows": 1, "mode": "quick", "partial": True, "fallback": ""}
+        )
+        self.assertEqual(stats["mode"], "quick")
+        self.assertIs(stats["partial"], True)
+        self.assertEqual(stats["fallback"], "")
+        stats = self.read_with_stats(
+            {"rows": 1, "mode": "full", "partial": False, "fallback": "far_off"}
+        )
+        self.assertEqual(
+            (stats["mode"], stats["partial"], stats["fallback"]),
+            ("full", False, "far_off"),
+        )
+
+    def test_bad_mode_partial_and_fallback_are_dropped(self):
+        stats = self.read_with_stats(
+            {"rows": 1, "mode": "<b>", "partial": "yes", "fallback": "@mia"}
+        )
+        for key in ("mode", "partial", "fallback"):
+            self.assertNotIn(key, stats)
 
 
 class FakeSend:

@@ -70,7 +70,7 @@ class ReopenToSignInTests(unittest.TestCase):
             mock.patch.object(
                 scan,
                 "read_chats",
-                lambda page, s, ids=None, found=None: [{"name": "A"}],
+                lambda page, s, ids=None, found=None, **_: [{"name": "A"}],
             ),
         ):
             pw_mod.Error = type("Error", (Exception,), {})
@@ -110,7 +110,7 @@ class ScanOnceTimesTests(unittest.TestCase):
             SESSION_COOKIE="sessionid", CHAT_ROW="x", MESSAGES_URL="https://t"
         )
 
-        def fake_read(page, s, ids=None, found=None):
+        def fake_read(page, s, ids=None, found=None, **_):
             scan.LAST_STATS.clear()
             return [{"name": "A"}]
 
@@ -1040,3 +1040,166 @@ class FastEndTests(unittest.TestCase):
 
     def test_a_page_that_cannot_report_requests_keeps_the_slow_rule(self):
         self.assertFalse(scan.InFlight(object()).idle())
+
+
+def _chat(i, **change):
+    chat = {"handle": f"@user{i}", "name": f"User {i}", "preview": f"hi {i}"}
+    return {**chat, **change, "avatar": "", "uid": ""}
+
+
+def _known(count=50, streaks=()):
+    top = [_chat(i) for i in range(count)]
+    for entry in top:
+        del entry["avatar"], entry["uid"]
+    return {"top": top, "streaks": [f"@user{i}" for i in streaks]}
+
+
+class QuickVerdictTests(unittest.TestCase):
+    def verdict(self, chats, known=None):
+        return scan.quick_verdict(chats, known or _known())
+
+    def test_quick_verdict_stops_after_ten_matching_chats_in_a_row(self):
+        self.assertEqual(self.verdict([_chat(i) for i in range(9)]), "go")
+        self.assertEqual(self.verdict([_chat(i) for i in range(10)]), "stop")
+
+    def test_quick_verdict_waits_for_every_streak_chat(self):
+        known = _known(streaks=(3, 40))
+        self.assertEqual(self.verdict([_chat(i) for i in range(12)], known), "go")
+        self.assertEqual(self.verdict([_chat(i) for i in range(41)], known), "stop")
+
+    def test_quick_verdict_a_changed_name_or_preview_breaks_the_run(self):
+        for change in ({"name": "New"}, {"preview": "new text"}):
+            with self.subTest(change=change):
+                chats = [_chat(i) for i in range(9)]
+                chats.append(_chat(9, **change))
+                self.assertEqual(self.verdict(chats), "go")
+                chats += [_chat(i) for i in range(10, 19)]
+                self.assertEqual(self.verdict(chats), "go")
+                chats.append(_chat(19))  # a new run of ten starts after the change
+                self.assertEqual(self.verdict(chats), "stop")
+
+    def test_quick_verdict_matches_after_the_import_clean_up(self):
+        chats = [_chat(i, preview=f" hi {i} ") for i in range(10)]
+        chats[0]["name"] = "  User 0 "
+        self.assertEqual(self.verdict(chats), "stop")
+        known = _known()
+        known["top"][1]["name"] = ""  # stored under the handle
+        chats = [_chat(i) for i in range(10)]
+        chats[1]["name"] = "@user1"
+        self.assertEqual(self.verdict(chats, known), "stop")
+
+    def test_quick_verdict_chats_out_of_stored_order_break_the_run(self):
+        chats = [_chat(i) for i in range(10)]
+        chats[4], chats[5] = chats[5], chats[4]
+        self.assertEqual(self.verdict(chats), "go")
+
+    def test_quick_verdict_is_far_off_after_fifty_chats_without_a_run(self):
+        chats = [_chat(i, preview="changed") for i in range(49)]
+        self.assertEqual(self.verdict(chats), "go")
+        self.assertEqual(self.verdict(chats + [_chat(49, preview="x")]), "far_off")
+
+    def test_quick_verdict_reports_a_missing_top_chat(self):
+        chats = [_chat(i) for i in range(1, 11)]
+        self.assertEqual(self.verdict(chats), "top_missing")
+        # a new chat above the stored ones is not a missing one
+        chats = [_chat(99)] + [_chat(i) for i in range(10)]
+        self.assertEqual(self.verdict(chats), "stop")
+
+    def test_quick_verdict_a_same_name_or_unnamed_chat_is_unreadable(self):
+        for handle in ("Team#2", scan.UNNAMED):
+            with self.subTest(handle=handle):
+                chats = [_chat(0), _chat(1, handle=handle)]
+                self.assertEqual(self.verdict(chats), "unreadable")
+
+    def test_quick_verdict_never_stops_with_fewer_than_ten_known_chats(self):
+        known = _known(count=9)
+        self.assertEqual(self.verdict([_chat(i) for i in range(9)], known), "go")
+        self.assertEqual(self.verdict([_chat(i) for i in range(30)], known), "go")
+        self.assertEqual(self.verdict([_chat(i) for i in range(50)], known), "far_off")
+
+
+class CleanKnownTests(unittest.TestCase):
+    def test_clean_known_refuses_bad_shapes_and_sizes(self):
+        entry = {"handle": "@a", "name": "A", "preview": ""}
+        bad = (
+            "x",
+            5,
+            [],
+            {},
+            {"top": [], "streaks": None},
+            {"top": {}, "streaks": []},
+            {"top": ["@a"], "streaks": []},
+            {"top": [{**entry, "handle": ""}], "streaks": []},
+            {"top": [{**entry, "handle": "h" * 201}], "streaks": []},
+            {"top": [{**entry, "name": "n" * 201}], "streaks": []},
+            {"top": [{**entry, "preview": "p" * 301}], "streaks": []},
+            {"top": [{**entry, "name": None}], "streaks": []},
+            {"top": [{"handle": "@a", "name": "A"}], "streaks": []},
+            {"top": [entry] * 51, "streaks": []},
+            {"top": [], "streaks": ["@a"] * 201},
+            {"top": [], "streaks": [""]},
+            {"top": [], "streaks": ["h" * 201]},
+            {"top": [], "streaks": [7]},
+        )
+        for value in bad:
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    scan.clean_known(value)
+
+    def test_clean_known_keeps_good_values_and_drops_repeats(self):
+        self.assertIsNone(scan.clean_known(None))
+        entry = {"handle": "h" * 200, "name": "n" * 200, "preview": "p" * 300}
+        second = {"handle": "@b", "name": "", "preview": "", "extra": 1}
+        value = {
+            "top": [entry, {**entry, "name": "other"}, second],
+            "streaks": ["@a", "@a", "@b"],
+            "ignored": 1,
+        }
+        self.assertEqual(
+            scan.clean_known(value),
+            {
+                "top": [entry, {"handle": "@b", "name": "", "preview": ""}],
+                "streaks": ["@a", "@b"],
+            },
+        )
+        edge = {"top": [{**entry}] * 50, "streaks": ["s"] * 200}
+        self.assertEqual(len(scan.clean_known(edge)["top"]), 1)
+
+
+class QuickReadPageTests(unittest.TestCase):
+    def read(self, html, known, quick=True):
+        with mock.patch.object(scan, "SCROLL_WAIT_MS", 50):
+            return _page_run(
+                html,
+                lambda page, sel: scan.read_chats(page, sel, known=known, quick=quick),
+            )
+
+    def test_a_quick_read_stops_early_on_a_long_list(self):
+        top = [
+            {"handle": f"@user{i}", "name": f"User {i}", "preview": ""}
+            for i in range(50)
+        ]
+        chats = self.read(LAZY_PAGE, {"top": top, "streaks": ["@user3"]})
+        self.assertLess(len(chats), 230)
+        self.assertEqual(scan.LAST_STATS["stop"], "quick")
+        self.assertEqual(scan.LAST_STATS["mode"], "quick")
+        self.assertIs(scan.LAST_STATS["partial"], True)
+        self.assertEqual(scan.LAST_STATS["fallback"], "")
+
+    def test_an_unreadable_row_turns_a_quick_read_into_a_full_read(self):
+        top = [{"handle": "@mia", "name": "Mia", "preview": ""}]
+        chats = self.read(SAME_NAME_PAGE, {"top": top, "streaks": []})
+        self.assertEqual(len(chats), 4)
+        self.assertEqual(scan.LAST_STATS["mode"], "full")
+        self.assertEqual(scan.LAST_STATS["fallback"], "unreadable")
+        self.assertIs(scan.LAST_STATS["partial"], False)
+        self.assertEqual(scan.LAST_STATS["stop"], "end")
+
+    def test_a_read_without_known_is_a_full_read(self):
+        for known, quick in ((None, False), (None, True)):
+            with self.subTest(known=known, quick=quick):
+                chats = self.read(SAME_NAME_PAGE, known, quick)
+                self.assertEqual(len(chats), 4)
+                self.assertEqual(scan.LAST_STATS["mode"], "full")
+                self.assertEqual(scan.LAST_STATS["fallback"], "")
+                self.assertIs(scan.LAST_STATS["partial"], False)
