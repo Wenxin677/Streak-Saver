@@ -169,4 +169,5 @@ class UnusableStorageTests(SimpleTestCase):
                 browser.close()
         self.assertEqual(len(posts), 1)
         self.assertNotIn("quick", posts[0])
-        self.assertNotIn("known", posts[0])
+        # A full read still carries the stored chats (for the compare check).
+        self.assertEqual(posts[0].get("known"), {"top": [], "streaks": []})

@@ -660,6 +660,19 @@ def quick_verdict(chats, known):
     return "go"
 
 
+def quick_stop_at(chats, known):
+    """How many chats a quick read would have read before it stopped: the smallest
+    n for which quick_verdict(chats[:n], known) is "stop". None when a shorter
+    prefix gives an oddity first, or when no prefix stops. Pure."""
+    for n in range(1, len(chats) + 1):
+        verdict = quick_verdict(chats[:n], known)
+        if verdict == "stop":
+            return n
+        if verdict != "go":
+            return None
+    return None
+
+
 def read_chats(page, sel, ids=None, found=None, known=None, quick=False):
     """Every chat on an open Messages page.
 
@@ -761,6 +774,12 @@ def read_chats(page, sel, ids=None, found=None, known=None, quick=False):
             "end_ms": round(end_s * 1000),
         },
     )
+    if known is not None and stop != "quick":
+        # where a quick read would have stopped (a count, for the compare check)
+        unreadable = bool(skipped) or not patient
+        LAST_STATS["quick_stop_at"] = (
+            None if unreadable else quick_stop_at(chats, known)
+        )
     return chats
 
 

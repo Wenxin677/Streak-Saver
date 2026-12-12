@@ -1,6 +1,6 @@
 # T04: Compare check after every full read
 
-- Status: planned, not started
+- Status: built (PR pending)
 - Depends on: T03 merged ([README.md](README.md))
 - Branch: `feat/quick-read-compare-check`
 

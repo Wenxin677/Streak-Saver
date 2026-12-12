@@ -212,11 +212,16 @@
     var partial = !!stats && stats.partial === true;
     var shown = text(me, 30);
     var began = Date.now();
+    // A full read that was given the known chats says where a quick read would have stopped.
+    var stop = !partial && stats ? stats.quick_stop_at : undefined;
+    var compare = typeof stop === "number" && isFinite(stop) && stop >= 0 && Math.floor(stop) === stop;
+    var sent = { account: ACCOUNT, chats: chats, me: shown, partial: partial };
+    if (compare) sent.compare_at = stop;
     return fetch(root.dataset.import, {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRFToken": root.dataset.csrf },
-      body: JSON.stringify({ account: ACCOUNT, chats: chats, me: shown, partial: partial })
+      body: JSON.stringify(sent)
     }).then(function (r) {
       if (!r.ok) return;
       put(LAST, String(Date.now()));
@@ -225,6 +230,11 @@
       put("nyroReadSave", JSON.stringify({ ms: Math.max(0, Date.now() - began), at: Date.now() }));
       return r.json().then(function (d) { return d; }, function () { return null; }).then(function (d) {
         var n = d && d.new;
+        if (compare && d && typeof d.quick_miss === "number") {
+          put("nyroQuickCheck" + ACCOUNT, JSON.stringify({ missed: count(d.quick_miss), at: Date.now() }));
+        } else if (!partial && stop === null) {
+          put("nyroQuickCheck" + ACCOUNT, JSON.stringify({ missed: null, at: Date.now() }));
+        }
         toast(n ? n + " new TikTok chat" + (n === 1 ? "" : "s") + " found. Open Streaks to pick which have a streak." : partial ? "Your TikTok chats were refreshed (quick read)." : "Your TikTok chats were refreshed.");
         var renames = d ? count(d.renames) : 0;
         if (renames > 0) toast("Nyro found " + renames + " chat(s) that may have a new name. Check the dashboard.");
@@ -326,15 +336,19 @@
     // ignore the flag and show the window as before).
     var body = { background: true };
     if (PROFILE) body.profile = PROFILE;
+    // Every read sends the known chats to a helper that takes them; only the
+    // on-open read after a full read today asks for a quick one.
     var planned = Promise.resolve(null);
-    if (onOpen && root.dataset.plan && (s.version || 0) >= QUICK_HELPER && wantsQuick()) planned = fetchPlan();
+    var asQuick = !!onOpen && wantsQuick();
+    if (root.dataset.plan && (s.version || 0) >= QUICK_HELPER) planned = fetchPlan();
     return planned.then(function (plan) {
       if (plan) {
-        var quick = { background: body.background, known: plan, quick: true };
-        if (body.profile) quick.profile = body.profile;
+        var withPlan = { background: body.background, known: plan };
+        if (asQuick) withPlan.quick = true;
+        if (body.profile) withPlan.profile = body.profile;
         var size = 0;
-        try { size = new Blob([JSON.stringify(quick)]).size; } catch (e) { size = MAX_PLAN_BODY + 1; }
-        if (size <= MAX_PLAN_BODY) body = quick;
+        try { size = new Blob([JSON.stringify(withPlan)]).size; } catch (e) { size = MAX_PLAN_BODY + 1; }
+        if (size <= MAX_PLAN_BODY) body = withPlan;
       }
       return call("POST", "/scan", body);
     }).then(function (started) {

@@ -1118,6 +1118,60 @@ class QuickVerdictTests(unittest.TestCase):
         self.assertEqual(self.verdict([_chat(i) for i in range(50)], known), "far_off")
 
 
+class QuickStopAtTests(unittest.TestCase):
+    def test_quick_stop_at_is_where_a_quick_read_would_stop(self):
+        chats = [_chat(i) for i in range(60)]
+        self.assertEqual(scan.quick_stop_at(chats, _known()), 10)
+        known = _known(streaks=(3, 40))
+        self.assertEqual(scan.quick_stop_at(chats, known), 41)
+
+    def test_quick_stop_at_is_none_when_an_oddity_comes_first(self):
+        chats = [_chat(0), _chat(1, handle=scan.UNNAMED)]
+        chats += [_chat(i) for i in range(2, 30)]
+        self.assertIsNone(scan.quick_stop_at(chats, _known()))
+        # ten chats in a row, but a stored top chat was never read
+        chats = [_chat(i) for i in range(1, 30)]
+        self.assertIsNone(scan.quick_stop_at(chats, _known()))
+
+    def test_quick_stop_at_is_none_when_nothing_would_stop(self):
+        self.assertIsNone(scan.quick_stop_at([], _known()))
+        self.assertIsNone(scan.quick_stop_at([_chat(i) for i in range(9)], _known()))
+        known = _known(streaks=(3, 99))  # a streak chat that is never read
+        self.assertIsNone(scan.quick_stop_at([_chat(i) for i in range(40)], known))
+
+
+class QuickStopAtPageTests(unittest.TestCase):
+    def read(self, known, quick):
+        with mock.patch.object(scan, "SCROLL_WAIT_MS", 50):
+            return _page_run(
+                LAZY_PAGE,
+                lambda page, sel: scan.read_chats(page, sel, known=known, quick=quick),
+            )
+
+    @staticmethod
+    def known():
+        top = [
+            {"handle": f"@user{i}", "name": f"User {i}", "preview": ""}
+            for i in range(50)
+        ]
+        return {"top": top, "streaks": ["@user3"]}
+
+    def test_a_full_read_given_known_records_the_stop_point(self):
+        chats = self.read(self.known(), quick=False)
+        self.assertEqual(len(chats), 230)
+        self.assertEqual(scan.LAST_STATS["mode"], "full")
+        self.assertEqual(scan.LAST_STATS["quick_stop_at"], 10)
+
+    def test_a_read_without_known_records_no_stop_point(self):
+        self.read(None, quick=False)
+        self.assertNotIn("quick_stop_at", scan.LAST_STATS)
+
+    def test_a_partial_read_records_no_stop_point(self):
+        self.read(self.known(), quick=True)
+        self.assertIs(scan.LAST_STATS["partial"], True)
+        self.assertNotIn("quick_stop_at", scan.LAST_STATS)
+
+
 class CleanKnownTests(unittest.TestCase):
     def test_clean_known_refuses_bad_shapes_and_sizes(self):
         entry = {"handle": "@a", "name": "A", "preview": ""}
