@@ -269,6 +269,11 @@
         try {
           window.localStorage.setItem("nyroReadSave", JSON.stringify({ ms: Math.max(0, Date.now() - began), at: Date.now() }));
         } catch (e) { /* the page works without storage */ }
+        // Connect and Read chats are full reads: the open-time quick read may rely on this.
+        try {
+          window.localStorage.setItem("nyroFullReadAt" + ACCOUNT, String(Date.now()));
+          window.localStorage.setItem("nyroReadAccount", String(ACCOUNT));
+        } catch (e) { /* the next read is simply a full one */ }
         var fresh = res.data.new ? " " + res.data.new + " new since last time." : "";
         show("Saved " + res.data.count + " chats." + fresh + " Now pick which have a streak.", "ok");
         window.location.href = next + scanQuery(stats);
@@ -295,6 +300,13 @@
         var d = res.data;
         if (res.status !== 200 || !d) { busy(false); show("Nyro gave an unexpected answer.", "error"); return; }
         if (d.running) { show(PHASES[d.phase] || PHASES.opening, "busy"); pollScan(); return; }
+        // A quick read (started by the open-time refresh) holds only part of the list:
+        // importing it here would hide chats it never reached, so ask for a full read.
+        if (d.stats && d.stats.partial === true) {
+          busy(false);
+          show("A quick refresh was running, so it was not saved as a full read. Press " + connectName() + " again for a full read.", "error");
+          return;
+        }
         if (d.chats && d.chats.length) sendChats(d.chats, d.stats, d.me);
         else { busy(false); show(d.problem || "No chats were read.", "error"); }
       }, function () {

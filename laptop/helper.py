@@ -59,7 +59,7 @@ except ImportError:  # run as `python laptop/helper.py`
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 29
+HELPER_VERSION = 30
 # CREATE_NO_WINDOW. Never add DETACHED_PROCESS (0x8) to it: that cancels this flag
 # and the new helper's child python opens a visible console.
 WINDOWS_NO_WINDOW = 0x08000000
@@ -67,6 +67,8 @@ HOST = "127.0.0.1"
 DEFAULT_PORT = 18765
 # The body is {"dry_run": true, "handles": [...]}; anything bigger is refused unread.
 MAX_BODY = 32 * 1024
+# /scan may also carry the stored top chats of a quick read.
+MAX_SCAN_BODY = 128 * 1024
 # Which TikTok account's browser folder to use. The site sends a short key per
 # account; no key means the original folder (the first account).
 PROFILE_KEY = re.compile(r"[a-z0-9]{1,16}")
@@ -485,7 +487,7 @@ class HelperCore:
             return Response(413, {"error": "The request is too large."})
         try:
             data = json.loads(read_body(int(length)) or b"null")
-        except ValueError:
+        except ValueError, RecursionError:
             data = None
         if not isinstance(data, dict) or not isinstance(data.get("dry_run"), bool):
             return Response(400, {"error": "dry_run must be true or false."})
@@ -577,13 +579,18 @@ class HelperCore:
         An optional JSON body {"profile": key} picks the account's browser folder;
         {"background": true} opens the window off the screen (the automatic read)."""
         profile, background, reopen = "", False, False
+        known, quick = None, False
         length = (headers or {}).get("content-length", "")
         if length not in ("", "0"):
-            if not length.isascii() or not length.isdigit() or int(length) > MAX_BODY:
+            if (
+                not length.isascii()
+                or not length.isdigit()
+                or int(length) > MAX_SCAN_BODY
+            ):
                 return Response(400, {"error": "Send a small JSON body."})
             try:
                 data = json.loads(read_body(int(length)) or b"null")
-            except ValueError:
+            except ValueError, RecursionError:
                 data = None
             if not isinstance(data, dict):
                 return Response(400, {"error": "Send a JSON body."})
@@ -600,6 +607,15 @@ class HelperCore:
                 return Response(
                     400, {"error": "reopen_to_sign_in must be true or false."}
                 )
+            try:
+                known = scan.clean_known(data.get("known"))
+            except ValueError:
+                return Response(400, {"error": "known was not understood."})
+            quick = data.get("quick", False)
+            if not isinstance(quick, bool):
+                return Response(400, {"error": "quick must be true or false."})
+            if quick and known is None:
+                return Response(400, {"error": "quick needs the known chats."})
         if not self.scan_chats or not self.scan_installed():
             return Response(
                 422, {"error": "The laptop packages are missing.", "setup": True}
@@ -616,7 +632,9 @@ class HelperCore:
             }
             self._stop.clear()
             self._scan_thread = threading.Thread(
-                target=self._scan_work, args=(profile, background, reopen), daemon=True
+                target=self._scan_work,
+                args=(profile, background, reopen, known, quick),
+                daemon=True,
             )
             self._scan_thread.start()
         return Response(202, {"started": True})
@@ -634,7 +652,9 @@ class HelperCore:
         with self._lock:
             self._scan["found"] = int(n)
 
-    def _scan_work(self, profile="", background=False, reopen=False):
+    def _scan_work(
+        self, profile="", background=False, reopen=False, known=None, quick=False
+    ):
         chats, problem = None, ""
         extra = {"found": self._set_found}  # the rest only when asked for
         if profile:
@@ -643,6 +663,9 @@ class HelperCore:
             extra["background"] = True
             if reopen:
                 extra["reopen_to_sign_in"] = True
+        if known is not None:
+            extra["known"] = known
+            extra["quick"] = quick
         try:
             chats = self.scan_chats(self._stop.is_set, self._set_phase, **extra)
         except scan.ScanError as exc:
@@ -677,6 +700,17 @@ class HelperCore:
                     )
                     if k in stats
                 }
+                if stats.get("mode") in ("quick", "full"):
+                    self._scan["stats"]["mode"] = stats["mode"]
+                if isinstance(stats.get("partial"), bool):
+                    self._scan["stats"]["partial"] = stats["partial"]
+                if stats.get("fallback") in (
+                    "",
+                    "unreadable",
+                    "far_off",
+                    "top_missing",
+                ):
+                    self._scan["stats"]["fallback"] = stats["fallback"]
                 times = clean_times(stats.get("times"))
                 if times:
                     self._scan["stats"]["times"] = times
@@ -824,6 +858,8 @@ def real_scanner():
         background=False,
         reopen_to_sign_in=False,
         found=None,
+        known=None,
+        quick=False,
     ):
         return scan.scan(
             profile_dir(profile),
@@ -832,6 +868,8 @@ def real_scanner():
             background=background,
             reopen_to_sign_in=reopen_to_sign_in,
             found=found,
+            known=known,
+            quick=quick,
         )
 
     return run

@@ -6,6 +6,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from inbox import laptop_install, services
@@ -349,6 +350,20 @@ def profile(request):
     """The numbers in the profile card. Loaded when the card opens, so ordinary
     page loads do not pay for these queries."""
     return _render_profile(request)
+
+
+@require_GET
+@login_required
+@never_cache
+def read_plan(request):
+    """The chats the laptop already knows, so a quick read can stop early. The
+    page names its account; one that is not the owner's falls back to the active
+    one."""
+    raw = request.GET.get("account", "")
+    ok = raw.isascii() and raw.isdigit() and len(raw) <= 18
+    data = {"account": int(raw)} if ok else {}
+    account = services.account_named_in(request, data)
+    return JsonResponse({"plan": services.quick_read_plan(account)})
 
 
 def _render_profile(request):

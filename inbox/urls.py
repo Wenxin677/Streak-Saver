@@ -24,5 +24,6 @@ urlpatterns = [
         "notfound/<int:pk>/dismiss/", views.dismiss_not_found, name="dismiss_not_found"
     ),
     path("import/", views.import_chat_list, name="import"),
+    path("read-plan/", views.read_plan, name="read_plan"),
     path("sends/", views.record_laptop_sends, name="record_sends"),
 ]

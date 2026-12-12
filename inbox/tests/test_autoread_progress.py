@@ -14,7 +14,7 @@ PAGE = """
 <div id="autoread" hidden data-linked="1" data-account="1" data-profile=""
      data-url="http://127.0.0.1:18765" data-version="21"
      data-settings="/inbox/connection/" data-import="/inbox/import/"
-     data-csrf="t"></div>
+     data-csrf="t" data-plan="/inbox/read-plan/"></div>
 <div data-read-progress data-known="{known}" hidden>
   <span data-read-progress-text></span><b data-read-progress-count></b>
   <progress max="100" data-read-progress-bar></progress>
@@ -38,6 +38,9 @@ FAKE_FETCH = """
       else if (path === "/scan") {
         data = window.scans.length > 1 ? window.scans.shift() : window.scans[0];
       }
+    } else if (url.includes("/read-plan/")) {
+      status = cfg.planStatus || 200;
+      data = cfg.plan === undefined ? { plan: null } : cfg.plan;
     } else {
       data = cfg.importReply;
     }
@@ -62,7 +65,17 @@ def launch(pw):
         return pw.chromium.launch(executable_path="/opt/pw-browsers/chromium")
 
 
-def run(scans, *, known=0, status=None, storage=None, import_reply=None, then=None):
+def run(
+    scans,
+    *,
+    known=0,
+    status=None,
+    storage=None,
+    import_reply=None,
+    plan=None,
+    plan_status=200,
+    then=None,
+):
     """Load the page, start the script, let `ticks` polls pass, then return what
     `then(page)` reads. The first read starts by itself unless `storage` says the
     last one was a moment ago."""
@@ -73,7 +86,10 @@ def run(scans, *, known=0, status=None, storage=None, import_reply=None, then=No
         "status": status or IDLE,
         "storage": storage or {},
         "importReply": import_reply or {"new": 0, "renames": 0, "changed": []},
+        "planStatus": plan_status,
     }
+    if plan is not None:
+        cfg["plan"] = plan
     html = "<!doctype html><html><body>" + PAGE.format(known=known) + "</body></html>"
     with sync_playwright() as pw:
         try:

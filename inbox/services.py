@@ -85,6 +85,10 @@ def hide_non_chats(account):
 SESSION_KEY = "tiktok_account"
 MAX_ACCOUNTS = 5
 MAX_LABEL = 60
+# The quick read's plan: the chats at the top of the list, and every streak chat.
+# QUICK_STREAKS matches the laptop helper's cap on handles.
+QUICK_TOP = 50
+QUICK_STREAKS = 200
 
 
 def selected_account(request):
@@ -678,6 +682,30 @@ def import_chats(account, raw, changes=None, partial=False):
     account.connected_at = timezone.now()
     account.save(update_fields=["connected_at"])
     return count
+
+
+def quick_read_plan(account):
+    """What the laptop needs to read only the top of the chat list: the first
+    QUICK_TOP visible chats as stored, and the handles of every streak chat. None
+    (read everything) when the account is not linked, has no visible chat, or has
+    more streak chats than the helper accepts."""
+    if not account.linked:
+        return None
+    rows = list(
+        account.conversations.filter(removed=False)
+        .order_by("position", "pk")
+        .values_list("handle", "name", "preview", "streak_days")
+    )
+    if not rows:
+        return None
+    streaks = [handle for handle, _, _, days in rows if days > 0]
+    if len(streaks) > QUICK_STREAKS:
+        return None
+    top = [
+        {"handle": handle, "name": name, "preview": preview}
+        for handle, name, preview, _ in rows[:QUICK_TOP]
+    ]
+    return {"top": top, "streaks": streaks}
 
 
 def new_chat_count(account):
