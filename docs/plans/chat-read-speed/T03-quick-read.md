@@ -1,6 +1,6 @@
 # T03: Quick read on site open
 
-- Status: planned, not started
+- Status: built (PR pending)
 - Depends on: T02 merged ([README.md](README.md))
 - Branch: `feat/quick-read`
 

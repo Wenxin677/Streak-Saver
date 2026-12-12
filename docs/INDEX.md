@@ -36,6 +36,7 @@ These rules were carried over from the Computer Science A project, with its agen
 - [decisions/ADR-0012-helper-self-update.md](decisions/ADR-0012-helper-self-update.md): accepted: the helper updates itself on one click from Settings; no silent updates until updates are signed.
 - [decisions/ADR-0013-read-timing-in-scan-stats.md](decisions/ADR-0013-read-timing-in-scan-stats.md): accepted: the read's phase times travel in `GET /scan` `stats.times`; the save time is measured by the page; Settings shows one line.
 - [decisions/ADR-0014-partial-reads-never-hide-a-chat.md](decisions/ADR-0014-partial-reads-never-hide-a-chat.md): accepted: `POST /inbox/import/` takes an optional `partial` flag; a partial read hides no chat, counts no miss and makes no rename suggestion.
+- [decisions/ADR-0015-quick-read-on-site-open.md](decisions/ADR-0015-quick-read-on-site-open.md): accepted: the on-open read may stop after 10 unchanged chats in a row once every streak chat was read; `GET /inbox/read-plan/`, `POST /scan` `known`/`quick` (128 KB cap), fallback to a full read on any oddity.
 - [decisions/ADR-0003-send-now-free-hosting.md](decisions/ADR-0003-send-now-free-hosting.md): Send now on the free web service; the schedule waits for a worker (superseded by ADR-0010).
 - [decisions/ADR-0010-remove-server-side-tiktok.md](decisions/ADR-0010-remove-server-side-tiktok.md): the server-side TikTok connection (cookie, headless browser, worker, cron) is removed; only the laptop browser login stays.
 
@@ -51,6 +52,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-12-quick-read.md](changes/2026/2026-12-12-quick-read.md): the read on site open can stop early (quick read) and posts `partial: true`; new `GET /inbox/read-plan/`; `/scan` takes `known` and `quick` (helper version 30).
 - [changes/2026/2026-12-12-partial-read-import.md](changes/2026/2026-12-12-partial-read-import.md): the import accepts a `partial` flag; a partial read hides no chat and counts no miss (nothing sends it yet).
 - [changes/2026/2026-12-12-read-timing-log.md](changes/2026/2026-12-12-read-timing-log.md): the chat read records launch, page, names, scroll, end-of-list and total times; Settings shows them with the save time (helper version 29).
 - [changes/2026/2026-12-03-theme-switch-no-view-transition.md](changes/2026/2026-12-03-theme-switch-no-view-transition.md): the light/dark switch changes at once with no view transition (supersedes the circle reveal) after the tab showed "Aw, Snap!".
