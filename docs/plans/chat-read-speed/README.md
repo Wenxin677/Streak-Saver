@@ -34,10 +34,12 @@ Each PR is merged before the next task starts (the tasks that change the helper 
 
 ## Owner decisions taken for the plans
 - T04's compare count is kept in this browser's storage; a database field and migration are not approved. If a builder believes one is needed, stop and report.
-- Read now and the chat-not-found pop-up are always full reads; only the automatic read on site open can be quick (until T08).
+- Read now and the chat-not-found pop-up are always full reads; only the automatic read on site open can be quick (until T08). T08 then makes Read now a quick read when that account's warm window is ready (README decision 6).
+- Warm windows are capped at 3 (T07), an unmeasured memory estimate; the owner may change the number later.
+- The warm window defaults to on (T05).
 
 ## Rules for every task
-- Read [CLAUDE.md](../../../CLAUDE.md), [docs/INDEX.md](../../INDEX.md), [workflow.md](../../rules/workflow.md), [subagents.md](../../rules/subagents.md), [git.md](../../rules/git.md) and [definition-of-done.md](../../rules/definition-of-done.md) first.
+- Read the root rules file, [docs/INDEX.md](../../INDEX.md), [workflow.md](../../rules/workflow.md), [subagents.md](../../rules/subagents.md), [git.md](../../rules/git.md) and [definition-of-done.md](../../rules/definition-of-done.md) first.
 - The owner approved, for all tasks: changes to the helper's public API, per-account runs, and the server import (`_drop_missing`), with an ADR, a `HELPER_VERSION` bump (one above main's value) when the helper's code changes (T02 changes the site only and does not bump), and docs. No new dependency, no CI change, no schema change unless the task file says so and names the migration; otherwise stop and escalate.
 - **Skew rule.** The site deploys on merge; the owner's helper updates by one click. The site must work with an older helper (check `/status` `version` before using anything new, as the profile key does) and a new helper must work with the older site.
 - Every new helper endpoint keeps the same token, `Origin` and loopback `Host` checks, a body cap, and 409 while a conflicting run is going. No secret, session or token is logged.
