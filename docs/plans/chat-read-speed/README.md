@@ -30,11 +30,15 @@ Make Nyro's chat read and Read now much faster without risking the TikTok accoun
 | T08 | [T08-fast-read-now.md](T08-fast-read-now.md) | 9 | T07 |
 | T09 | [T09-all-accounts-send-read.md](T09-all-accounts-send-read.md) | 8 | T08 |
 
-Each PR is merged before the next task starts (every task bumps `HELPER_VERSION` and edits the same docs, so they cannot run side by side).
+Each PR is merged before the next task starts (the tasks that change the helper bump `HELPER_VERSION` and all of them edit the same docs, so they cannot run side by side).
+
+## Owner decisions taken for the plans
+- T04's compare count is kept in this browser's storage; a database field and migration are not approved. If a builder believes one is needed, stop and report.
+- Read now and the chat-not-found pop-up are always full reads; only the automatic read on site open can be quick (until T08).
 
 ## Rules for every task
 - Read [CLAUDE.md](../../../CLAUDE.md), [docs/INDEX.md](../../INDEX.md), [workflow.md](../../rules/workflow.md), [subagents.md](../../rules/subagents.md), [git.md](../../rules/git.md) and [definition-of-done.md](../../rules/definition-of-done.md) first.
-- The owner approved, for all tasks: changes to the helper's public API, per-account runs, and the server import (`_drop_missing`), with an ADR, a `HELPER_VERSION` bump (one above main's value) and docs. No new dependency, no CI change, no schema change unless the task file says so and names the migration; otherwise stop and escalate.
+- The owner approved, for all tasks: changes to the helper's public API, per-account runs, and the server import (`_drop_missing`), with an ADR, a `HELPER_VERSION` bump (one above main's value) when the helper's code changes (T02 changes the site only and does not bump), and docs. No new dependency, no CI change, no schema change unless the task file says so and names the migration; otherwise stop and escalate.
 - **Skew rule.** The site deploys on merge; the owner's helper updates by one click. The site must work with an older helper (check `/status` `version` before using anything new, as the profile key does) and a new helper must work with the older site.
 - Every new helper endpoint keeps the same token, `Origin` and loopback `Host` checks, a body cap, and 409 while a conflicting run is going. No secret, session or token is logged.
 - Never close or touch a window during a read or send. Never run two things against one profile folder at once.
