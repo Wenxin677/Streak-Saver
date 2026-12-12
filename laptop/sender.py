@@ -510,6 +510,63 @@ SIGN_IN_AGAIN = (
 )
 
 
+def send_on_page(
+    page,
+    context,
+    sel,
+    handles,
+    dry_run,
+    should_stop,
+    *,
+    emoji_only=False,
+    background=False,
+    out,
+    navigate=True,
+):
+    """Send to `handles` on a page that is open in a signed-in window.
+
+    Fills and returns `out`. With `navigate` false the page is already on the
+    Messages page: it is scrolled to the top instead of loaded again. The caller
+    owns the window and closes it. Raises scan.ScanError (text safe to show)."""
+    from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
+
+    def say(phase):
+        # Chats slow to show is not a sign-out; only a missing login is.
+        if background and phase == "login" and not scan._signed_in(context, sel):
+            raise scan.ScanError(SIGN_IN_AGAIN)
+
+    try:
+        page.set_default_timeout(STEP_TIMEOUT_MS)
+        if navigate:
+            page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000)
+            scan.wait_for_chats(page, context, sel, should_stop, say)
+        else:
+            scroll_to_top(page, sel)
+
+        def reload():
+            page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000)
+            scan.wait_for_chats(page, context, sel, should_stop, say)
+
+        send_loop(
+            page, sel, handles, dry_run, should_stop, emoji_only, out, reload=reload
+        )
+    except PlaywrightError as exc:
+        if not (out["sent"] or out["emoji"] or out["failed"]):
+            raise scan.ScanError(
+                "The browser window was closed or TikTok did not load."
+            ) from exc
+        # Keep what already went out, so the site can record it.
+        out["problem"] = "The browser window was closed or TikTok stopped loading."
+    except scan.ScanError:
+        raise
+    except Exception:  # noqa: BLE001 - a crash must not lose the sends so far
+        traceback.print_exc()
+        if not (out["sent"] or out["emoji"] or out["failed"]):
+            raise
+        out["problem"] = "The send stopped on an unexpected error."
+    return out
+
+
 def send_chats(
     profile,
     handles,
@@ -541,40 +598,23 @@ def send_chats(
     with sync_playwright() as pw:
         context = launcher(pw, Path(profile), background=background)
 
-        def say(phase):
-            # Chats slow to show is not a sign-out; only a missing login is.
-            if background and phase == "login" and not scan._signed_in(context, sel):
-                raise scan.ScanError(SIGN_IN_AGAIN)
-
         try:
             page = context.pages[0] if context.pages else context.new_page()
-            page.set_default_timeout(STEP_TIMEOUT_MS)
-            page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000)
-            scan.wait_for_chats(page, context, sel, should_stop, say)
-
-            def reload():
-                page.goto(
-                    sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000
-                )
-                scan.wait_for_chats(page, context, sel, should_stop, say)
-
-            send_loop(
-                page, sel, handles, dry_run, should_stop, emoji_only, out, reload=reload
+            send_on_page(
+                page,
+                context,
+                sel,
+                handles,
+                dry_run,
+                should_stop,
+                emoji_only=emoji_only,
+                background=background,
+                out=out,
             )
         except PlaywrightError as exc:
-            if not (out["sent"] or out["emoji"] or out["failed"]):
-                raise scan.ScanError(
-                    "The browser window was closed or TikTok did not load."
-                ) from exc
-            # Keep what already went out, so the site can record it.
-            out["problem"] = "The browser window was closed or TikTok stopped loading."
-        except scan.ScanError:
-            raise
-        except Exception:  # noqa: BLE001 - a crash must not lose the sends so far
-            traceback.print_exc()
-            if not (out["sent"] or out["emoji"] or out["failed"]):
-                raise
-            out["problem"] = "The send stopped on an unexpected error."
+            raise scan.ScanError(
+                "The browser window was closed or TikTok did not load."
+            ) from exc
         finally:
             try:
                 context.close()

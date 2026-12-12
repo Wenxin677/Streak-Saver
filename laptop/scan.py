@@ -937,6 +937,59 @@ def scan(
     )
 
 
+WINDOW_CLOSED = (
+    "The browser window was closed or TikTok did not load. Press Connect to try again."
+)
+
+
+def read_page(
+    page,
+    context,
+    sel,
+    should_stop,
+    say,
+    *,
+    ids=None,
+    found=None,
+    known=None,
+    quick=False,
+):
+    """Read the chat list from a page that is already open on the Messages page.
+
+    Raises ScanError / SignInNeeded like a whole scan. `ids` is the id map an
+    IdCollector filled while the page loaded."""
+    from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
+
+    try:
+        began = time.monotonic()
+        wait_for_chats(page, context, sel, should_stop, say)
+        load_s = time.monotonic() - began
+        say("reading")
+        began = time.monotonic()
+        try:
+            page.locator(sel.CHAT_ROW).filter(
+                has_text=re.compile(r"\S")
+            ).first.wait_for(timeout=PAGE_WAIT_MS)
+        except PlaywrightError:  # the read below reports an empty list
+            pass
+        text_s = time.monotonic() - began
+        chats = read_chats(
+            page, sel, ids if ids is not None else {}, found, known=known, quick=quick
+        )
+        LAST_STATS["me"] = read_me(page, sel)  # after: read_chats clears it
+        times = LAST_STATS.setdefault("times", {})
+        times["load_ms"] = round(load_s * 1000)
+        times["names_ms"] = times.get("names_ms", 0) + round(text_s * 1000)
+    except PlaywrightError as exc:
+        raise ScanError(WINDOW_CLOSED) from exc
+    if not chats:
+        raise ScanError(
+            "No chats were found on TikTok's Messages page. "
+            "TikTok may have changed its page."
+        )
+    return chats
+
+
 def _scan_once(
     profile,
     should_stop,
@@ -979,32 +1032,25 @@ def _scan_once(
             page.goto(
                 sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=PAGE_WAIT_MS
             )
-            wait_for_chats(page, context, sel, should_stop, phase_say)
-            load_s = time.monotonic() - began
-            say("reading")
-            began = time.monotonic()
-            try:
-                page.locator(sel.CHAT_ROW).filter(
-                    has_text=re.compile(r"\S")
-                ).first.wait_for(timeout=PAGE_WAIT_MS)
-            except PlaywrightError:  # the read below reports an empty list
-                pass
-            text_s = time.monotonic() - began
-            chats = read_chats(
-                page, sel, collector.ids, found, known=known, quick=quick
+            goto_s = time.monotonic() - began
+            chats = read_page(
+                page,
+                context,
+                sel,
+                should_stop,
+                phase_say,
+                ids=collector.ids,
+                found=found,
+                known=known,
+                quick=quick,
             )
-            LAST_STATS["me"] = read_me(page, sel)  # after: read_chats clears it
             times = LAST_STATS.setdefault("times", {})
             times["launch_ms"] = round(launch_s * 1000)
-            times["load_ms"] = round(load_s * 1000)
-            times["names_ms"] = times.get("names_ms", 0) + round(text_s * 1000)
+            times["load_ms"] = times.get("load_ms", 0) + round(goto_s * 1000)
             if shape_file:
                 collector.write_shapes(shape_file)
         except PlaywrightError as exc:
-            raise ScanError(
-                "The browser window was closed or TikTok did not load. "
-                "Press Connect to try again."
-            ) from exc
+            raise ScanError(WINDOW_CLOSED) from exc
         finally:
             try:
                 context.close()
@@ -1013,9 +1059,4 @@ def _scan_once(
     LAST_STATS.setdefault("times", {})["total_ms"] = round(
         (time.monotonic() - started) * 1000
     )
-    if not chats:
-        raise ScanError(
-            "No chats were found on TikTok's Messages page. "
-            "TikTok may have changed its page."
-        )
     return chats
