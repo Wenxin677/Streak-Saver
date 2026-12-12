@@ -284,7 +284,7 @@ def _drop_missing(account, listed):
 
 
 @transaction.atomic
-def _store(account, chats, changes=None):
+def _store(account, chats, changes=None, partial=False):
     now = timezone.now()
     rows = list(Conversation.objects.filter(account=account))
     known = {c.handle: c for c in rows}
@@ -350,9 +350,15 @@ def _store(account, chats, changes=None):
         listed.add(obj.pk)
         if obj.tiktok_id:
             by_uid[obj.tiktok_id] = obj
-    hide_non_chats(account)
-    suggest_renames(account, now, created)
-    if chats:
+    if not partial:
+        hide_non_chats(account)
+    suggest_renames(account, now, [] if partial else created)
+    if partial:
+        # Chats this read did not list keep their order, behind the listed ones.
+        Conversation.objects.filter(account=account, removed=False).exclude(
+            pk__in=listed
+        ).update(position=F("position") + len(chats))
+    elif chats:
         _drop_missing(account, listed)
     account.last_error = ""
     account.checked_at = now
@@ -626,7 +632,7 @@ def sync_label(account, raw, raw_chats):
 MAX_IMPORT = 1000
 
 
-def import_chats(account, raw, changes=None):
+def import_chats(account, raw, changes=None, partial=False):
     """Store the chat list the laptop helper read from TikTok's Messages page.
 
     `raw` is a list of {handle, name, preview, avatar}; `avatar` is optional and
@@ -634,7 +640,8 @@ def import_chats(account, raw, changes=None):
     refused with a ValueError (text safe to show). The page shows no streaks, so
     none are set here; the owner ticks them on the next page. Returns the number
     of chats. `changes`, if given, collects {"from", "to"} for each known chat whose
-    display name changed (at most 20).
+    display name changed (at most 20). `partial` marks a read that stopped early:
+    it stores the chats it lists but never hides a chat or counts a miss.
     """
     if not isinstance(raw, list) or not raw:
         raise ValueError("No chats came back from TikTok.")
@@ -667,7 +674,7 @@ def import_chats(account, raw, changes=None):
         )
     if not chats:
         raise ValueError("No chats came back from TikTok.")
-    count = _store(account, chats, changes)
+    count = _store(account, chats, changes, partial)
     account.connected_at = timezone.now()
     account.save(update_fields=["connected_at"])
     return count

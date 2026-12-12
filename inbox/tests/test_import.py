@@ -1,4 +1,5 @@
 import json
+from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
@@ -158,6 +159,35 @@ class ImportViewTests(TestCase):
             self.url, json.dumps({"chats": CHATS}), content_type="application/json"
         )
         self.assertEqual(response.status_code, 403)
+
+    def test_partial_true_is_passed_to_the_import(self):
+        self.client.login(username="ana", password=PASSWORD)
+        self.post({"chats": CHATS})
+        with mock.patch.object(
+            services, "import_chats", wraps=services.import_chats
+        ) as spy:
+            self.post({"chats": CHATS[:1], "partial": True})
+        self.assertIs(spy.call_args.kwargs["partial"], True)
+        self.assertFalse(self.account.conversations.get(handle="@sam").removed)
+
+    def test_partial_missing_or_false_is_a_full_read(self):
+        self.client.login(username="ana", password=PASSWORD)
+        self.post({"chats": CHATS})
+        self.post({"chats": CHATS[:1]})
+        self.assertTrue(self.account.conversations.get(handle="@sam").removed)
+        self.post({"chats": CHATS})
+        self.post({"chats": CHATS[:1], "partial": False})
+        self.assertTrue(self.account.conversations.get(handle="@sam").removed)
+
+    def test_a_partial_that_is_not_a_boolean_is_refused_and_saves_nothing(self):
+        self.client.login(username="ana", password=PASSWORD)
+        for bad in (1, "true", None):
+            response = self.post({"chats": CHATS, "partial": bad})
+            self.assertEqual(response.status_code, 400, bad)
+            self.assertEqual(
+                response.json(), {"error": "partial must be true or false."}
+            )
+        self.assertEqual(self.account.conversations.count(), 0)
 
     def test_another_users_account_is_untouched(self):
         other = make_account("bo", connected=False)

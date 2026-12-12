@@ -1,6 +1,6 @@
 # T02: The import accepts a partial read
 
-- Status: planned, not started
+- Status: done (PR pending)
 - Depends on: T01 merged ([README.md](README.md))
 - Branch: `feat/partial-read-import`
 
@@ -59,8 +59,6 @@ New `inbox/tests/test_partial_read.py` (use `make_account`, `seed`, `chat` from 
 
 `inbox/tests/test_import.py`, class `ImportViewTests` (its `post` helper):
 - `test_partial_true_is_passed_to_the_import`; `test_partial_missing_or_false_is_a_full_read` (a missing chat is hidden); `test_a_partial_that_is_not_a_boolean_is_refused_and_saves_nothing` (`1`, `"true"`, `None`).
-
-`laptop/test_helper_scan.py`: rename `test_status_version_is_<main>` to the new value.
 
 ## 7. Do-not list
 - Do not add a model field or a migration; do not touch `inbox/migrations/`.
