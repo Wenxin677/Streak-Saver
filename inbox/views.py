@@ -104,11 +104,14 @@ def import_chat_list(request):
         data = json.loads(request.body or b"null")
     except ValueError:
         return JsonResponse({"error": "Bad request."}, status=400)
+    partial = data.get("partial", False) if isinstance(data, dict) else False
+    if not isinstance(partial, bool):
+        return JsonResponse({"error": "partial must be true or false."}, status=400)
     account = services.account_named_in(request, data)
     chats = data.get("chats") if isinstance(data, dict) else None
     changed = []
     try:
-        count = services.import_chats(account, chats, changed)
+        count = services.import_chats(account, chats, changed, partial=partial)
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     services.sync_label(account, data.get("me"), chats)
