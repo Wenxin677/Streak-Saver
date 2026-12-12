@@ -26,6 +26,7 @@ class ScriptTests(SimpleTestCase):
                 "laptop/streak_bot.py",
                 "laptop/tiktok_selectors.py",
                 "laptop/updater.py",
+                "laptop/warm.py",
             },
         )
         project = archive.read("pyproject.toml").decode()
@@ -33,6 +34,11 @@ class ScriptTests(SimpleTestCase):
             self.assertIn(package, project)
         for server_only in ("django", "psycopg"):
             self.assertNotIn(server_only, project)
+
+    def test_bundle_carries_warm_py(self):
+        archive = zipfile.ZipFile(io.BytesIO(laptop_install.bundle_zip()))
+        self.assertIn("laptop/warm.py", archive.namelist())
+        self.assertIn(b"class WarmPool", archive.read("laptop/warm.py"))
 
     def test_mac_zip_holds_an_executable_script_with_the_site(self):
         archive = zipfile.ZipFile(io.BytesIO(laptop_install.mac_zip(SITE)))
