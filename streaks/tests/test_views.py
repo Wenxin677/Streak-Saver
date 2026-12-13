@@ -403,6 +403,12 @@ class RenameCardTests(TestCase):
         self.client.login(username="bo", password=PASSWORD)
         self.assertNotContains(self.client.get(reverse("home")), "data-read-progress")
 
+    def test_the_dashboard_has_no_send_progress_bar_but_the_streaks_page_does(self):
+        # The dashboard's Send now button shows the progress itself ("Sending 4 of 55").
+        self.assertNotContains(self.client.get(reverse("home")), "data-send-progress")
+        streaks = self.client.get(reverse("inbox:inbox"))
+        self.assertContains(streaks, "data-send-progress")
+
     def test_read_now_is_on_a_linked_dashboard_only(self):
         self.assertContains(self.client.get(reverse("home")), "data-read-now")
         make_account("bo", connected=False)
