@@ -12,6 +12,7 @@ from django.test import SimpleTestCase
 
 from inbox.adapters import selectors as sel
 from inbox.streak import parse_badge
+from laptop import warm
 
 PAGE = """
 <div>
@@ -155,3 +156,96 @@ class FasterReadTests(SimpleTestCase):
         self.assertEqual(without[1]["badge"], "")
         for a, b in zip(with_badge, without, strict=True):
             self.assertEqual({**a, "badge": ""}, {**b, "badge": ""})
+
+
+# A chat list with seven rows; the warm window's TOP_WATCH looks at the first five.
+LIST_PAGE = """
+<div data-e2e="chat-list">
+ <div data-e2e="chat-list-item"><span id="r1">one</span></div>
+ <div data-e2e="chat-list-item"><span id="r2">two</span></div>
+ <div data-e2e="chat-list-item"><span id="r3">three</span></div>
+ <div data-e2e="chat-list-item"><span id="r4">four</span></div>
+ <div data-e2e="chat-list-item"><span id="r5">five</span></div>
+ <div data-e2e="chat-list-item"><span id="r6">six</span></div>
+ <div data-e2e="chat-list-item"><span id="r7">seven</span></div>
+</div>
+"""
+
+
+class TopWatchTests(SimpleTestCase):
+    def run_page(self, html, steps):
+        """Open `html`, hand the page to `steps`, and return what it returns."""
+        from playwright.sync_api import sync_playwright
+
+        try:
+            with sync_playwright() as pw:
+                browser = _launch(pw)
+                page = browser.new_page()
+                page.set_content(html)
+                out = steps(page)
+                browser.close()
+        except Exception as exc:  # noqa: BLE001
+            raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
+        return out
+
+    @staticmethod
+    def install(page):
+        return page.evaluate(
+            warm.TOP_WATCH, [sel.CHAT_LIST, sel.CHAT_ROW, warm.TOP_ROWS]
+        )
+
+    @staticmethod
+    def count(page):
+        page.wait_for_timeout(50)  # mutation records are delivered asynchronously
+        return page.evaluate(warm.TOP_COUNT)
+
+    def test_top_watch_counts_changes_in_the_top_rows_only(self):
+        def steps(page):
+            out = {"installed": self.install(page), "start": self.count(page)}
+            out["enumerable"] = page.evaluate("Object.keys(window).includes('__lw')")
+            page.evaluate("document.getElementById('r7').textContent = 'changed'")
+            out["below"] = self.count(page)  # row 7 is not in the top five
+            page.evaluate("document.getElementById('r2').textContent = 'changed'")
+            out["top_text"] = self.count(page)
+            page.evaluate(
+                "document.querySelector('[data-e2e=\"chat-list\"]').append("
+                "document.querySelector('[data-e2e=\"chat-list-item\"]')"
+                ".cloneNode(true))"
+            )
+            out["row_added"] = self.count(page)
+            page.evaluate(
+                "document.querySelectorAll('[data-e2e=\"chat-list-item\"]')[6].remove()"
+            )
+            out["row_removed"] = self.count(page)
+            return out
+
+        out = self.run_page(LIST_PAGE, steps)
+        self.assertTrue(out["installed"])
+        self.assertFalse(out["enumerable"])  # nothing visible in TikTok's page
+        self.assertEqual((out["start"], out["below"]), (0, 0))
+        self.assertGreater(out["top_text"], out["below"])
+        self.assertGreater(out["row_added"], out["top_text"])
+        self.assertGreater(out["row_removed"], out["row_added"])
+
+    def test_top_watch_installed_twice_keeps_one_observer(self):
+        def steps(page):
+            first, second = self.install(page), self.install(page)
+            page.evaluate("document.getElementById('r1').textContent = 'changed'")
+            return first, second, self.count(page)
+
+        first, second, count = self.run_page(LIST_PAGE, steps)
+        self.assertTrue(first and second)
+        self.assertEqual(count, 1)  # two observers would count the change twice
+
+    def test_top_watch_without_a_list_does_nothing(self):
+        def steps(page):
+            installed = self.install(page)
+            observer = page.evaluate("typeof window.__lw")
+            return installed, observer, self.count(page)
+
+        installed, observer, count = self.run_page(
+            "<div><p>no chats here</p></div>", steps
+        )
+        self.assertIs(installed, False)
+        self.assertEqual(observer, "undefined")
+        self.assertEqual(count, 0)

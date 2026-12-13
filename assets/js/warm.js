@@ -78,13 +78,31 @@
   }
 
   var told = Object.create(null); // profiles already toasted on this page
+  var lastSeq = Object.create(null); // per profile: the highest list-change number seen
+
+  // A rise in an account's list-change number means its warm window saw the top of
+  // the chat list change; only the account on screen starts a quiet quick read.
+  function watch(item) {
+    var seq = item.seq;
+    if (typeof seq !== "number" || Math.floor(seq) !== seq || !isFinite(seq)) return;
+    var before = lastSeq[item.profile];
+    lastSeq[item.profile] = seq;
+    // The first answer is the baseline; a drop (the window reopened, numbers restart) re-bases.
+    if (before === undefined || seq <= before) return;
+    var mine = root.dataset.profile || "";
+    if (!mine || item.profile !== mine || typeof window.nyroReadNow !== "function") return;
+    var started = window.nyroReadNow({ quiet: true });
+    if (started && typeof started.then === "function") started.then(function () {}, function () { /* silent */ });
+  }
 
   // One toast per account per page load, for a window the helper could not keep.
   function report(answer) {
     try {
       var list = answer && Array.isArray(answer.warm) ? answer.warm : [];
       list.forEach(function (item) {
-        if (!item || typeof item.profile !== "string" || told[item.profile]) return;
+        if (!item || typeof item.profile !== "string") return;
+        try { watch(item); } catch (e) { /* never throws */ }
+        if (told[item.profile]) return;
         var text = PROBLEMS[item.problem];
         if (!text || typeof window.showToast !== "function") return;
         told[item.profile] = true;

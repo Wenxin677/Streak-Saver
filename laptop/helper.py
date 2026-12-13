@@ -61,7 +61,7 @@ except ImportError:  # run as `python laptop/helper.py`
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 34
+HELPER_VERSION = 35
 # CREATE_NO_WINDOW. Never add DETACHED_PROCESS (0x8) to it: that cancels this flag
 # and the new helper's child python opens a visible console.
 WINDOWS_NO_WINDOW = 0x08000000
@@ -817,14 +817,17 @@ class HelperCore:
         if known is not None:
             extra["known"] = known
             extra["quick"] = quick
+        taken = {}  # "stats": this read's numbers, copied while the read gate was held
         try:
             chats = None
             if background:
-                chats = self._warm_read(profile, known, quick)
+                chats = self._warm_read(profile, known, quick, taken)
             elif self._can_warm():
                 self._close_warm(profile)  # Connect never uses the warm window
             if chats is None:
-                chats = self.scan_chats(self._stop.is_set, self._set_phase, **extra)
+                with warm.read_gate(self._stop.is_set):
+                    chats = self.scan_chats(self._stop.is_set, self._set_phase, **extra)
+                    taken["stats"] = dict(getattr(scan, "LAST_STATS", None) or {})
                 if chats and self.warm_pool:
                     self.warm_pool.clear_problem(profile)
         except scan.ScanError as exc:
@@ -840,7 +843,7 @@ class HelperCore:
                 "problem": problem,
                 "found": len(chats or []),
             }
-            stats = getattr(scan, "LAST_STATS", None)
+            stats = taken.get("stats")
             me = (stats or {}).get("me", "") if chats else ""
             # the signed-in @name (no "@"), or "": never part of the read's numbers
             ok = isinstance(me, str) and scan.USERNAME.fullmatch(me)
@@ -886,31 +889,19 @@ class HelperCore:
         if not self.warm_pool.wait_closed(profile):
             raise scan.ScanError(warm.CLOSING_TEXT)
 
-    def _warm_read(self, profile, known, quick):
-        """The chats read in the warm window, or None when there is none."""
+    def _warm_read(self, profile, known, quick, taken):
+        """The chats read in the warm window, or None when there is none. The
+        read's numbers are left in taken["stats"] (a copy, not the global)."""
         if not self._can_warm():
             return None
 
-        def job(page, context, sel, should_stop, ids, window):
-            from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
-
-            try:
-                sender.scroll_to_top(page, sel)
-            except PlaywrightError as exc:
-                raise scan.ScanError(scan.WINDOW_CLOSED) from exc
-            chats = scan.read_page(
-                page,
-                context,
-                sel,
-                should_stop,
-                self._set_phase,
-                ids=ids,
-                found=self._set_found,
-                known=known,
-                quick=quick,
-            )
-            scan.LAST_STATS.setdefault("times", {})["launch_ms"] = 0
-            return chats
+        job = warm.read_job(
+            known=known,
+            quick=quick,
+            found=self._set_found,
+            say=self._set_phase,
+            stats_out=taken,
+        )
 
         try:
             return self.warm_pool.run_in(profile, job, self._stop.is_set)

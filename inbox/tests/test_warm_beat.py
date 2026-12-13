@@ -36,6 +36,7 @@ SETUP = """
 (cfg) => {
   window.calls = [];
   window.toasts = [];
+  window.warmAnswer = cfg.answer;
   window.showToast = (text, bad) => window.toasts.push({ text, bad });
   window.fetch = (url, opts) => {
     opts = opts || {};
@@ -44,7 +45,10 @@ SETUP = """
     window.calls.push({ method, path, body: opts.body || null });
     let status = 200, data = {};
     if (path === "/status") data = cfg.status;
-    else if (path === "/warm") { status = cfg.warm; data = { warm: cfg.answer }; }
+    else if (path === "/warm") {
+      status = cfg.warm;
+      data = { warm: window.warmAnswer };
+    }
     return Promise.resolve({
       status, ok: status < 400,
       text: () => Promise.resolve(JSON.stringify(data)),
@@ -398,3 +402,132 @@ class WarmAccountsTests(SimpleTestCase):
 
         bad = [{"profile": "", "state": "closed", "problem": "signin"}]
         self.assertEqual(run(answer=bad, then=check), 2)
+
+
+def with_reads(page, answer):
+    """Count the quiet reads the page asks for; the next /warm answer is `answer`."""
+    page.evaluate(
+        """(answer) => {
+          window.reads = [];
+          window.nyroReadNow = (opts) => {
+            window.reads.push(opts);
+            return Promise.resolve(true);
+          };
+          window.warmAnswer = answer;
+        }""",
+        answer,
+    )
+
+
+def reads(page):
+    return page.evaluate("window.reads")
+
+
+def entry(profile, seq):
+    return {"profile": profile, "state": "ready", "problem": "", "seq": seq}
+
+
+class WarmSeqTests(SimpleTestCase):
+    def test_a_seq_rise_starts_a_quiet_read_now(self):
+        def check(page):
+            with_reads(page, [entry("acct1", 4)])
+            advance(page, 30_000)  # still 4: nothing
+            same = reads(page)
+            page.evaluate(
+                "window.warmAnswer = [{profile: 'acct1', state: 'ready', seq: 5}]"
+            )
+            advance(page, 30_000)
+            rose = reads(page)
+            advance(page, 30_000)  # still 5: nothing more
+            return same, rose, reads(page)
+
+        same, rose, later = run(answer=[entry("acct1", 4)], then=check)
+        self.assertEqual(same, [])
+        self.assertEqual(rose, [{"quiet": True}])
+        self.assertEqual(later, [{"quiet": True}])
+
+    def test_the_first_seq_only_sets_the_baseline(self):
+        def check(page):
+            with_reads(page, [entry("acct1", 7)])
+            advance(page, 30_000)
+            return reads(page)
+
+        # The first answer already says 3; a later 7 is a rise, 3 itself is not.
+        self.assertEqual(run(answer=[entry("acct1", 3)], then=check), [{"quiet": True}])
+
+        def baseline(page):
+            with_reads(page, [entry("acct1", 9)])
+            page.evaluate(
+                "window.warmAnswer = [{profile: 'acct1', state: 'ready', seq: 9}]"
+            )
+            advance(page, 30_000)
+            return reads(page)
+
+        self.assertEqual(run(answer=[entry("acct1", 9)], then=baseline), [])
+
+    def test_a_seq_rise_of_another_account_does_nothing(self):
+        def check(page):
+            with_reads(page, [entry("acct1", 1), entry("acct3", 8)])
+            advance(page, 30_000)
+            return reads(page)
+
+        self.assertEqual(
+            run(answer=[entry("acct1", 1), entry("acct3", 2)], then=check), []
+        )
+
+    def test_bad_seq_values_and_a_missing_reader_are_ignored(self):
+        def check(page):
+            with_reads(page, [])
+            for bad in ("5", 2.5, None, -1, True):
+                page.evaluate(
+                    "(v) => { window.warmAnswer ="
+                    " [{profile: 'acct1', state: 'ready', seq: v}]; }",
+                    bad,
+                )
+                advance(page, 30_000)
+            seen = reads(page)
+            page.evaluate("delete window.nyroReadNow")
+            page.evaluate(
+                "window.warmAnswer = [{profile: 'acct1', state: 'ready', seq: 50}]"
+            )
+            advance(page, 30_000)
+            return seen, beats(page)
+
+        seen, count = run(answer=[entry("acct1", 1)], then=check)
+        self.assertEqual(seen, [])
+        self.assertGreaterEqual(count, 7)
+
+    def test_a_failing_quiet_read_stays_silent(self):
+        def check(page):
+            page.evaluate(
+                "window.nyroReadNow = () => Promise.reject(new Error('no'));"
+                " window.warmAnswer = [{profile: 'acct1', state: 'ready', seq: 2}]"
+            )
+            advance(page, 30_000)
+            first = beats(page)
+            advance(page, 30_000)
+            return first, beats(page), page.evaluate("window.toasts")
+
+        first, second, toasts = run(answer=[entry("acct1", 1)], then=check)
+        self.assertEqual(second, first + 1)
+        self.assertEqual(toasts, [])
+
+    def test_a_seq_drop_after_a_window_reopens_resets_the_baseline(self):
+        def check(page):
+            with_reads(page, [entry("acct1", 0)])
+            advance(page, 30_000)  # 5 -> 0: the window reopened, no read
+            dropped = len(reads(page))
+            seen = []
+            for seq in (1, 2):
+                page.evaluate(
+                    "(v) => { window.warmAnswer ="
+                    " [{profile: 'acct1', state: 'ready', seq: v}]; }",
+                    seq,
+                )
+                advance(page, 30_000)
+                seen.append(len(reads(page)))
+            return dropped, seen
+
+        dropped, seen = run(answer=[entry("acct1", 5)], then=check)
+        self.assertEqual(dropped, 0)
+        self.assertEqual(seen, [1, 2])

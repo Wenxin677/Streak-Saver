@@ -10,6 +10,11 @@ from django.test import SimpleTestCase
 from inbox.tests.test_autoread_progress import IDLE, calls, done, reading, run, tick
 
 NEW_HELPER = {**IDLE, "version": 30}
+WARM_READY = {
+    **IDLE,
+    "version": 35,
+    "warm": [{"profile": "", "state": "ready", "seq": 0}],
+}
 PLAN = {"plan": {"top": [{"handle": "a", "name": "A", "preview": "hi"}], "streaks": []}}
 HOUR = 3600 * 1000
 
@@ -109,6 +114,148 @@ class QuickReadScheduleTests(SimpleTestCase):
         self.assertNotIn("quick", posts[0])
         self.assertEqual(posts[0]["known"], PLAN["plan"])  # sent, but never as quick
         self.assertEqual(len(plans), 1)
+
+    def test_read_now_is_quick_when_the_warm_window_is_ready(self):
+        def check(page):
+            page.wait_for_timeout(100)
+            started = page.evaluate("window.nyroReadNow()")
+            return started, scan_posts(page), plan_calls(page)
+
+        storage = after_full_read(autoReadAt1="9999999999999")  # no read by the clock
+        started, posts, plans = run(
+            [reading(1)], status=WARM_READY, storage=storage, plan=PLAN, then=check
+        )
+        self.assertTrue(started)
+        self.assertEqual(len(posts), 1)
+        self.assertIs(posts[0]["quick"], True)
+        self.assertEqual(posts[0]["known"], PLAN["plan"])
+        self.assertEqual(len(plans), 1)
+
+    def test_read_now_stays_full_without_a_ready_window(self):
+        other = [{"profile": "other", "state": "ready", "seq": 0}]
+        cases = {
+            "no list": {**WARM_READY, "warm": []},
+            "still opening": {
+                **WARM_READY,
+                "warm": [{"profile": "", "state": "opening", "seq": 0}],
+            },
+            "another account": {**WARM_READY, "warm": other},
+        }
+
+        def check(page):
+            page.wait_for_timeout(100)
+            return page.evaluate("window.nyroReadNow()"), scan_posts(page)
+
+        storage = after_full_read(autoReadAt1="9999999999999")
+        for name, status in cases.items():
+            with self.subTest(case=name):
+                started, posts = run(
+                    [reading(1)], status=status, storage=storage, plan=PLAN, then=check
+                )
+                self.assertTrue(started)
+                self.assertEqual(len(posts), 1)
+                self.assertNotIn("quick", posts[0])
+
+    def test_read_now_stays_full_on_an_older_helper(self):
+        def check(page):
+            page.wait_for_timeout(100)
+            return page.evaluate("window.nyroReadNow()"), scan_posts(page)
+
+        storage = after_full_read(autoReadAt1="9999999999999")
+        started, posts = run(
+            [reading(1)],
+            status={**WARM_READY, "version": 34},
+            storage=storage,
+            plan=PLAN,
+            then=check,
+        )
+        self.assertTrue(started)
+        self.assertEqual(len(posts), 1)
+        self.assertNotIn("quick", posts[0])
+
+    def test_a_quiet_read_never_starts_a_full_read(self):
+        def check(page):
+            page.wait_for_timeout(100)
+            started = page.evaluate("window.nyroReadNow({quiet: true})")
+            return started, scan_posts(page)
+
+        today = after_full_read(autoReadAt1="9999999999999")
+        stale = {"nyroReadAccount": "1", "autoReadAt1": "9999999999999"}
+        cases = {
+            "no ready window": (WARM_READY | {"warm": []}, today),
+            "older helper": (WARM_READY | {"version": 34}, today),
+            "no full read today": (WARM_READY, stale),
+        }
+        for name, (status, storage) in cases.items():
+            with self.subTest(case=name):
+                started, posts = run(
+                    [reading(1)], status=status, storage=storage, plan=PLAN, then=check
+                )
+                self.assertFalse(started)
+                self.assertEqual(posts, [])
+
+        big = {
+            "plan": {
+                "top": [
+                    {"handle": f"h{i}", "name": "N", "preview": "p" * 3000}
+                    for i in range(50)
+                ],
+                "streaks": [],
+            }
+        }
+        plans = {
+            "plan fetch fails": {"plan": PLAN, "plan_status": 500},
+            "plan too large": {"plan": big},
+        }
+        for name, extra in plans.items():
+            with self.subTest(case=name):
+                started, posts = run(
+                    [reading(1)], status=WARM_READY, storage=today, then=check, **extra
+                )
+                self.assertFalse(started)
+                self.assertEqual(posts, [])
+
+    def test_a_quiet_read_with_nothing_new_shows_no_toast(self):
+        def quiet_read(reply):
+            def check(page):
+                page.wait_for_timeout(100)
+                started = page.evaluate("window.nyroReadNow({quiet: true})")
+                tick(page)
+                page.wait_for_timeout(100)
+                return (
+                    started,
+                    scan_posts(page),
+                    imports(page),
+                    page.locator(".toast-text").all_inner_texts(),
+                )
+
+            # Read 10 minutes ago: not due by the clock, and older than this read.
+            storage = after_full_read(autoReadAt1=str(now_ms() - 10 * 60 * 1000))
+            last = {**done(), "stats": {"partial": True}}
+            return run(
+                [last],
+                status=WARM_READY,
+                storage=storage,
+                plan=PLAN,
+                import_reply=reply,
+                then=check,
+            )
+
+        started, posts, sent, toasts = quiet_read(
+            {"new": 0, "renames": 0, "changed": []}
+        )
+        self.assertTrue(started)
+        self.assertIs(posts[0]["quick"], True)
+        self.assertEqual(len(sent), 1)
+        self.assertIs(sent[0]["partial"], True)
+        self.assertEqual(toasts, [])
+
+        _, _, _, toasts = quiet_read({"new": 2, "renames": 0, "changed": []})
+        self.assertEqual(len(toasts), 1)
+        self.assertIn("2 new TikTok chats found", toasts[0])
+
+        _, _, _, toasts = quiet_read({"new": 0, "renames": 1, "changed": []})
+        self.assertEqual(len(toasts), 2)  # the refreshed line, then the rename
 
     def test_a_failed_or_too_large_plan_gives_a_full_read(self):
         big = {

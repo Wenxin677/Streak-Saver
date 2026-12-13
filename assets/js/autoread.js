@@ -27,6 +27,7 @@
   var WANT = parseInt(root.dataset.version, 10) || 0; // the helper version the site hands out
   var NOTICE = "helperUpdateNoticed"; // sessionStorage: warned already in this tab
   var QUICK_HELPER = 30; // the first helper version that takes the known chats for a quick read
+  var QUICK_WARM = 35; // the first helper version that reads quickly in a ready warm window
   var FULL = "nyroFullReadAt" + ACCOUNT; // when this account was last read in full
   var READ_ACCOUNT = "nyroReadAccount"; // the account of the last import from this browser
   var MAX_PLAN_BODY = 120000; // bytes; the helper takes 128 KB
@@ -135,8 +136,8 @@
     document.querySelectorAll("[data-read-progress]").forEach(paintPanel);
   }
   function paintPanel(panel) {
-    panel.hidden = !reading;
-    if (!reading) return;
+    panel.hidden = !reading || quietRead; // a read started by a list change draws nothing
+    if (!reading || quietRead) return;
     var label = panel.querySelector("[data-read-progress-text]");
     var tally = panel.querySelector("[data-read-progress-count]");
     var bar = panel.querySelector("[data-read-progress-bar]");
@@ -161,6 +162,7 @@
   var ownRead = false; // this page owes the site an import of the read in progress
   var misses = 0; // failed /scan calls in a row
   var grace = -1; // polls left after the 4 minute limit
+  var quietRead = false; // the read in progress was started by a list change: no news, no toast
 
   function pendingRun() {
     try {
@@ -182,6 +184,7 @@
     // was just watching must not make the owner lose it.
     if (ownRead) clearRun();
     ownRead = false;
+    quietRead = false;
     misses = 0;
     grace = -1;
     paintRead();
@@ -208,7 +211,7 @@
       .finally(function () { clearTimeout(stop); });
   }
 
-  function save(chats, me, stats) {
+  function save(chats, me, stats, quiet) {
     var partial = !!stats && stats.partial === true;
     var shown = text(me, 30);
     var began = Date.now();
@@ -235,8 +238,11 @@
         } else if (!partial && stop === null) {
           put("nyroQuickCheck" + ACCOUNT, JSON.stringify({ missed: null, at: Date.now() }));
         }
-        toast(n ? n + " new TikTok chat" + (n === 1 ? "" : "s") + " found. Open Streaks to pick which have a streak." : partial ? "Your TikTok chats were refreshed (quick read)." : "Your TikTok chats were refreshed.");
         var renames = d ? count(d.renames) : 0;
+        var changes = d && Array.isArray(d.changed) && d.changed.length > 0;
+        // A read started by a list change says nothing when nothing is new.
+        if (quiet && !n && renames === 0 && !changes) return;
+        toast(n ? n + " new TikTok chat" + (n === 1 ? "" : "s") + " found. Open Streaks to pick which have a streak." : partial ? "Your TikTok chats were refreshed (quick read)." : "Your TikTok chats were refreshed.");
         if (renames > 0) toast("Nyro found " + renames + " chat(s) that may have a new name. Check the dashboard.");
         if (d && Array.isArray(d.changed)) {
           d.changed.slice(0, 3).forEach(function (c) {
@@ -256,7 +262,8 @@
     busyRead = true;
     reading = { phase: "done", found: count(d.found), saving: true };
     paintRead();
-    return save(d.chats, d.me, d.stats).then(endRead, endRead);
+    var quiet = quietRead;
+    return save(d.chats, d.me, d.stats, quiet).then(endRead, endRead);
   }
 
   function miss() {
@@ -328,7 +335,7 @@
   }
 
   // Starts a read when the helper at hand can take one; resolves to true if it did.
-  function begin(s, onOpen) {
+  function begin(s, onOpen, quiet) {
     if (s.running || s.scanning || !s.can_scan) return Promise.resolve(false);
     // A helper older than version 4 would read the first account's chats.
     if (PROFILE && (s.version || 0) < 4) return Promise.resolve(false);
@@ -350,11 +357,14 @@
         try { size = new Blob([JSON.stringify(withPlan)]).size; } catch (e) { size = MAX_PLAN_BODY + 1; }
         if (size <= MAX_PLAN_BODY) body = withPlan;
       }
+      // A quiet read is only ever a quick one: no plan or too large a plan means no read.
+      if (quiet && body.quick !== true) return null;
       return call("POST", "/scan", body);
     }).then(function (started) {
-      if (started.status !== 202) return false;
+      if (!started || started.status !== 202) return false;
       deadline = Date.now() + 4 * 60 * 1000;
       ownRead = true;
+      quietRead = !!quiet;
       put(RUN, JSON.stringify({ account: ACCOUNT, startedAt: Date.now() }));
       reading = { phase: "opening", found: 0, saving: false };
       paintRead();
@@ -365,12 +375,25 @@
 
   // For other scripts (the "chat not found" pop-up): read the chats now, whatever
   // the 30 minute clock or the Settings switch say. Resolves to true if a read began.
-  window.nyroReadNow = function () {
+  // In a ready warm window of this account (helper new enough) the read is quick.
+  // {quiet: true} (a list change seen by warm.js) only ever runs that quick read and
+  // says nothing unless the import finds something new.
+  function warmReady(s) {
+    var list = Array.isArray(s.warm) ? s.warm : [];
+    return (s.version || 0) >= QUICK_WARM && list.some(function (w) {
+      return !!w && w.profile === PROFILE && w.state === "ready";
+    });
+  }
+
+  window.nyroReadNow = function (opts) {
+    var quiet = !!opts && opts.quiet === true;
     if (busyRead || polling || !get(TOKEN)) return Promise.resolve(false);
     busyRead = true;
     return call("GET", "/status").then(function (res) {
       if (res.status !== 200 || !res.data) return false;
-      return begin(res.data);
+      var quickWarm = warmReady(res.data);
+      if (quiet && !(quickWarm && wantsQuick())) return false;
+      return begin(res.data, quickWarm, quiet);
     }).catch(function () { return false; }).then(function (started) {
       if (!started) busyRead = false;
       return started;

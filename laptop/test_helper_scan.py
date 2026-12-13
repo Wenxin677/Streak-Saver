@@ -1,5 +1,6 @@
 import json
 import threading
+import types
 from unittest import mock
 
 from laptop import scan, sender, warm
@@ -10,6 +11,7 @@ from laptop.test_helper import (
     make_images,
     post_headers,
 )
+from laptop.test_warm import FakeWindow
 
 CHATS = [{"handle": "@mia", "name": "Mia", "preview": "hi"}]
 
@@ -139,9 +141,9 @@ class ScanTests(CoreCase):
         self.assertEqual(response.body["error"], "Send a JSON body.")
         self.assertFalse(self.fake.started.is_set())
 
-    def test_status_version_is_34(self):
+    def test_status_version_is_35(self):
         self.make_scan()
-        self.assertEqual(self.call("GET", "/status").body["version"], 34)
+        self.assertEqual(self.call("GET", "/status").body["version"], 35)
 
     def read_with_stats(self, stats):
         self.make_scan()
@@ -593,6 +595,21 @@ class SendByHandlesTests(CoreCase):
         self.assertEqual(response.status, 422)
 
 
+class ClobberingGate:
+    """A read gate that, as another read would right after, clears the shared
+    stats when it is let go."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+
+    def acquire(self, timeout=-1):
+        return self._lock.acquire(timeout=timeout)
+
+    def release(self):
+        scan.LAST_STATS.clear()
+        self._lock.release()
+
+
 class FakePool:
     """Stands in for warm.WarmPool and records what the helper asks of it."""
 
@@ -606,6 +623,8 @@ class FakePool:
         self.policy = warm.policy_for("auto", None, None)
         self.busy = None
         self.entry_state = "opening"  # the state of the one window a beat lists
+        self.page = "page"  # what a job gets as its page
+        self.window = warm.WarmWindow("a1b2c3d4", "/p/a1b2c3d4")  # and as its window
 
     def beat(
         self, profile, *, power=None, mode="auto", accounts=None, all_on_battery=False
@@ -633,7 +652,9 @@ class FakePool:
         if self.unavailable:
             raise warm.WarmUnavailable("none")
         if self.call_job:
-            return job("page", "context", "sel", should_stop, {"1": "x"}, None)
+            return job(
+                self.page, "context", "sel", should_stop, {"1": "x"}, self.window
+            )
         return self.result
 
     def close(self, profile=None):
@@ -1020,9 +1041,12 @@ class WarmTests(CoreCase):
         self.assertEqual(self.call("GET", "/scan").body["chats"], CHATS)
         self.assertFalse(hasattr(self.fake, "profile"))  # the cold read did not run
         self.assertEqual(self.pool.calls[0], ("run_in", "a1b2c3d4"))
-        top.assert_called_once_with("page", "sel")
+        # to the top before the read, and back to the top after it
+        self.assertEqual(top.call_args_list, [mock.call("page", "sel")] * 2)
         self.assertEqual(read.call_args.kwargs["ids"], {"1": "x"})
-        self.assertEqual(scan.LAST_STATS["times"]["launch_ms"], 0)
+        self.assertEqual(
+            self.call("GET", "/scan").body["stats"]["times"]["launch_ms"], 0
+        )
         self.assertNotIn("clear_problem", self.pool.names())
 
     def test_a_quick_read_passes_known_to_the_warm_window(self):
@@ -1034,6 +1058,135 @@ class WarmTests(CoreCase):
             self.read({"background": True, "known": ScanTests.KNOWN, "quick": True})
         self.assertEqual(read.call_args.kwargs["known"], ScanTests.KNOWN)
         self.assertTrue(read.call_args.kwargs["quick"])
+
+    QUICK_STATS = {
+        "rows": 9,
+        "chats": 9,
+        "same_name": 0,
+        "skipped": 0,
+        "rounds": 2,
+        "ids": 9,
+        "stop": "quick",
+        "mode": "quick",
+        "partial": True,
+        "fallback": "",
+        "quick_stop_at": 3,
+        "me": "mia_x",
+    }
+
+    def reading(self, stats):
+        """A read_page stand-in that leaves `stats` in the global, as a read does."""
+
+        def read_page(*args, **kwargs):
+            scan.LAST_STATS.clear()
+            scan.LAST_STATS.update(stats)
+            return CHATS
+
+        return read_page
+
+    def test_a_warm_quick_read_answers_with_t03_stats(self):
+        self.make_warm(FakePool(call_job=True))
+        with (
+            mock.patch.object(
+                scan, "read_page", side_effect=self.reading(self.QUICK_STATS)
+            ),
+            mock.patch.object(sender, "scroll_to_top"),
+        ):
+            self.read({"background": True, "known": ScanTests.KNOWN, "quick": True})
+        state = self.call("GET", "/scan").body
+        self.assertEqual(state["chats"], CHATS)
+        self.assertEqual(state["me"], "mia_x")
+        stats = state["stats"]
+        self.assertEqual(
+            {k: stats[k] for k in ("mode", "partial", "stop", "fallback")},
+            {"mode": "quick", "partial": True, "stop": "quick", "fallback": ""},
+        )
+        self.assertEqual(stats["quick_stop_at"], 3)
+        self.assertEqual(stats["rows"], 9)
+        self.assertEqual(stats["times"]["launch_ms"], 0)
+        # a quick read that stopped early is not the kept list
+        self.assertIsNone(self.pool.window.kept)
+
+    def test_a_kept_answer_carries_the_kept_stats(self):
+        pool = FakePool(call_job=True)
+        window = pool.window
+        window.kept = CHATS
+        window.kept_at = window.clock()
+        window.kept_count = 0
+        window.kept_stats = {
+            "rows": 7,
+            "chats": 1,
+            "stop": "end",
+            "mode": "full",
+            "partial": False,
+            "fallback": "",
+            "me": "mia_x",
+            "times": {"names_ms": 5},
+        }
+        pool.page = types.SimpleNamespace(evaluate=lambda script: 0)  # no change
+        self.make_warm(pool)
+        with (
+            mock.patch.object(scan, "read_page") as read,
+            mock.patch.object(sender, "scroll_to_top") as top,
+        ):
+            self.read({"background": True})
+        read.assert_not_called()  # answered from memory
+        top.assert_not_called()
+        state = self.call("GET", "/scan").body
+        self.assertEqual(state["chats"], CHATS)
+        self.assertEqual(state["me"], "mia_x")
+        self.assertEqual(state["stats"]["rows"], 7)
+        self.assertEqual(state["stats"]["partial"], False)
+        self.assertEqual(state["stats"]["times"], {"names_ms": 5, "launch_ms": 0})
+        self.assertEqual(window.kept_stats["times"], {"names_ms": 5})  # untouched
+
+    def test_the_warm_path_takes_its_stats_from_a_copy_not_the_global(self):
+        self.make_warm(FakePool(call_job=True))
+        with (
+            mock.patch.object(
+                scan, "read_page", side_effect=self.reading(self.QUICK_STATS)
+            ),
+            mock.patch.object(sender, "scroll_to_top"),
+            mock.patch.object(warm, "READ_GATE", ClobberingGate()),
+        ):
+            self.read({"background": True, "known": ScanTests.KNOWN, "quick": True})
+        self.assertEqual(scan.LAST_STATS, {})  # another read cleared it after
+        state = self.call("GET", "/scan").body
+        self.assertEqual(state["me"], "mia_x")
+        self.assertEqual(state["stats"]["rows"], 9)
+
+    def test_the_cold_path_takes_its_stats_from_a_copy_taken_under_the_gate(self):
+        self.make_warm(FakePool(unavailable=True))
+        stats = {"rows": 4, "chats": 1, "me": "mia_x", "mode": "full"}
+
+        def cold(should_stop, say, **kwargs):
+            scan.LAST_STATS.clear()
+            scan.LAST_STATS.update(stats)
+            return CHATS
+
+        self.core.scan_chats = cold
+        with mock.patch.object(warm, "READ_GATE", ClobberingGate()):
+            self.read({"background": True})
+        self.assertEqual(scan.LAST_STATS, {})
+        state = self.call("GET", "/scan").body
+        self.assertEqual((state["me"], state["stats"]["rows"]), ("mia_x", 4))
+
+    def test_warm_entries_carry_seq(self):
+        pool = warm.WarmPool(
+            profile_dir=lambda key: f"/p/{key}",
+            is_busy=lambda: False,
+            make_window=FakeWindow,
+        )
+        self.make_warm(pool)
+        entries = self.post("/warm", {"profile": "a1b2c3d4"}).body["warm"]
+        self.assertEqual(
+            entries,
+            [{"profile": "a1b2c3d4", "state": "ready", "problem": "", "seq": 0}],
+        )
+        pool._windows["a1b2c3d4"].seq = 3
+        status = self.call("GET", "/status").body
+        self.assertEqual([e["seq"] for e in status["warm"]], [3])
+        self.assertIs(type(status["warm"][0]["seq"]), int)
 
     def test_a_closed_window_while_scrolling_to_the_top_is_a_safe_error(self):
         from playwright.sync_api import Error as PlaywrightError
