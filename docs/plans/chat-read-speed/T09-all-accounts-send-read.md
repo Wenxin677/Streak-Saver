@@ -1,6 +1,6 @@
 # T09: Send or read all accounts, one after the other
 
-- Status: planned, not started
+- Status: built, PR pending (built: the helper is version 36; the list is `GET /streaks/send-list/<pk>/`; see [ADR-0018](../../decisions/ADR-0018-send-and-read-all-accounts-from-the-page.md) and the [change note](../../changes/2026/2026-12-13-all-accounts-send-read.md) for what the code really does)
 - Depends on: T08 merged; idea 8, decision 7
 - Branch: `feat/all-accounts-send-read`; one PR
 - Unverified against the real site and real laptops: several accounts sent from one laptop in a row; TikTok's reaction is unknown. Runs are strictly one after the other with a gap; the "run together" switch is out of scope. An earlier visual mock-up of this design is not part of the repository; the layout is described below in words and is the reference.
