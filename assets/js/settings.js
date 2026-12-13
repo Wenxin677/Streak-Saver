@@ -44,6 +44,20 @@
         window.dispatchEvent(new CustomEvent("nyro:warm", { detail: { on: warm.checked } }));
       });
     }
+    var modes = root.querySelectorAll('input[name="power-mode"]');
+    if (modes.length) {
+      var saved = "auto";
+      try { saved = window.localStorage.getItem("nyroPowerMode") || "auto"; } catch (e) { /* default auto */ }
+      modes.forEach(function (radio) {
+        radio.checked = radio.value === saved;
+        radio.addEventListener("change", function () {
+          if (!radio.checked) return;
+          try { window.localStorage.setItem("nyroPowerMode", radio.value); } catch (e) { /* works without storage */ }
+          window.dispatchEvent(new CustomEvent("nyro:power"));
+        });
+      });
+      if (!root.querySelector('input[name="power-mode"]:checked')) document.getElementById("power-auto").checked = true;
+    }
     var aura = document.getElementById("aura-toggle");
     if (aura) {
       try { aura.checked = window.localStorage.getItem("nyroAura") !== "off"; } catch (e) { /* default on */ }

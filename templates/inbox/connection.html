@@ -268,6 +268,13 @@
               </span>
               <div class="set-field-ctl set-field-check"><input type="checkbox" class="set-check-box" id="warm-toggle" checked></div>
             </div>
+            <fieldset class="set-tile">
+              <legend class="set-strong">Power use</legend>
+              <label class="set-radio" for="power-auto"><input type="radio" name="power-mode" id="power-auto" value="auto" checked>Automatic (less on battery)</label>
+              <label class="set-radio" for="power-full"><input type="radio" name="power-mode" id="power-full" value="full">Always full</label>
+              <label class="set-radio" for="power-min"><input type="radio" name="power-mode" id="power-min" value="min">Always save battery</label>
+              <span class="set-meta">On battery Nyro closes the hidden window after about 3 minutes and does not watch for new chats. Below 20% battery it opens TikTok only when you press a button. Saved in this browser.</span>
+            </fieldset>
             <div class="set-tile set-field">
               <span class="set-field-text">
                 <label class="set-strong" for="aura-toggle">Nyro's aura</label>

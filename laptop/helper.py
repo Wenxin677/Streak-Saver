@@ -32,6 +32,7 @@ import argparse
 import hmac
 import importlib.util
 import json
+import math
 import os
 import plistlib
 import re
@@ -60,7 +61,7 @@ except ImportError:  # run as `python laptop/helper.py`
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 32
+HELPER_VERSION = 33
 # CREATE_NO_WINDOW. Never add DETACHED_PROCESS (0x8) to it: that cancels this flag
 # and the new helper's child python opens a visible console.
 WINDOWS_NO_WINDOW = 0x08000000
@@ -70,7 +71,8 @@ DEFAULT_PORT = 18765
 MAX_BODY = 32 * 1024
 # /scan may also carry the stored top chats of a quick read.
 MAX_SCAN_BODY = 128 * 1024
-# /warm and /warm/close carry at most {"profile": key}.
+# /warm carries at most {"profile": key, "power": {charging, level}, "mode": word};
+# /warm/close only {"profile": key}.
 WARM_MAX_BODY = 1024
 # Which TikTok account's browser folder to use. The site sends a short key per
 # account; no key means the original folder (the first account).
@@ -91,6 +93,29 @@ def clean_profile(value):
     if isinstance(value, str) and PROFILE_KEY.fullmatch(value):
         return value
     return None
+
+
+def parse_power(value):
+    """The (charging, level) of a beat, None when unreadable (missing or null),
+    False when the shape is wrong. charging is True, False or None; level is a
+    finite number from 0 to 1 or None; a bool is not a number."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        return False
+    charging = value.get("charging")
+    level = value.get("level")
+    if charging is not None and not isinstance(charging, bool):
+        return False
+    if level is not None:
+        if isinstance(level, bool) or not isinstance(level, (int, float)):
+            return False
+        try:
+            if not math.isfinite(level) or not 0 <= level <= 1:
+                return False
+        except OverflowError:
+            return False
+    return (charging, level)
 
 
 SOCKET_TIMEOUT = 10
@@ -558,7 +583,8 @@ class HelperCore:
     def _warm(self, headers, read_body, closing=False):
         """POST /warm: the owner is on the site (a heartbeat). POST /warm/close:
         close the named account's hidden window, or all. Body: {"profile": key},
-        optional; other keys are ignored."""
+        optional; other keys are ignored. A beat may add "power" ({"charging":
+        bool|null, "level": 0..1|null}, or null) and "mode" (auto, full, min)."""
         if not self._can_warm():
             return Response(404, {"error": "Not available."})
         with self._lock:
@@ -584,7 +610,27 @@ class HelperCore:
             # no "profile" key at all closes every window
             closed = self.warm_pool.close(profile if "profile" in data else None)
             return Response(202, {"closing": closed})
-        return Response(200, {"warm": self.warm_pool.beat(profile)})
+        power = parse_power(data.get("power"))
+        mode = data.get("mode", "auto")
+        if power is False:
+            return Response(400, {"error": "power must be charging and level."})
+        if not isinstance(mode, str) or mode not in warm.MODES:
+            return Response(400, {"error": "mode must be auto, full or min."})
+        entries, policy = self.warm_pool.beat_with_policy(
+            profile, power=power, mode=mode
+        )
+        return Response(
+            200,
+            {
+                "warm": entries,
+                "policy": {
+                    "keep_warm": policy.keep_warm,
+                    "full_power": policy.full_power,
+                    "idle_s": policy.idle_s,
+                    "top_refresh": policy.top_refresh,
+                },
+            },
+        )
 
     def _quit(self):
         """Stop any run, then ask the server to shut down after this answer."""

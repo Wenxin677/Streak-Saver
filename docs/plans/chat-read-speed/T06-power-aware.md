@@ -1,6 +1,6 @@
 # T06: Power-aware warm window
 
-- Status: planned, not started
+- Status: built, PR pending
 - Depends on: T05 merged; idea 10, decision 4
 - Branch: `feat/power-aware-warm`; one PR
 - Unverified against real laptops: the Battery Status API (`navigator.getBattery()`) exists only in Chromium browsers (Chrome, Edge); Firefox and Safari have none, and a browser may report a desktop with no battery as charging at 100%. Unreadable is treated as plugged in. Code defensively.
@@ -13,7 +13,7 @@ Out of scope: the top refresh itself (T08; here only the rule and the plumbing),
 - **The helper decides, the site reports.** The site sends the battery reading and the owner's chosen mode; the pure function `warm.policy_for` in the helper turns them into a policy. The site never computes the policy.
 - **Mode is stored in the browser** (`localStorage` key `nyroPowerMode`: `auto` default, `full`, `min`), like the other Settings switches; no schema change, no helper file. The helper keeps the last value it was sent in memory; a helper restart falls back to `auto` until the next beat (30 s at most).
 - **Rules** (decision 4, fixed constants, not settings):
-  - Plugged in (or unreadable): keep warm, idle close `IDLE_PLUGGED_S = 600`, top refresh allowed.
+  - Plugged in (or unreadable in `auto` and `full`): keep warm, idle close `IDLE_PLUGGED_S = 600`, top refresh allowed.
   - On battery: keep warm, idle close `IDLE_BATTERY_S = 180`, top refresh off.
   - On battery and level below `LOW_BATTERY = 0.20`: no warm window kept (an open idle one closes at the next tick); Read now and Send now launch on demand as before. Applies in every mode, including Always full.
   - `full` acts as plugged in (except the low-battery rule); `min` acts as on battery even when plugged in.
@@ -49,7 +49,7 @@ Settings markup (connection.html): `<fieldset class="set-tile">` with `<legend c
 - A policy change never closes a busy window; it closes after the job, at the next tick.
 - Low battery while a read is waiting on an opening window: the open continues; the window closes after the job.
 - Level exactly 0.20 is not low; 0.19 is. `charging: true, level: 0.05` is plugged in.
-- Unreadable battery (`power` null or missing) always means plugged in, in every mode.
+- Unreadable battery (`power` null or missing) means plugged in in `auto` and `full`. Owner decision after review: in `min` (Always save battery) it means on battery, so a person who chose it always gets the battery policy.
 - `min` plus plugged in: idle 180 s, top refresh off.
 - Battery API promise never resolving: the 2 s limit sends the beat with `power: null`.
 - Several tabs disagreeing (one reports battery, one unreadable): the latest beat wins; at most 30 s of difference.

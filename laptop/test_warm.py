@@ -29,6 +29,7 @@ class FakeWindow:
         self.problem = ""
         self.loaded_at = 1000.0
         self.beat_at = 0.0
+        self.pending = 0
         self.closed_for = []
         self.reloads = 0
         self.runs = []
@@ -42,6 +43,11 @@ class FakeWindow:
         self.closed_for.append(reason)
         if self.state != "busy":
             self.state = "closing"
+
+    def close_if_idle(self, reason):
+        if self.pending > 0 or self.state in ("closing", "off"):
+            return
+        self.close(reason)
 
     def reload(self):
         self.reloads += 1
@@ -218,6 +224,175 @@ class PoolTests(Setup):
         self.assertEqual(self.last().closed_for, ["asked"])
 
 
+class PowerTests(Setup):
+    def beat(self, charging, level, mode="auto"):
+        return self.pool.beat("a", power=(charging, level), mode=mode)
+
+    def idle(self, seconds):
+        self.clock.now += seconds
+        self.pool.tick()
+
+    def test_unreadable_battery_acts_as_plugged_in(self):
+        self.assertEqual(self.pool.policy, warm.policy_for("auto", None, None))
+        for mode in ("auto", "full"):
+            for power in (None, (None, None), (None, 0.05)):
+                with self.subTest(mode=mode, power=power):
+                    self.pool.beat("a", power=power, mode=mode)
+                    policy = self.pool.policy
+                    self.assertTrue(policy.keep_warm and policy.full_power)
+                    self.assertEqual(policy.idle_s, warm.IDLE_PLUGGED_S)
+                    self.assertTrue(policy.top_refresh)
+
+    def test_always_minimized_acts_as_battery_when_the_battery_is_unreadable(self):
+        for power in (None, (None, None), (None, 0.05)):
+            with self.subTest(power=power):
+                self.pool.beat("a", power=power, mode="min")
+                self.assertEqual(
+                    self.pool.policy,
+                    warm.Policy(True, False, warm.IDLE_BATTERY_S, False),
+                )
+        self.idle(warm.IDLE_BATTERY_S + 1)
+        self.assertEqual(self.last().closed_for, ["idle"])
+
+    def test_plugged_in_keeps_warm_ten_minutes_with_top_refresh(self):
+        self.beat(True, 0.9)
+        self.assertEqual(
+            self.pool.policy, warm.Policy(True, True, warm.IDLE_PLUGGED_S, True)
+        )
+        self.idle(warm.IDLE_PLUGGED_S - 1)
+        self.assertEqual(self.last().closed_for, [])
+        self.idle(2)
+        self.assertEqual(self.last().closed_for, ["idle"])
+
+    def test_on_battery_closes_after_three_minutes_without_top_refresh(self):
+        self.beat(False, 0.5)
+        self.assertEqual(
+            self.pool.policy, warm.Policy(True, False, warm.IDLE_BATTERY_S, False)
+        )
+        self.idle(warm.IDLE_BATTERY_S - 1)
+        self.assertEqual(self.last().closed_for, [])
+        self.idle(2)
+        self.assertEqual(self.last().closed_for, ["idle"])
+
+    def test_below_twenty_percent_keeps_no_window(self):
+        self.assertEqual(self.beat(False, 0.19), [])
+        self.pool.tick()
+        self.assertEqual(FakeWindow.made, [])
+        self.assertFalse(self.pool.policy.keep_warm)
+        self.assertFalse(self.pool.policy.top_refresh)
+        self.beat(False, 0.5)  # charged back up: a window opens
+        self.assertEqual(len(FakeWindow.made), 1)
+
+    def test_below_twenty_percent_applies_in_always_full(self):
+        self.beat(False, 0.05, "full")
+        self.assertFalse(self.pool.policy.keep_warm)
+        self.assertEqual(FakeWindow.made, [])
+
+    def test_charging_at_low_level_is_plugged_in(self):
+        for mode in ("auto", "full"):
+            self.beat(True, 0.05, mode)
+            self.assertEqual(self.pool.policy.idle_s, warm.IDLE_PLUGGED_S)
+            self.assertTrue(self.pool.policy.keep_warm)
+        self.assertEqual(len(FakeWindow.made), 1)
+
+    def test_always_minimized_acts_as_battery_when_plugged_in(self):
+        self.beat(True, 0.9, "min")
+        self.assertEqual(
+            self.pool.policy, warm.Policy(True, False, warm.IDLE_BATTERY_S, False)
+        )
+        self.idle(warm.IDLE_BATTERY_S + 1)
+        self.assertEqual(self.last().closed_for, ["idle"])
+
+    def test_always_full_acts_as_plugged_in_on_battery(self):
+        self.beat(False, 0.5, "full")
+        self.assertEqual(
+            self.pool.policy, warm.Policy(True, True, warm.IDLE_PLUGGED_S, True)
+        )
+        self.idle(warm.IDLE_BATTERY_S + 1)
+        self.assertEqual(self.last().closed_for, [])
+
+    def test_exactly_twenty_percent_is_not_low(self):
+        self.beat(False, 0.20)
+        self.assertTrue(self.pool.policy.keep_warm)
+        self.assertEqual(len(FakeWindow.made), 1)
+        self.beat(False, 0.19)
+        self.assertFalse(self.pool.policy.keep_warm)
+
+    def test_a_low_battery_beat_closes_an_idle_window_at_the_next_tick(self):
+        self.beat(True, 0.9)
+        window = self.last()
+        self.assertEqual(window.closed_for, [])
+        self.beat(False, 0.1)  # beat() ticks
+        self.assertEqual(window.closed_for, ["power"])
+        window.state = "off"
+        self.pool.tick()
+        self.assertEqual(len(FakeWindow.made), 1)
+        opening = FakeWindow("b", "/p/b")
+        opening.state = "opening"
+        opening.beat_at = self.clock.now
+        self.pool._windows["b"] = opening
+        self.pool._wanted = "b"
+        self.pool.tick()
+        self.assertEqual(opening.closed_for, ["power"])
+
+    def test_a_low_battery_beat_never_closes_a_busy_window(self):
+        self.beat(True, 0.9)
+        window = self.last()
+        window.state = "busy"
+        window.pending = 1
+        self.beat(False, 0.1)
+        self.idle(warm.IDLE_PLUGGED_S + 100)
+        self.assertEqual(window.closed_for, [])
+        window.state = "ready"  # the job ended
+        window.pending = 0
+        self.pool.tick()
+        self.assertEqual(window.closed_for, ["power"])
+
+    def test_a_low_battery_beat_keeps_an_opening_window_that_a_read_waits_on(self):
+        self.beat(True, 0.9)
+        window = self.last()
+        window.state = "opening"
+        window.pending = 1  # a read waits on it
+        self.beat(False, 0.1)
+        self.idle(warm.TICK_S)
+        self.assertEqual(window.closed_for, [])
+        window.state = "ready"
+        window.pending = 0  # the job ended
+        self.pool.tick()
+        self.assertEqual(window.closed_for, ["power"])
+
+    def test_a_low_battery_beat_keeps_a_window_with_a_queued_job(self):
+        self.beat(True, 0.9)
+        window = self.last()
+        window.pending = 1
+        self.beat(False, 0.1)
+        self.assertEqual(window.closed_for, [])
+
+    def test_beat_with_policy_returns_the_policy_it_computed(self):
+        entries, policy = self.pool.beat_with_policy(
+            "a", power=(False, 0.5), mode="auto"
+        )
+        self.assertEqual(entries, self.pool.state())
+        self.assertEqual(policy, warm.policy_for("auto", False, 0.5))
+
+    def test_only_policy_changes_are_logged_and_never_the_level(self):
+        with mock.patch.object(warm, "_log") as log:
+            self.beat(True, 0.4321)
+            self.beat(True, 0.4322)
+            self.beat(False, 0.4323)
+            self.beat(False, 0.4324, "min")
+            self.beat(False, 0.1234)
+            self.beat(True, 0.9)
+        self.assertEqual(
+            [c.args[0] for c in log.call_args_list],
+            [
+                "Nyro power: battery",
+                "Nyro power: low battery",
+                "Nyro power: plugged",
+            ],
+        )
+
+
 class FakePage:
     def __init__(self, ctx):
         self.ctx = ctx
@@ -336,6 +511,82 @@ class RealWindowTests(unittest.TestCase):
         self.assertEqual(
             pool.state(), [{"profile": "a", "state": "off", "problem": "signin"}]
         )
+
+    def test_pending_counts_queued_and_running_jobs_and_drops_to_zero(self):
+        win = self.window()
+        started, release = threading.Event(), threading.Event()
+
+        def job(page, context, sel, stop, ids, window):
+            started.set()
+            release.wait(5)
+
+        runner = threading.Thread(target=lambda: win.run(job, lambda: False, 5))
+        self.assertEqual(win.pending, 0)
+        runner.start()
+        self.assertTrue(started.wait(5))
+        self.assertEqual(win.pending, 1)
+        release.set()
+        runner.join(5)
+        self.assertEqual(win.pending, 0)
+        win.close("asked")
+        win.join(5)
+        with self.assertRaises(warm.WarmUnavailable):
+            win.run(job, lambda: False, 1)
+        self.assertEqual(win.pending, 0)
+
+    def test_pending_returns_to_zero_after_a_start_timeout(self):
+        gate = threading.Event()
+        scan.wait_for_chats.side_effect = lambda *a, **k: gate.wait(5)
+        self.addCleanup(gate.set)
+        win = self.window()
+        with self.assertRaises(warm.WarmUnavailable):
+            win.run(lambda *a: "never", lambda: False, 0.05)  # still opening
+        self.assertEqual(win.pending, 0)
+
+    def test_pending_returns_to_zero_after_a_drain_on_close(self):
+        gate = threading.Event()
+
+        def slow(*a, **k):
+            gate.wait(5)
+            raise scan.ScanError("Stopped from the Settings page.")
+
+        scan.wait_for_chats.side_effect = slow
+        self.addCleanup(gate.set)
+        win = self.window()
+        errors = []
+
+        def runner():
+            try:
+                win.run(lambda *a: "never", lambda: False, 5)
+            except warm.WarmUnavailable as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=runner)
+        thread.start()
+        for _ in range(100):
+            if win.pending:
+                break
+            time.sleep(0.02)
+        self.assertEqual(win.pending, 1)
+        win.close_if_idle("power")  # a job waits: nothing happens
+        self.assertEqual(win.state, "opening")
+        win.close("asked")
+        gate.set()
+        thread.join(5)
+        win.join(5)
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(win.pending, 0)
+
+    def test_close_if_idle_closes_a_window_with_no_job(self):
+        gate = threading.Event()
+        scan.wait_for_chats.side_effect = lambda *a, **k: gate.wait(5)
+        self.addCleanup(gate.set)
+        win = self.window()
+        win.close_if_idle("power")
+        self.assertEqual(win.state, "closing")
+        gate.set()
+        win.join(5)
+        self.assertEqual(win.state, "off")
 
     def test_a_close_while_opening_is_not_a_problem(self):
         gate = threading.Event()

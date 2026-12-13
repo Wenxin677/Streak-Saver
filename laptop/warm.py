@@ -15,6 +15,7 @@ here logs a profile key, a name, an address, a cookie or a token.
 import queue
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 try:
@@ -23,6 +24,9 @@ except ImportError:  # run as `python laptop/helper.py`
     import scan
 
 IDLE_PLUGGED_S = 600  # no heartbeat for this long: close the window
+IDLE_BATTERY_S = 180  # the same, on battery
+LOW_BATTERY = 0.20  # on battery below this level: no window is kept
+MODES = ("auto", "full", "min")  # the owner's power choice
 STALE_S = 900  # a page loaded this long ago is reloaded between jobs
 OPEN_WAIT_S = 60  # chat rows must show within this
 TICK_S = 5
@@ -40,6 +44,46 @@ class WarmUnavailable(Exception):
 
 def _log(text):
     print(text, flush=True)
+
+
+@dataclass(frozen=True)
+class Policy:
+    """What the power state allows. full_power is true when the plugged-in rules
+    apply."""
+
+    keep_warm: bool
+    full_power: bool
+    idle_s: int
+    top_refresh: bool
+
+
+_PLUGGED = Policy(True, True, IDLE_PLUGGED_S, True)
+_BATTERY = Policy(True, False, IDLE_BATTERY_S, False)
+_LOW = Policy(False, False, IDLE_BATTERY_S, False)
+
+
+def policy_for(mode, charging, level):
+    """The policy for the owner's mode and the laptop's power.
+
+    charging None means the battery could not be read: plugged in for "auto" and
+    "full", but "min" always acts on battery. Low battery (not charging and
+    level below LOW_BATTERY) keeps no window, in every mode. Otherwise "full"
+    acts plugged in, "min" acts on battery, and "auto" follows `charging`."""
+    if charging is None:
+        return _BATTERY if mode == "min" else _PLUGGED
+    if charging is False and level is not None and level < LOW_BATTERY:
+        return _LOW
+    if mode == "full":
+        return _PLUGGED
+    if mode == "min":
+        return _BATTERY
+    return _PLUGGED if charging else _BATTERY
+
+
+def _power_words(policy):
+    if not policy.keep_warm:
+        return "low battery"
+    return "plugged" if policy.full_power else "battery"
 
 
 class _Job:
@@ -71,6 +115,7 @@ class WarmWindow:
         self.problem = ""  # "" | signin | check
         self.loaded_at = 0.0
         self.beat_at = 0.0
+        self.pending = 0  # jobs queued or running; a power close waits for 0
         self._lock = threading.Lock()
         self._queue = queue.Queue()
         self._thread = None
@@ -104,13 +149,18 @@ class WarmWindow:
         with self._lock:
             if self.state in ("closing", "off") or self._reason:
                 raise WarmUnavailable("The warm window is not open.")
+            self.pending += 1
             self._queue.put(item)
-        item.started.wait(timeout)
-        with item.lock:
-            if not item.started.is_set():
-                item.cancelled = True
-                raise WarmUnavailable("The warm window was not ready in time.")
-        item.done.wait()
+        try:
+            item.started.wait(timeout)
+            with item.lock:
+                if not item.started.is_set():
+                    item.cancelled = True
+                    raise WarmUnavailable("The warm window was not ready in time.")
+            item.done.wait()
+        finally:
+            with self._lock:
+                self.pending -= 1
         if item.error is not None:
             raise item.error
         return item.result
@@ -119,6 +169,20 @@ class WarmWindow:
         """Ask for a plain close. While a job runs it happens right after it."""
         with self._lock:
             if self._thread is None or self.state == "off" or self._reason:
+                return
+            self._reason = reason
+            if self.state != "busy":
+                self.state = "closing"
+        self._queue.put(_WAKE)
+
+    def close_if_idle(self, reason):
+        """Like close(), but only when no job is queued or running (pending is
+        0) and no close is already asked. The check and the close happen under
+        one lock, so a job queued in between is never cut off."""
+        with self._lock:
+            if self.pending > 0 or self._thread is None:
+                return
+            if self.state in ("closing", "off") or self._reason:
                 return
             self._reason = reason
             if self.state != "busy":
@@ -344,6 +408,7 @@ class WarmPool:
         self._wanted = None
         self._started = False
         self._shut = False  # after close_all: nothing opens until resume()
+        self._policy = policy_for("auto", None, None)
 
     # -- bookkeeping --------------------------------------------------------
 
@@ -377,35 +442,60 @@ class WarmPool:
 
     # -- heartbeat and timers -----------------------------------------------
 
-    def beat(self, profile):
-        """The owner is on the site: note it, open the wanted window if allowed."""
+    @property
+    def policy(self):
+        """The policy of the last beat (plugged in, auto, before any beat)."""
+        with self._lock:
+            return self._policy
+
+    def beat(self, profile, *, power=None, mode="auto"):
+        """The window list after a beat; see beat_with_policy."""
+        return self.beat_with_policy(profile, power=power, mode=mode)[0]
+
+    def beat_with_policy(self, profile, *, power=None, mode="auto"):
+        """Returns (window list, the policy this beat computed).
+
+        The owner is on the site: note it, open the wanted window if allowed.
+
+        `power` is None (unreadable) or a (charging, level) tuple: charging is
+        True, False or None, level a number from 0 to 1 or None. `mode` is one of
+        MODES. The caller has validated both. Only a change of policy is logged,
+        as fixed words; the level never is."""
+        charging, level = power if power is not None else (None, None)
         with self._lock:
             now = self._clock()
+            policy = policy_for(mode, charging, level)
+            if _power_words(policy) != _power_words(self._policy):
+                _log(f"Nyro power: {_power_words(policy)}")
+            self._policy = policy
             self._wanted = profile
             window = self._windows.get(profile)
             if window is not None and window.state != "off":
                 window.beat_at = now
         self.tick()
-        return self.state()
+        return self.state(), policy
 
     def tick(self):
         with self._lock:
             self._reap()
             now = self._clock()
+            policy = self._policy
             for profile, window in self._windows.items():
                 if profile != self._wanted:
                     window.close("asked")
-                elif window.state == "ready":
-                    if now - window.beat_at > IDLE_PLUGGED_S:
+                elif window.state in ("ready", "opening"):
+                    # a busy window is never closed here; close() also waits
+                    # for a job that starts in between
+                    if not policy.keep_warm:
+                        window.close_if_idle("power")  # a waiting job goes first
+                    elif now - window.beat_at > policy.idle_s:
                         window.close("idle")
-                    elif now - window.loaded_at > STALE_S:
+                    elif window.state == "ready" and now - window.loaded_at > STALE_S:
                         window.reload()
-                elif window.state == "opening":
-                    if now - window.beat_at > IDLE_PLUGGED_S:
-                        window.close("idle")
             wanted = self._wanted
             if (
                 wanted is not None
+                and policy.keep_warm
                 and not self._shut
                 and not self._windows
                 and wanted not in self._problems

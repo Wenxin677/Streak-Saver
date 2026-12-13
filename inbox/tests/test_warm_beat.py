@@ -33,6 +33,24 @@ SETUP = """
       json: () => Promise.resolve(data),
     });
   };
+  if (cfg.battery === "hang") {
+    navigator.getBattery = () => new Promise(() => {});
+  } else if (cfg.battery) {
+    const listeners = {};
+    const manager = {
+      charging: cfg.battery.charging,
+      level: cfg.battery.level,
+      addEventListener: (type, fn) => {
+        (listeners[type] = listeners[type] || []).push(fn);
+      },
+    };
+    window.nyroBattery = manager;
+    window.nyroBatteryFire = (type) =>
+      (listeners[type] || []).forEach((fn) => fn({ type }));
+    navigator.getBattery = () => Promise.resolve(manager);
+  } else {
+    navigator.getBattery = undefined;
+  }
   window.nyroState = { visible: true, focus: true };
   Object.defineProperty(document, "visibilityState", {
     get: () => (window.nyroState.visible ? "visible" : "hidden"),
@@ -53,13 +71,14 @@ def launch(pw):
         return pw.chromium.launch(executable_path="/opt/pw-browsers/chromium")
 
 
-def run(*, status=None, storage=None, warm=200, then):
+def run(*, status=None, storage=None, warm=200, battery=None, then):
     from playwright.sync_api import sync_playwright
 
     cfg = {
         "status": CAN if status is None else status,
         "storage": storage or {},
         "warm": warm,
+        "battery": battery,
     }
     html = "<!doctype html><html><body>" + PAGE + "</body></html>"
     with sync_playwright() as pw:
@@ -109,7 +128,8 @@ class WarmBeatTests(SimpleTestCase):
 
         first, second, third, body = run(then=check)
         self.assertEqual((first, second, third), (1, 2, 3))
-        self.assertEqual(body, {"profile": "acct1"})
+        # No battery API and no saved mode: unreadable power, automatic mode.
+        self.assertEqual(body, {"profile": "acct1", "power": None, "mode": "auto"})
 
     def test_no_beat_while_hidden(self):
         def check(page):
@@ -181,3 +201,81 @@ class WarmBeatTests(SimpleTestCase):
         self.assertEqual(after, before)
         self.assertEqual(len(closes), 1)
         self.assertEqual(json.loads(closes[0]["body"]), {"profile": "acct1"})
+
+    def test_the_beat_carries_charging_and_level(self):
+        def check(page):
+            return [
+                json.loads(c["body"])
+                for c in page.evaluate("window.calls")
+                if c["path"] == "/warm"
+            ]
+
+        bodies = run(battery={"charging": False, "level": 0.42}, then=check)
+        self.assertEqual(len(bodies), 1)
+        self.assertEqual(bodies[0]["power"], {"charging": False, "level": 0.42})
+
+    def test_no_battery_api_sends_null_power(self):
+        def check(page):
+            return [
+                json.loads(c["body"])
+                for c in page.evaluate("window.calls")
+                if c["path"] == "/warm"
+            ]
+
+        bodies = run(then=check)
+        self.assertEqual(len(bodies), 1)
+        self.assertIsNone(bodies[0]["power"])
+
+    def test_a_hanging_battery_api_still_beats(self):
+        def check(page):
+            before = beats(page)
+            advance(page, 2_100)
+            calls = [c for c in page.evaluate("window.calls") if c["path"] == "/warm"]
+            return before, [json.loads(c["body"]) for c in calls]
+
+        before, bodies = run(battery="hang", then=check)
+        self.assertEqual(before, 0)
+        self.assertEqual(len(bodies), 1)
+        self.assertIsNone(bodies[0]["power"])
+
+    def test_the_beat_carries_the_saved_mode(self):
+        def check(page):
+            return [
+                json.loads(c["body"])["mode"]
+                for c in page.evaluate("window.calls")
+                if c["path"] == "/warm"
+            ]
+
+        self.assertEqual(run(storage={"nyroPowerMode": "min"}, then=check), ["min"])
+        self.assertEqual(run(storage={"nyroPowerMode": "full"}, then=check), ["full"])
+        self.assertEqual(run(storage={"nyroPowerMode": "bogus"}, then=check), ["auto"])
+        self.assertEqual(run(then=check), ["auto"])
+
+    def test_a_charging_change_sends_a_beat_when_visible(self):
+        def check(page):
+            advance(page, 11_000)  # past the 10 second gap, before the 30 s beat
+            before = beats(page)
+            page.evaluate(
+                "window.nyroBattery.charging = true;"
+                " window.nyroBatteryFire('chargingchange')"
+            )
+            page.wait_for_timeout(50)
+            visible = beats(page)
+            page.evaluate("window.nyroState.visible = false")
+            advance(page, 11_000)
+            before_hidden = beats(page)
+            page.evaluate("window.nyroBatteryFire('chargingchange')")
+            page.wait_for_timeout(50)
+            last = json.loads(
+                [c for c in page.evaluate("window.calls") if c["path"] == "/warm"][
+                    visible - 1
+                ]["body"]
+            )
+            return before, visible, before_hidden, beats(page), last
+
+        before, visible, before_hidden, hidden, last = run(
+            battery={"charging": False, "level": 0.5}, then=check
+        )
+        self.assertEqual(visible, before + 1)
+        self.assertEqual(hidden, before_hidden)
+        self.assertEqual(last["power"], {"charging": True, "level": 0.5})
