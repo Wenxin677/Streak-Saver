@@ -1,5 +1,7 @@
 """Settings page: help and error text are tied to their controls."""
 
+import re
+
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
@@ -30,3 +32,20 @@ class SettingsPageA11yTests(TestCase):
         self.assertIn('id="id_timezone-help"', body)
         self.assertIn('aria-describedby="id_timezone-help"', body)
         self.assertIn('<ol class="set-steps" role="list">', body)
+
+    def test_power_mode_is_a_labelled_radio_group(self):
+        make_account("ana")
+        self.client.login(username="ana", password=PASSWORD)
+        body = self.client.get(reverse("inbox:connection")).content.decode()
+        self.assertIn('<legend class="set-strong">Power use</legend>', body)
+        for key, text in (
+            ("auto", "Automatic (less on battery)"),
+            ("full", "Always full"),
+            ("min", "Always save battery"),
+        ):
+            self.assertIn(f'name="power-mode" id="power-{key}" value="{key}"', body)
+            self.assertRegex(
+                body, rf'for="power-{key}">[^\n]*?{re.escape(text)}</label>'
+            )
+        self.assertEqual(body.count('name="power-mode"'), 3)
+        self.assertRegex(body, r'id="power-auto" value="auto" checked')

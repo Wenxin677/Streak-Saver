@@ -36,6 +36,9 @@
 .set-card { display: grid; gap: 16px; align-content: start; min-width: 0; padding: 24px; border-radius: var(--r-lg); background: var(--surface); }
 .set-card-title { display: flex; align-items: center; gap: 12px; font-size: 16px; font-weight: 650; color: var(--ink); }
 .set-tile { display: grid; gap: 12px; align-content: start; min-width: 0; padding: 16px; border-radius: var(--r-sm); background: var(--surface-2); }
+fieldset.set-tile { margin: 0; border: 0; }
+.set-radio { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; color: var(--ink); font-size: 16px; }
+.set-radio input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .set-ic { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--r-sm); background: var(--surface-2); color: var(--ink-2); }
 .set-card-title .set-ic { width: 24px; height: 24px; background: none; color: var(--accent-text); }
 .set-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 12px; background: var(--surface-2); color: var(--ink-2); font-size: 13px; font-weight: 650; white-space: nowrap; }

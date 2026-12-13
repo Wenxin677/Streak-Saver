@@ -139,9 +139,9 @@ class ScanTests(CoreCase):
         self.assertEqual(response.body["error"], "Send a JSON body.")
         self.assertFalse(self.fake.started.is_set())
 
-    def test_status_version_is_32(self):
+    def test_status_version_is_33(self):
         self.make_scan()
-        self.assertEqual(self.call("GET", "/status").body["version"], 32)
+        self.assertEqual(self.call("GET", "/status").body["version"], 33)
 
     def read_with_stats(self, stats):
         self.make_scan()
@@ -601,11 +601,19 @@ class FakePool:
         self.unavailable = unavailable
         self.call_job = call_job
         self.calls = []
+        self.beats = []  # (profile, power, mode) of each beat
+        self.policy = warm.policy_for("auto", None, None)
         self.busy = None
 
-    def beat(self, profile):
+    def beat(self, profile, *, power=None, mode="auto"):
+        return self.beat_with_policy(profile, power=power, mode=mode)[0]
+
+    def beat_with_policy(self, profile, *, power=None, mode="auto"):
         self.calls.append(("beat", profile))
-        return [{"profile": profile, "state": "opening", "problem": ""}]
+        self.beats.append((profile, power, mode))
+        self.policy = warm.policy_for(mode, *(power or (None, None)))
+        entries = [{"profile": profile, "state": "opening", "problem": ""}]
+        return entries, self.policy
 
     def run_in(self, profile, job, should_stop):
         self.calls.append(("run_in", profile))
@@ -713,7 +721,15 @@ class WarmTests(CoreCase):
         self.assertEqual(response.status, 200)
         self.assertEqual(
             response.body,
-            {"warm": [{"profile": "ab12", "state": "opening", "problem": ""}]},
+            {
+                "warm": [{"profile": "ab12", "state": "opening", "problem": ""}],
+                "policy": {
+                    "keep_warm": True,
+                    "full_power": True,
+                    "idle_s": warm.IDLE_PLUGGED_S,
+                    "top_refresh": True,
+                },
+            },
         )
         self.assertEqual(
             self.post("/warm/close", {"profile": "ab12", "y": 1}).status, 202
@@ -724,6 +740,126 @@ class WarmTests(CoreCase):
         self.assertEqual(self.call("POST", "/warm").status, 200)
         self.assertEqual(self.call("POST", "/warm/close").body, {"closing": 1})
         self.assertEqual(self.pool.calls, [("beat", ""), ("close", None)])
+
+    def test_warm_power_must_be_bools_and_a_level(self):
+        self.make_warm()
+        good = (
+            None,
+            {},
+            {"charging": None, "level": None},
+            {"charging": True, "level": 1},
+            {"charging": False, "level": 0.5, "extra": 1},
+        )
+        for power in good:
+            with self.subTest(power=power):
+                body = {"profile": "ab12", "power": power}
+                self.assertEqual(self.post("/warm", body).status, 200)
+        self.assertEqual(self.post("/warm", {"profile": "ab12"}).status, 200)
+        self.pool.calls.clear()
+        bad = (
+            "yes",
+            5,
+            [True],
+            True,
+            {"charging": "true"},
+            {"charging": 1},
+            {"charging": 0, "level": 0.5},
+            {"level": True},
+            {"level": "0.5"},
+            {"level": [0.5]},
+            {"level": {}},
+        )
+        for power in bad:
+            with self.subTest(power=power):
+                response = self.post("/warm", {"profile": "ab12", "power": power})
+                self.assertEqual(response.status, 400)
+                self.assertEqual(
+                    response.body, {"error": "power must be charging and level."}
+                )
+        self.assertEqual(self.pool.calls, [])  # a bad beat is rejected whole
+
+    def test_warm_level_out_of_range_is_400(self):
+        self.make_warm()
+        for level in (
+            "-0.01",
+            "1.01",
+            "NaN",
+            "Infinity",
+            "-Infinity",
+            "1e999",
+            "1" + "0" * 400,
+        ):
+            with self.subTest(level=level):
+                raw = ('{"profile": "ab12", "power": {"level": %s}}' % level).encode()
+                response = self.post("/warm", raw=raw)
+                self.assertEqual(response.status, 400)
+                self.assertEqual(
+                    response.body, {"error": "power must be charging and level."}
+                )
+        for level in ("0", "0.0", "1", "0.2"):
+            raw = ('{"profile": "ab12", "power": {"level": %s}}' % level).encode()
+            self.assertEqual(self.post("/warm", raw=raw).status, 200)
+        self.assertEqual(len(self.pool.beats), 4)
+
+    def test_warm_bad_mode_is_400(self):
+        self.make_warm()
+        for mode in ("Auto", "always", "", None, 1, True, ["auto"], {}):
+            with self.subTest(mode=mode):
+                response = self.post("/warm", {"profile": "ab12", "mode": mode})
+                self.assertEqual(response.status, 400)
+                self.assertEqual(
+                    response.body, {"error": "mode must be auto, full or min."}
+                )
+        self.assertEqual(self.pool.calls, [])
+        # /warm/close ignores power and mode
+        body = {"profile": "ab12", "mode": "nope", "power": 5}
+        self.assertEqual(self.post("/warm/close", body).status, 202)
+        for mode in warm.MODES:
+            self.assertEqual(
+                self.post("/warm", {"profile": "ab12", "mode": mode}).status, 200
+            )
+        self.assertEqual([b[2] for b in self.pool.beats], list(warm.MODES))
+
+    def test_warm_answer_carries_the_policy(self):
+        self.make_warm()
+        body = {
+            "profile": "ab12",
+            "power": {"charging": False, "level": 0.5},
+            "mode": "auto",
+        }
+        response = self.post("/warm", body)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(self.pool.beats, [("ab12", (False, 0.5), "auto")])
+        self.assertEqual(
+            response.body["policy"],
+            {
+                "keep_warm": True,
+                "full_power": False,
+                "idle_s": warm.IDLE_BATTERY_S,
+                "top_refresh": False,
+            },
+        )
+        body["power"]["level"] = 0.1
+        policy = self.post("/warm", body).body["policy"]
+        self.assertFalse(policy["keep_warm"])
+        # no power, no mode: unreadable and auto
+        self.assertEqual(self.post("/warm", {"profile": "ab12"}).status, 200)
+        self.assertEqual(self.pool.beats[-1], ("ab12", None, "auto"))
+
+    def test_warm_power_level_is_never_logged(self):
+        self.make_warm()
+        with mock.patch("builtins.print") as printed:
+            body = {
+                "profile": "zq9xk2",
+                "power": {"charging": False, "level": 0.4321},
+                "mode": "min",
+            }
+            self.post("/warm", body)
+            self.post("/warm", {**body, "power": {"charging": False, "level": 0.4322}})
+            self.post("/warm", {**body, "power": {"level": "0.4323"}})
+        text = " ".join(str(a) for c in printed.call_args_list for a in c.args)
+        for secret in ("0.432", "4321", "zq9xk2"):
+            self.assertNotIn(secret, text)
 
     def test_warm_during_update_is_409(self):
         self.make_warm()

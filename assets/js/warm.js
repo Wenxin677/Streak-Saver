@@ -13,6 +13,8 @@
   var SWITCH = "nyroWarm";
   var EVERY = 30 * 1000; // a heartbeat while the owner looks at the site
   var GAP = 10 * 1000; // at most one extra heartbeat per 10 seconds (return to the tab)
+  var MODE = "nyroPowerMode"; // auto (default), full or min; set in Settings
+  var LOW = 0.2; // the 20% line the helper uses
 
   var allowed = false; // the first /status said can_warm
   var stopped = false; // /warm answered 404 or 403
@@ -51,11 +53,77 @@
     } catch (e) { return false; }
   }
 
+  // The battery, fetched once. Only reported; the helper decides what it means.
+  var battery = null; // a promise of the BatteryManager, or of null
+  var lastLow = null; // was the level below 20% at the last reading
+
+  function manager() {
+    if (battery) return battery;
+    try {
+      if (typeof navigator.getBattery !== "function") {
+        battery = Promise.resolve(null);
+        return battery;
+      }
+      battery = Promise.resolve(navigator.getBattery()).then(function (m) {
+        if (!m) return null;
+        try {
+          m.addEventListener("chargingchange", soon);
+          m.addEventListener("levelchange", function () {
+            var low = typeof m.level === "number" && m.level < LOW;
+            if (lastLow !== null && low !== lastLow) soon();
+            lastLow = low;
+          });
+          lastLow = typeof m.level === "number" && m.level < LOW;
+        } catch (e) { /* no events; the 30 second beat still reports */ }
+        return m;
+      }).catch(function () { return null; });
+    } catch (e) {
+      battery = Promise.resolve(null);
+    }
+    return battery;
+  }
+
+  // {charging, level} or null; null when unreadable or slower than 2 seconds.
+  function readPower() {
+    return new Promise(function (resolve) {
+      var done = false;
+      function finish(value) {
+        if (done) return;
+        done = true;
+        clearTimeout(limit);
+        resolve(value);
+      }
+      var limit = setTimeout(function () { finish(null); }, 2000);
+      try {
+        manager().then(function (m) {
+          try {
+            if (!m) { finish(null); return; }
+            var level = m.level;
+            finish({
+              charging: typeof m.charging === "boolean" ? m.charging : null,
+              level: typeof level === "number" && isFinite(level) && level >= 0 && level <= 1 ? level : null,
+            });
+          } catch (e) { finish(null); }
+        }, function () { finish(null); });
+      } catch (e) { finish(null); }
+    });
+  }
+
+  function mode() {
+    var m = get(MODE);
+    return m === "full" || m === "min" ? m : "auto";
+  }
+
   function beat() {
     try {
       if (!enabled() || !onScreen()) return;
       lastBeat = Date.now();
-      call("/warm", profile()).then(function (r) {
+      readPower().then(function (power) {
+        var body = profile();
+        body.power = power;
+        body.mode = mode();
+        return call("/warm", body);
+      }).then(function (r) {
         if (r.status === 404 || r.status === 403) stopped = true;
       }, function () { /* the helper is not running; stay quiet */ });
     } catch (e) { /* never throws */ }
@@ -71,6 +139,7 @@
 
   function begin() {
     if (timer !== null) return;
+    manager();
     beat();
     timer = setInterval(beat, EVERY);
   }
@@ -79,6 +148,7 @@
     if (document.visibilityState === "visible") soon();
   });
   window.addEventListener("focus", soon);
+  window.addEventListener("nyro:power", soon);
   window.addEventListener("nyro:warm", function (event) {
     try {
       if (event.detail && event.detail.on) { soon(); return; }
