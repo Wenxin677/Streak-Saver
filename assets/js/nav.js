@@ -146,12 +146,7 @@
       scrolls.set(here(), Math.round(window.scrollY)); // the page being left
       history.pushState({ htmx: true }, "", path);
     }
-    window.htmx.swap(
-      "#main",
-      html,
-      { swapStyle: "outerHTML", swapDelay: 0, settleDelay: window.htmx.config.defaultSettleDelay, transition: true },
-      { select: "#main" },
-    );
+    swapMain(html);
   }
 
   function done() {
@@ -268,5 +263,16 @@
     shown = el && el.dataset.section;
   });
 
-  window.streakNav = { fetchPage };
+  // Puts a page in place of #main without touching the address or the scroll
+  // (the account switch re-shows the page it is on).
+  function swapMain(html) {
+    window.htmx.swap(
+      "#main",
+      html,
+      { swapStyle: "outerHTML", swapDelay: 0, settleDelay: window.htmx.config.defaultSettleDelay, transition: true },
+      { select: "#main" },
+    );
+  }
+
+  window.streakNav = { fetchPage, swapMain };
 })();

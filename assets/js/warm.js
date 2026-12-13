@@ -7,7 +7,11 @@
 (function () {
   "use strict";
   var root = document.getElementById("autoread");
-  if (!root || root.dataset.linked !== "1") return;
+  if (!root) return;
+  // The account on screen can change without a reload (account-switch.js), so the
+  // linked state, the profile and the account list are read when they are used. A
+  // page that opened on an account that is not linked starts here once a switch
+  // makes it linked.
 
   var TOKEN = "laptopHelperToken";
   var SWITCH = "nyroWarm";
@@ -229,15 +233,22 @@
     } catch (e) { /* never throws */ }
   });
 
-  try {
-    if (!get(TOKEN)) return;
-    call("/status").then(function (r) {
-      if (r.status !== 200) return null;
-      return r.json();
-    }).then(function (s) {
-      if (!s || s.can_warm !== true) return;
-      allowed = true;
-      begin();
-    }).catch(function () { /* stay quiet */ });
-  } catch (e) { /* never throws */ }
+  var started = false;
+  function init() {
+    if (started || root.dataset.linked !== "1") return;
+    started = true;
+    try {
+      if (!get(TOKEN)) return;
+      call("/status").then(function (r) {
+        if (r.status !== 200) return null;
+        return r.json();
+      }).then(function (s) {
+        if (!s || s.can_warm !== true) return;
+        allowed = true;
+        begin();
+      }).catch(function () { /* stay quiet */ });
+    } catch (e) { /* never throws */ }
+  }
+  window.addEventListener("nyro:account-changed", init);
+  init();
 })();
