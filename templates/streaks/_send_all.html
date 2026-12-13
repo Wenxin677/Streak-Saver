@@ -8,7 +8,7 @@
   {% endif %}{% if waiting_chats|length > 1 %}<button type="button" class="send-menu-item" data-send-only-list="send-waiting-handles">All {{ waiting_chats|length }} waiting<small>Skips the chats already sent</small></button>
   {% endif %}</div>{% endif %}
 {% if split %}</div>{% endif %}
-<div class="send-progress" data-send-progress hidden role="status" aria-live="polite">
+{% if not split %}<div class="send-progress" data-send-progress hidden role="status" aria-live="polite">
   <p class="send-progress-line"><span data-send-progress-text>Starting…</span><b data-send-progress-pct></b></p>
   <progress max="100" aria-label="Send progress" data-send-progress-bar></progress>
-</div>
+</div>{% endif %}

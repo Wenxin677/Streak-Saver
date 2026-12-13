@@ -40,24 +40,27 @@
         <div class="pet-cta">
           {% if account.linked %}{% include "streaks/_send_all.html" with split=True %}<button type="button" class="btn lg line" data-read-now>Read now</button>{% else %}<a href="{% url 'inbox:connection' %}" class="btn lg">Connect TikTok</a>{% endif %}
           <a href="{% url 'inbox:inbox' %}" class="btn lg line">See your streaks</a>
-          {% if accounts|length >= 2 %}
-          <div class="run-all" data-run-all>
-            <fieldset class="run-pick" aria-describedby="run-all-help"><legend>Send all to</legend>{% for a in accounts %}{% if a.linked %}<span class="run-pick-item" title="{{ a.label }}"><input type="checkbox" id="run-pick-{{ a.pk }}" data-run-all-pick value="{{ a.pk }}" data-profile="{{ a.profile }}" checked><label for="run-pick-{{ a.pk }}">{{ a.label }}</label></span>{% endif %}{% endfor %}</fieldset>
-            <div class="run-all-btns">
-              <button type="button" class="btn lg line" data-send-all-accounts>Send all</button>
-              <button type="button" class="btn lg line" data-read-all-accounts>Read all</button>
-              <button type="button" class="btn lg" data-run-all-resume hidden>Resume</button>
-            </div>
-            <p class="help run-all-status" data-run-all-status hidden><span data-run-all-status-text></span> <a href="{% url 'inbox:connection' %}" class="run-all-signin" data-run-all-signin hidden>Sign in</a></p>
-            <p class="help run-all-help" id="run-all-help">Send all sends to the ticked accounts. Read all reads every linked account, ticked or not.</p>
-          </div>
-          {% endif %}
         </div>
       </div>
     </section>
 
     <div class="dash-side">
       {% include "streaks/_accounts.html" %}
+      {% if accounts|length >= 2 %}
+      <section class="run-box rise" aria-labelledby="run-box-h">
+        <h2 id="run-box-h" class="sec">Both accounts</h2>
+        <div class="run-all" data-run-all>
+          <fieldset class="run-pick" aria-describedby="run-all-help"><legend>Send all to</legend>{% for a in accounts %}{% if a.linked %}<span class="run-pick-item" title="{{ a.label }}"><input type="checkbox" id="run-pick-{{ a.pk }}" data-run-all-pick value="{{ a.pk }}" data-profile="{{ a.profile }}" checked><label for="run-pick-{{ a.pk }}">{{ a.label }}</label></span>{% endif %}{% endfor %}</fieldset>
+          <div class="run-all-btns">
+            <button type="button" class="btn lg line" data-send-all-accounts>Send all</button>
+            <button type="button" class="btn lg line" data-read-all-accounts>Read all</button>
+            <button type="button" class="btn lg" data-run-all-resume hidden>Resume</button>
+          </div>
+          <p class="help run-all-status" data-run-all-status hidden><span data-run-all-status-text></span> <a href="{% url 'inbox:connection' %}" class="run-all-signin" data-run-all-signin hidden>Sign in</a></p>
+          <p class="help run-all-help" id="run-all-help">Send all sends to the ticked accounts. Read all reads every linked account, ticked or not.</p>
+        </div>
+      </section>
+      {% endif %}
       {% if account.linked %}<div class="read-progress" data-read-progress data-known="{{ chat_count }}" hidden role="status" aria-live="polite"><p class="read-progress-line"><span data-read-progress-text>Nyro is reading your chats&hellip;</span><b data-read-progress-count></b></p><progress max="100" aria-label="Nyro is reading your chats" data-read-progress-bar></progress></div>{% endif %}
       <section class="today rise" aria-labelledby="today-h">
         <h2 id="today-h">Today <span class="today-date">{{ today|date:"D j M" }}{% if tiktok_account_count > 1 %} &middot; {{ account.label }}{% endif %}</span></h2>

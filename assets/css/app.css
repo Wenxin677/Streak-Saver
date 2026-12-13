@@ -464,12 +464,14 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .stage-hint { position: absolute; z-index: 2; top: 54px; left: 24px; font-size: 13px; color: var(--ink-3); opacity: 0; transition: opacity var(--dur-small) ease; pointer-events: none; }
 .pet-stage:hover .stage-hint { opacity: 1; }
 
-.stage-foot { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 28px; margin: 0 8px 8px; padding: 22px 24px; border-radius: var(--r-sm); background: var(--surface); }
+.stage-foot { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin: 0 8px 8px; padding: 16px 20px; border-radius: var(--r-sm); background: var(--surface); }
+.stage-foot h1 { font-size: 26px; }
+.stage-foot .lead { margin-top: 4px; font-size: 15px; }
 .pet-copy { flex: 1 1 300px; min-width: 0; }
 .stage-title { font-size: 32px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
 .lead { margin-top: 8px; max-width: 60ch; font-size: 16px; color: var(--ink-2); text-wrap: pretty; }
 .lead b { font-weight: 650; color: var(--ink); }
-.pet-cta { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.pet-cta { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* The dashboard's right column: Today is the one raised card; the rest sit on
    the page ground as plain lists. */
@@ -770,7 +772,9 @@ button.acct-chip:disabled { opacity: .5; }
 .btn.is-filling:disabled { opacity: 1; }
 
 /* The list controls under the dashboard buttons. */
-.run-all { flex: 1 1 100%; min-width: 0; display: grid; gap: 10px; margin-top: 4px; }
+.run-box { display: grid; gap: 8px; align-content: start; }
+.run-box:not(:has(.run-all:not([hidden]))) { display: none; }
+.run-all { min-width: 0; display: grid; gap: 10px; }
 .run-all:not(:has(.run-pick-item + .run-pick-item)) { display: none; }
 .run-pick { display: flex; flex-wrap: wrap; gap: 4px 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .run-pick legend { float: left; display: flex; align-items: center; min-height: 44px; padding: 0 8px 0 0; font-size: 13.5px; font-weight: 650; color: var(--ink-2); }
