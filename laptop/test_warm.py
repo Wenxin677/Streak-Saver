@@ -6,7 +6,7 @@ import types
 import unittest
 from unittest import mock
 
-from laptop import scan, warm
+from laptop import scan, sender, warm
 
 
 class Clock:
@@ -30,6 +30,9 @@ class FakeWindow:
         self.loaded_at = 1000.0
         self.beat_at = 0.0
         self.pending = 0
+        self.seq = 0
+        self.warming = False
+        self.top_allowed = False
         self.closed_for = []
         self.reloads = 0
         self.runs = []
@@ -85,7 +88,9 @@ class PoolTests(Setup):
         self.pool.beat("a")
         self.assertEqual(len(FakeWindow.made), 1)
         self.assertEqual(FakeWindow.made[0].path, "/p/a")
-        self.assertEqual(entries, [{"profile": "a", "state": "ready", "problem": ""}])
+        self.assertEqual(
+            entries, [{"profile": "a", "state": "ready", "problem": "", "seq": 0}]
+        )
 
     def test_a_beat_while_a_run_is_going_opens_nothing(self):
         self.busy = True
@@ -168,7 +173,7 @@ class PoolTests(Setup):
         entries = self.pool.beat("a")
         self.assertEqual(len(FakeWindow.made), 1)
         self.assertEqual(
-            entries, [{"profile": "a", "state": "off", "problem": "signin"}]
+            entries, [{"profile": "a", "state": "off", "problem": "signin", "seq": 0}]
         )
         self.pool.clear_problem("a")
         self.clock.now += warm.OPEN_GAP_S  # the gap after the failed open
@@ -625,10 +630,10 @@ class SeveralTests(Setup):
         self.assertEqual(
             self.pool.state(),
             [
-                {"profile": "a", "state": "ready", "problem": ""},
-                {"profile": "c", "state": "ready", "problem": ""},
-                {"profile": "d", "state": "ready", "problem": ""},
-                {"profile": "b", "state": "off", "problem": "signin"},
+                {"profile": "a", "state": "ready", "problem": "", "seq": 0},
+                {"profile": "c", "state": "ready", "problem": "", "seq": 0},
+                {"profile": "d", "state": "ready", "problem": "", "seq": 0},
+                {"profile": "b", "state": "off", "problem": "signin", "seq": 0},
             ],
         )
         self.assertEqual(self.window("a").closed_for, [])
@@ -764,6 +769,17 @@ class FakePage:
     def locator(self, _css):
         return types.SimpleNamespace(count=lambda: 1)
 
+    top = 0  # what the page's change counter says
+    installs = 0  # how often the watch script was installed
+
+    def evaluate(self, script, arg=None):
+        if script == warm.TOP_COUNT:
+            return self.top
+        if script == warm.TOP_WATCH:
+            self.installs += 1
+            return True
+        return None
+
 
 class FakeContext:
     def __init__(self):
@@ -786,25 +802,59 @@ class FakePlaywright:
         return False
 
 
-class RealWindowTests(unittest.TestCase):
-    """The owner thread, with a fake browser and no wait for real rows."""
+CHATS = [{"name": "Mia", "handle": "@mia"}, {"name": "Sam", "handle": "@sam"}]
+
+
+def full_stats(**extra):
+    return {
+        "rows": 2,
+        "chats": 2,
+        "stop": "end",
+        "mode": "full",
+        "partial": False,
+        "fallback": "",
+        **extra,
+    }
+
+
+class WindowCase(unittest.TestCase):
+    """A real owner thread with a fake browser: no wait for real rows, and
+    scan.read_page and sender.scroll_to_top stand in for the page work."""
 
     def setUp(self):
         self.ctx = FakeContext()
         self.sel = types.SimpleNamespace(
             SESSION_COOKIE="sid",
             CHAT_ROW="row",
+            CHAT_LIST="list",
             MESSAGES_URL="https://www.tiktok.com/messages?lang=en",
         )
+        self.clock = Clock()
+        self.reads = []  # (known, quick) of each read
+        self.next_stats = full_stats()
+        self.next_error = None
+        self.read_gate = None  # an Event a read waits for, when a test sets it
         patches = [
             mock.patch("playwright.sync_api.sync_playwright", FakePlaywright),
             mock.patch.object(scan, "wait_for_chats"),
+            mock.patch.object(scan, "read_page", side_effect=self.fake_read),
+            mock.patch.object(sender, "scroll_to_top"),
             mock.patch.object(warm, "_log"),
         ]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
         self.windows = []
+
+    def fake_read(self, page, context, sel, should_stop, say, **kwargs):
+        self.reads.append((kwargs.get("known"), kwargs.get("quick")))
+        if self.read_gate is not None:
+            self.read_gate.wait(5)
+        if self.next_error is not None:
+            raise self.next_error
+        scan.LAST_STATS.clear()
+        scan.LAST_STATS.update(self.next_stats)
+        return [dict(c) for c in CHATS]
 
     def window(self):
         win = warm.WarmWindow(
@@ -813,19 +863,49 @@ class RealWindowTests(unittest.TestCase):
             launcher=lambda pw, path, background=False: self.ctx,
             selectors=self.sel,
         )
+        win.clock = self.clock
         self.windows.append(win)
-        self.addCleanup(win.close, "quit")
-        self.addCleanup(win.join, 5)
+        self.addCleanup(win.join, 5)  # cleanups run last in, first out:
+        self.addCleanup(win.close, "quit")  # close first, then wait
         win.start()
         return win
 
-    def pool(self):
-        pool = warm.WarmPool(
+    def pool(self, clock=time.monotonic):
+        return warm.WarmPool(
             profile_dir=lambda key: f"/p/{key}",
             is_busy=lambda: False,
             make_window=lambda key, path: self.window(),
+            clock=clock,
         )
-        return pool
+
+    def ready(self, win):
+        for _ in range(250):
+            if win.state == "ready" and not win.warming:
+                return win
+            time.sleep(0.02)
+        self.fail(f"the window did not get ready: {win.state}")
+
+    def until(self, condition):
+        for _ in range(250):
+            if condition():
+                return
+            time.sleep(0.02)
+        self.fail("the condition was not met in time")
+
+    def full(self, win):
+        """A full request through the window; returns (chats, its stats)."""
+        out = {}
+        chats = win.run(warm.read_job(stats_out=out), lambda: False, 5)
+        return chats, out["stats"]
+
+    def quick(self, win, known):
+        out = {}
+        job = warm.read_job(known=known, quick=True, stats_out=out)
+        return win.run(job, lambda: False, 5), out["stats"]
+
+
+class RealWindowTests(WindowCase):
+    """The owner thread, with a fake browser and no wait for real rows."""
 
     def test_a_close_asked_during_a_job_happens_after_it(self):
         win = self.window()
@@ -863,7 +943,8 @@ class RealWindowTests(unittest.TestCase):
         self.assertEqual(win.problem, "signin")
         self.assertEqual(self.ctx.closes, 1)
         self.assertEqual(
-            pool.state(), [{"profile": "a", "state": "off", "problem": "signin"}]
+            pool.state(),
+            [{"profile": "a", "state": "off", "problem": "signin", "seq": 0}],
         )
 
     def test_pending_counts_queued_and_running_jobs_and_drops_to_zero(self):
@@ -1000,6 +1081,387 @@ class RealWindowTests(unittest.TestCase):
         self.assertEqual(result, "ok")
         self.assertEqual(seen, [1])  # reloaded once, before the job ran
         self.assertGreater(win.loaded_at, 0.0)
+
+
+class KeptListTests(WindowCase):
+    """The opening read, the kept list and the one read at a time."""
+
+    def test_a_new_window_reads_the_whole_list_once_and_keeps_it(self):
+        win = self.ready(self.window())
+        self.assertEqual(self.reads, [(None, False)])
+        self.assertEqual(win.kept, CHATS)
+        self.assertEqual(win.kept_at, self.clock())
+        self.assertFalse(win.kept_stats["partial"])
+        self.assertEqual(self.ctx.pages[0].installs, 1)  # the watch is in the page
+        self.assertEqual(win.seq, 0)
+
+    def test_the_opening_read_is_not_closed_by_the_idle_clock(self):
+        self.read_gate = threading.Event()
+        pool = self.pool(self.clock)
+        pool.beat("a")
+        win = self.windows[0]
+        self.until(lambda: self.reads)
+        self.assertEqual((win.state, win.warming), ("busy", True))
+        self.clock.now += warm.IDLE_PLUGGED_S + 100
+        pool.tick()
+        self.assertEqual((win.state, win._reason), ("busy", ""))
+        self.read_gate.set()
+        self.ready(win)
+        pool.tick()
+        self.assertEqual(win._reason, "idle")  # only once the read is over
+
+    def test_the_opening_read_does_not_overlap_another_read(self):
+        warm.READ_GATE.acquire()  # another read is going
+        try:
+            win = self.window()
+            time.sleep(0.3)
+            self.assertEqual(self.reads, [])
+            self.assertEqual((win.state, win.warming), ("busy", True))
+        finally:
+            warm.READ_GATE.release()
+        self.ready(win)
+        self.assertEqual(self.reads, [(None, False)])
+
+    def test_the_next_window_waits_until_the_opening_read_is_over(self):
+        pool = self.pool(self.clock)
+        warm.READ_GATE.acquire()
+        try:
+            pool.beat("a", accounts=["a", "b"])
+            self.until(lambda: self.windows and self.windows[0].warming)
+            for _ in range(3):  # the page is loaded long ago, the read is not over
+                self.clock.now += warm.OPEN_GAP_S * 2
+                pool.tick()
+            self.assertEqual(len(self.windows), 1)
+        finally:
+            warm.READ_GATE.release()
+        self.ready(self.windows[0])
+        pool.tick()  # the gap starts when the opening read is over
+        self.clock.now += warm.OPEN_GAP_S - 1
+        pool.tick()
+        self.assertEqual(len(self.windows), 1)
+        self.clock.now += 1
+        pool.tick()
+        self.assertEqual(len(self.windows), 2)
+
+    def test_a_job_queued_behind_the_opening_read_is_not_cancelled(self):
+        self.read_gate = threading.Event()
+        win = self.window()
+        self.until(lambda: self.reads)
+        result = []
+        runner = threading.Thread(
+            target=lambda: result.append(
+                win.run(lambda *a: "late", lambda: False, 0.05)
+            )
+        )
+        with mock.patch.object(warm, "OPENING_READ_WAIT_S", 5):
+            runner.start()
+            time.sleep(0.3)  # past the first wait
+            self.read_gate.set()
+            runner.join(5)
+        self.assertEqual(result, ["late"])
+        self.assertEqual(win._reason, "")
+
+    def test_a_failed_opening_read_closes_the_window_like_a_failing_job(self):
+        for error, problem in (
+            (scan.ScanError("no chats"), "check"),
+            (scan.SignInNeeded("Sign in needed."), "signin"),
+        ):
+            with self.subTest(problem=problem):
+                self.next_error = error
+                win = self.window()
+                win.join(5)
+                self.assertEqual((win.state, win.problem), ("off", problem))
+                self.assertIsNone(win.kept)
+                self.assertFalse(win.warming)
+
+    def test_a_read_waiting_for_the_gate_gives_up_when_asked_to_stop(self):
+        warm.READ_GATE.acquire()
+        try:
+            with self.assertRaises(scan.ScanError):
+                with warm.read_gate(lambda: True):
+                    self.fail("the gate was not free")
+        finally:
+            warm.READ_GATE.release()
+
+    def test_a_quick_request_runs_t03_quick_read_in_the_open_page(self):
+        win = self.ready(self.window())
+        known = [{"name": "Mia", "handle": "@mia"}]
+        self.next_stats = full_stats(partial=True, stop="quick", mode="quick")
+        scrolls = sender.scroll_to_top.call_count
+        chats, stats = self.quick(win, known)
+        self.assertEqual(self.reads[-1], (known, True))
+        self.assertEqual(chats, CHATS)
+        self.assertEqual((stats["mode"], stats["partial"]), ("quick", True))
+        self.assertEqual(sender.scroll_to_top.call_count - scrolls, 2)  # in, and out
+
+    def test_a_full_request_within_two_minutes_and_no_change_uses_the_kept_list(self):
+        win = self.ready(self.window())
+        self.clock.now += warm.KEPT_FULL_S
+        chats, stats = self.full(win)
+        self.assertEqual(len(self.reads), 1)  # no second read
+        self.assertEqual(chats, CHATS)
+        self.assertEqual(stats, {**win.kept_stats, "times": {"launch_ms": 0}})
+        self.assertNotIn("times", win.kept_stats)  # the kept copy is untouched
+        chats[0]["name"] = "changed"  # a copy: the kept list is untouched
+        self.assertEqual(win.kept, CHATS)
+
+    def test_a_full_request_after_two_minutes_reads_again(self):
+        win = self.ready(self.window())
+        self.clock.now += warm.KEPT_FULL_S + 1
+        self.full(win)
+        self.assertEqual(len(self.reads), 2)
+        self.assertEqual(win.kept_at, self.clock())
+
+    def test_a_full_request_after_a_list_change_reads_again(self):
+        win = self.ready(self.window())
+        self.ctx.pages[0].top = 3  # the page counted changes in the top rows
+        self.full(win)
+        self.assertEqual(len(self.reads), 2)
+        self.full(win)  # nothing changed since that read
+        self.assertEqual(len(self.reads), 2)
+
+    def test_a_full_request_after_a_send_reads_again(self):
+        win = self.ready(self.window())
+        self.assertEqual(win.run(lambda *a: "sent", lambda: False, 5), "sent")
+        self.full(win)
+        self.assertEqual(len(self.reads), 2)
+        self.full(win)
+        self.assertEqual(len(self.reads), 2)
+
+    def test_a_quick_read_never_replaces_the_kept_list(self):
+        win = self.ready(self.window())
+        kept, stats, at = list(win.kept), dict(win.kept_stats), win.kept_at
+        self.clock.now += 5
+        self.next_stats = full_stats(partial=True, stop="quick", mode="quick")
+        self.quick(win, [{"name": "Mia", "handle": "@mia"}])
+        self.assertEqual((win.kept, win.kept_stats, win.kept_at), (kept, stats, at))
+        self.assertEqual(win.jobs_since_kept, 1)
+        self.next_stats = full_stats()
+        _chats, got = self.full(win)  # the quick read made it stale
+        self.assertEqual(len(self.reads), 3)
+        self.assertFalse(got["partial"])
+
+    def test_our_own_scrolling_after_a_job_never_raises_seq(self):
+        win = self.ready(self.window())
+        win._idle_check = lambda: None  # the test drives the idle checks
+        win.top_allowed = True
+        page = self.ctx.pages[0]
+
+        def check():
+            self.clock.now += warm.TICK_S
+            win.check_top(self.clock())
+
+        for _ in range(5):  # the settle after the opening read ends by itself
+            if not win._settle:
+                break
+            check()
+        self.assertFalse(win._settle)
+        self.next_stats = full_stats(partial=True, stop="quick", mode="quick")
+        self.quick(win, [{"name": "Mia", "handle": "@mia"}])
+        self.assertTrue(win._settle)  # the job started a new settle
+        page.top = 7  # the list redrew after our own scroll back to the top
+        for _ in range(3):
+            check()
+        self.assertEqual(win.seq, 0)
+        page.top = 8  # a real change, after two equal checks
+        check()
+        self.assertEqual(win.seq, 1)
+        self.assertEqual(page.installs, 2)  # on load, and again after the job
+
+    def test_an_unexpected_error_in_the_opening_read_fails_the_window(self):
+        self.next_error = RuntimeError("boom")
+        win = self.window()
+        win.join(5)
+        self.assertEqual((win.state, win.problem), ("off", "check"))
+        self.assertFalse(win.warming)
+        self.assertIsNone(win.kept)
+
+    def test_a_quick_read_that_fell_back_to_a_full_read_refreshes_the_kept_list(self):
+        win = self.ready(self.window())
+        self.clock.now += 5
+        self.next_stats = full_stats(fallback="top_missing")
+        self.quick(win, [{"name": "Mia", "handle": "@mia"}])
+        self.assertEqual(win.kept_at, self.clock())
+        self.assertEqual(win.kept_stats["fallback"], "top_missing")
+        self.assertEqual(win.jobs_since_kept, 0)
+
+    def test_a_reload_drops_the_kept_list(self):
+        win = self.ready(self.window())
+        self.assertIsNotNone(win.kept)
+        win.reload()
+        self.until(lambda: self.ctx.pages[0].installs == 2)  # the watch is back
+        self.assertIsNone(win.kept)
+        self.assertIsNone(win.kept_stats)
+        self.assertEqual(win.top_base, 0)
+
+    def test_a_failed_read_drops_the_kept_list(self):
+        win = self.ready(self.window())
+        self.ctx.pages[0].top = 1  # a request has to read
+        self.next_error = scan.ScanError("no chats")
+        with self.assertRaises(scan.ScanError):
+            self.full(win)
+        self.assertIsNone(win.kept)
+        self.assertIsNone(win.kept_stats)
+
+    def test_the_kept_list_holds_at_most_max_chats(self):
+        win = warm.WarmWindow("a", "/p/a")
+        many = [{"name": str(n)} for n in range(scan.MAX_CHATS + 5)]
+        win.keep(many, full_stats())
+        self.assertEqual(len(win.kept), scan.MAX_CHATS)
+
+
+class BareWindow(warm.WarmWindow):
+    """No thread and no browser: only the owner thread's idle check."""
+
+    def start(self):
+        self.state = "ready"
+        self.loaded_at = self.clock()
+        self._start_settle()  # as after a page load
+        self._page = FakePage(None)
+
+
+class TopSignalTests(unittest.TestCase):
+    PLUGGED = (True, 0.9)
+
+    def setUp(self):
+        self.clock = Clock()
+        self.made = []
+        self.pool = warm.WarmPool(
+            profile_dir=lambda key: f"/p/{key}",
+            is_busy=lambda: False,
+            make_window=self.make,
+            clock=self.clock,
+        )
+        patch = mock.patch.object(warm, "_log")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def make(self, key, path):
+        win = BareWindow(key, path)
+        win.clock = self.clock
+        self.made.append(win)
+        return win
+
+    def check(self, *windows):
+        """One idle check a tick later."""
+        self.clock.now += warm.TICK_S
+        for win in windows:
+            win.check_top(self.clock())
+
+    def started(self, power=PLUGGED):
+        """A beat, a window, and its settling checks (two equal counts)."""
+        self.pool.beat("a", power=power)
+        win = self.made[0]
+        self.check(win)
+        self.check(win)
+        return win
+
+    def test_a_list_change_raises_seq_on_plugged_in_power(self):
+        win = self.started()
+        self.assertTrue(win.top_allowed)
+        win._page.top = 2
+        self.check(win)
+        self.assertEqual(win.seq, 1)
+        self.assertEqual(self.pool.state()[0]["seq"], 1)
+        self.check(win)  # nothing new
+        self.assertEqual(win.seq, 1)
+
+    def test_no_seq_rise_on_battery_rules(self):
+        win = self.started(power=(False, 0.5))
+        self.assertFalse(win.top_allowed)
+        win._page.top = 2
+        self.check(win)
+        self.assertEqual(win.seq, 0)
+
+    def test_no_seq_rise_when_the_owner_left_the_site(self):
+        win = self.started()
+        self.clock.now += warm.ON_SITE_S + 1  # no beat for that long
+        self.pool.tick()
+        self.assertFalse(win.top_allowed)
+        win._page.top = 2
+        self.check(win)
+        self.assertEqual(win.seq, 0)
+        self.pool.beat("a", power=self.PLUGGED)  # back on the site
+        self.assertTrue(win.top_allowed)
+
+    def test_no_seq_rise_for_another_accounts_window(self):
+        self.pool.beat("a", power=self.PLUGGED, accounts=["a", "b"])
+        self.pool.tick()  # the gap starts
+        self.clock.now += warm.OPEN_GAP_S
+        self.pool.tick()
+        mine, other = self.made
+        self.assertEqual((mine.key, other.key), ("a", "b"))
+        self.check(mine, other)
+        self.check(mine, other)  # two equal counts end the settle
+        mine._page.top = other._page.top = 2
+        self.check(mine, other)
+        self.assertEqual((mine.seq, other.seq), (1, 0))
+        self.assertEqual([e["seq"] for e in self.pool.state()], [1, 0])
+
+    def test_two_equal_checks_end_the_settle(self):
+        win = self.started()
+        win._start_settle()  # a job just ended
+        for count in (1, 2, 2):  # a redraw, another one, then it holds
+            win._page.top = count
+            self.check(win)
+            self.assertEqual(win.seq, 0)
+        win._page.top = 3  # a real change, now that the list holds still
+        self.check(win)
+        self.assertEqual(win.seq, 1)
+
+    def test_a_full_request_after_a_signalled_change_reads_again(self):
+        win = self.started()
+        reads = []
+
+        def read_page(*args, **kwargs):
+            reads.append(1)
+            scan.LAST_STATS.clear()
+            scan.LAST_STATS.update(full_stats())
+            return [dict(c) for c in CHATS]
+
+        sel = types.SimpleNamespace(CHAT_ROW="row")
+        with (
+            mock.patch.object(scan, "read_page", side_effect=read_page),
+            mock.patch.object(sender, "scroll_to_top"),
+        ):
+            job = warm.read_job
+            job()(win._page, None, sel, lambda: False, {}, win)  # keeps the list
+            self.assertEqual(len(reads), 1)
+            win._page.top = 2  # a change, signalled to the site
+            self.check(win)
+            self.assertEqual(win.seq, 1)
+            self.clock.now += 60
+            job()(win._page, None, sel, lambda: False, {}, win)
+        self.assertEqual(len(reads), 2)  # not answered from the kept list
+
+    def test_seq_rises_at_most_once_per_30_seconds(self):
+        win = self.started()
+        win._page.top = 1
+        self.check(win)
+        self.assertEqual(win.seq, 1)
+        win._page.top = 2
+        self.check(win)
+        self.assertEqual(win.seq, 1)  # too soon
+        self.clock.now += warm.TOP_SIGNAL_MIN_S
+        self.check(win)
+        self.assertEqual(win.seq, 2)  # the change was not lost
+
+    def test_no_seq_rise_while_a_job_or_the_opening_read_runs(self):
+        win = self.started()
+        win._page.top = 4
+        for state, warming in (("busy", False), ("busy", True)):
+            win.state, win.warming = state, warming
+            self.check(win)
+        self.assertEqual(win.seq, 0)
+        win.state, win.warming = "ready", False
+        self.check(win)
+        self.assertEqual(win.seq, 1)
+
+    def test_the_check_runs_at_most_once_per_tick(self):
+        win = self.started()
+        win._page.top = 4
+        win.check_top(self.clock() + 1)  # less than TICK_S after the last check
+        self.assertEqual(win.seq, 0)
 
 
 if __name__ == "__main__":

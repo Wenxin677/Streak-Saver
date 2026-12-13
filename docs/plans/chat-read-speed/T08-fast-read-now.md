@@ -1,6 +1,6 @@
 # T08: Fast Read now in the warm window
 
-- Status: planned, not started
+- Status: built, PR pending
 - Depends on: T07 merged; uses T02 (`partial` import flag) and T03 (`known`/`quick` on `POST /scan`, `scan.quick_verdict`, `stats.partial`, the schedule in `autoread.js`) as their task files define them; idea 9, decision 6
 - Branch: `feat/fast-read-now`; one PR
 - Unverified against the real site: whether TikTok updates its top rows in place when a message arrives (the top refresh depends on it), and how a `MutationObserver` behaves in an off-screen window. Code defensively: a missed change only means the owner presses Read now.

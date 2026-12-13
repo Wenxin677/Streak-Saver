@@ -12,6 +12,7 @@ WarmUnavailable, and the caller runs the ordinary cold launch instead. Nothing
 here logs a profile key, a name, an address, a cookie or a token.
 """
 
+import contextlib
 import queue
 import threading
 import time
@@ -19,9 +20,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 try:
-    from laptop import scan
+    from laptop import scan, sender
 except ImportError:  # run as `python laptop/helper.py`
     import scan
+    import sender
 
 IDLE_PLUGGED_S = 600  # no heartbeat for this long: close the window
 IDLE_BATTERY_S = 180  # the same, on battery
@@ -40,11 +42,162 @@ CLOSE_GAP_S = 3  # between two closes of unwanted windows
 
 MAX_PROBLEMS = 8  # profiles remembered as signed out or broken
 
+KEPT_FULL_S = 120  # a full read this recent, untouched, answers a full request
+TOP_SIGNAL_MIN_S = 30  # at most one seq rise this often
+TOP_ROWS = 5  # the rows at the top of the list the watch looks at
+OPENING_READ_WAIT_S = 120  # a job queued behind the opening read may wait this long
+
 CLOSING_TEXT = "Nyro is closing the TikTok window. Try again in a minute."
+
+# Counts changes in the first TOP_ROWS rows of the chat list (or a row added or
+# removed). Called as page.evaluate(TOP_WATCH, [list css, row css, TOP_ROWS]).
+# One observer per page: a second call keeps it, unless the list element was
+# replaced. Returns false and does nothing without a list. The state lives in one
+# non-enumerable property of the page's window with a neutral name.
+TOP_WATCH = """([listCss, rowCss, top]) => {
+  const list = document.querySelector(listCss);
+  if (!list) { return false; }
+  let st = window.__lw;
+  if (!st) {
+    st = { n: 0, o: null, l: null };
+    Object.defineProperty(window, '__lw', {
+      value: st, enumerable: false, configurable: true,
+    });
+  }
+  if (st.o) {
+    if (st.l === list) { return true; }
+    st.o.disconnect();
+  }
+  const isRow = (node) =>
+    node.nodeType === 1 && (node.matches(rowCss) || !!node.querySelector(rowCss));
+  const observer = new MutationObserver((records) => {
+    const rows = Array.from(list.querySelectorAll(rowCss)).slice(0, top);
+    for (const record of records) {
+      const nodes = [...record.addedNodes, ...record.removedNodes];
+      if (record.type === 'childList' && nodes.some(isRow)) {
+        st.n += 1;
+        continue;
+      }
+      const at = record.target.nodeType === 1
+        ? record.target : record.target.parentElement;
+      const row = at ? at.closest(rowCss) : null;
+      if (row && rows.includes(row)) { st.n += 1; }
+    }
+  });
+  observer.observe(list, { childList: true, subtree: true, characterData: true });
+  st.o = observer;
+  st.l = list;
+  return true;
+}"""
+TOP_COUNT = "() => (window.__lw && window.__lw.n) || 0"
+
+# Held by every read that fills scan.LAST_STATS (the opening read, a warm read job,
+# a cold read), so one read's numbers are never cleared by another read.
+READ_GATE = threading.Lock()
 
 
 class WarmUnavailable(Exception):
     """No healthy window; the caller uses the cold path."""
+
+
+@contextlib.contextmanager
+def read_gate(should_stop):
+    """Hold READ_GATE; give up with a ScanError when a stop or close is asked."""
+    while not READ_GATE.acquire(timeout=1):
+        if should_stop():
+            raise scan.ScanError("Stopped from the Settings page.")
+    try:
+        yield
+    finally:
+        READ_GATE.release()
+
+
+def _copy_stats(stats):
+    out = dict(stats)
+    if isinstance(out.get("times"), dict):
+        out["times"] = dict(out["times"])
+    return out
+
+
+def _top_count(page):
+    """The page's change counter, or None when it cannot be read."""
+    try:
+        value = page.evaluate(TOP_COUNT)
+    except Exception:  # noqa: BLE001 - a dead page is found by the next job
+        return None
+    return value if type(value) is int else None
+
+
+def read_job(*, known=None, quick=False, found=None, say=None, stats_out=None):
+    """A job for WarmWindow.run that reads the chat list in the open page.
+
+    A full read (not quick) is answered from the window's kept list when that is
+    fresh; otherwise the page is read (T03's quick read when `quick`) and, when
+    the read went to the end, the result replaces the kept list. A quick read
+    that stopped early never replaces it. When `stats_out` is a dict, the read's
+    stats (a copy, taken while the read gate is held) are left in
+    stats_out["stats"]."""
+
+    def job(page, context, sel, should_stop, ids, window):
+        began = window.clock()
+        try:
+            if not quick and window.kept_is_fresh(_top_count(page)):
+                chats = [dict(c) for c in window.kept]
+                stats = _copy_stats(window.kept_stats or {})
+                word = "kept"
+            else:
+                chats, stats = _read(
+                    page, context, sel, should_stop, ids, known, quick, found, say
+                )
+                word = "quick" if stats.get("partial") else "full"
+                kept_now = stats.get("partial") is False
+                if kept_now:
+                    window.keep(chats, stats)
+                else:
+                    window.jobs_since_kept += 1
+                _to_top(page, sel)
+                window.top_base = _top_count(page) or 0
+                if kept_now:
+                    window.kept_count = window.top_base
+        except BaseException:
+            window.drop_kept()
+            raise
+        stats.setdefault("times", {})["launch_ms"] = 0  # no browser was launched
+        if stats_out is not None:
+            stats_out["stats"] = stats
+        _log(
+            f"Nyro read in the warm window: {word} in {round(window.clock() - began)} s"
+        )
+        return chats
+
+    job.counts_itself = True  # the window does not add its own job count
+    return job
+
+
+def _to_top(page, sel):
+    from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
+
+    try:
+        sender.scroll_to_top(page, sel)
+    except PlaywrightError as exc:
+        raise scan.ScanError(scan.WINDOW_CLOSED) from exc
+
+
+def _read(page, context, sel, should_stop, ids, known, quick, found, say):
+    with read_gate(should_stop):
+        _to_top(page, sel)
+        chats = scan.read_page(
+            page,
+            context,
+            sel,
+            should_stop,
+            say or (lambda phase: None),
+            ids=ids,
+            found=found,
+            known=known,
+            quick=quick,
+        )
+        return chats, _copy_stats(scan.LAST_STATS)
 
 
 def _log(text):
@@ -121,6 +274,21 @@ class WarmWindow:
         self.loaded_at = 0.0
         self.beat_at = 0.0
         self.pending = 0  # jobs queued or running; a power close waits for 0
+        self.clock = time.monotonic  # the owner thread's clock; tests replace it
+        self.warming = False  # the opening read is running (the state is busy)
+        self.seq = 0  # goes up when the top of the list changed (T08)
+        self.top_allowed = False  # set by the pool: may the top check run now
+        self.top_base = 0  # the change counter when the list was last seen
+        # The last full read, in memory only (never logged, never written)
+        self.kept = None
+        self.kept_at = 0.0
+        self.kept_stats = None
+        self.kept_count = None  # the change counter when the kept list was made
+        self.jobs_since_kept = 0
+        self._settle = False  # after a job: re-base silently until the count holds
+        self._settle_seen = None
+        self._checked_at = None
+        self._signalled_at = None
         self._lock = threading.Lock()
         self._queue = queue.Queue()
         self._thread = None
@@ -158,6 +326,8 @@ class WarmWindow:
             self._queue.put(item)
         try:
             item.started.wait(timeout)
+            if not item.started.is_set() and self.warming:
+                item.started.wait(OPENING_READ_WAIT_S)  # behind the opening read
             with item.lock:
                 if not item.started.is_set():
                     item.cancelled = True
@@ -293,18 +463,73 @@ class WarmWindow:
         now = time.monotonic()
         self.loaded_at = now
         self._opened_at = now
+        self._page_loaded(page, sel)
         with self._lock:
             if not self._reason:
-                self.state = "ready"
+                # the opening read comes first: busy, so never closed during it
+                self.state = "busy"
+                self.warming = True
         _log(f"Nyro warm window opened in {round(now - began)} s")
 
+    def _page_loaded(self, page, sel):
+        """A fresh page: no kept list, a new change counter, a new watch."""
+        self.drop_kept()
+        self.top_base = 0
+        self._start_settle()
+        self._install_watch(page, sel)
+
+    @staticmethod
+    def _install_watch(page, sel):
+        """Idempotent: keeps one observer, re-attaches if the list was replaced."""
+        try:
+            page.evaluate(TOP_WATCH, [sel.CHAT_LIST, sel.CHAT_ROW, TOP_ROWS])
+        except Exception:  # noqa: BLE001, S110 - without a watch only the owner's click reads
+            pass
+
+    def _start_settle(self):
+        self._settle = True
+        self._settle_seen = None
+
+    def _opening_read(self):
+        """The first job of a new window: read the whole list once and keep it.
+        Nothing is posted; a failure closes the window as a failing job would."""
+        crashed = True  # an unexpected error: _main fails the window
+        try:
+            if not self._reason:
+                job = read_job(say=self._say_login(self._context, self._sel))
+                job(
+                    self._page,
+                    self._context,
+                    self._sel,
+                    self._close_asked,
+                    self._collector.ids,
+                    self,
+                )
+            crashed = False
+        except scan.SignInNeeded:
+            crashed = False
+            if not self._reason:
+                self._fail("signin")
+        except scan.ScanError:
+            crashed = False
+            if not self._reason:
+                self._fail("check")
+        finally:
+            self._start_settle()
+            with self._lock:
+                self.warming = False
+                if not crashed:
+                    self.state = "closing" if self._reason else "ready"
+
     def _serve(self):
+        self._opening_read()
         while True:
             if self._reason:
                 return
             try:
                 item = self._queue.get(timeout=1)
             except queue.Empty:
+                self._idle_check()
                 continue
             if self._reason:
                 self._queue.put(item)  # drained once the window is off
@@ -315,14 +540,86 @@ class WarmWindow:
             if isinstance(item, _Job):
                 self._run_job(item)
 
+    # -- kept list and top check (owner thread) -------------------------------
+
+    def kept_is_fresh(self, count):
+        """True when a full request may be answered from the kept list: a recent,
+        untouched full read and a list that did not change (count is the page's
+        change counter, None when unreadable)."""
+        return (
+            self.kept is not None
+            and self.clock() - self.kept_at <= KEPT_FULL_S
+            and self.jobs_since_kept == 0
+            and count is not None
+            and count == self.kept_count
+        )
+
+    def keep(self, chats, stats):
+        self.kept = [dict(c) for c in chats[: scan.MAX_CHATS]]
+        self.kept_at = self.clock()
+        self.kept_stats = _copy_stats(stats)
+        self.kept_count = None  # read_job sets it once the job has scrolled back
+        self.jobs_since_kept = 0
+
+    def drop_kept(self):
+        self.kept = None
+        self.kept_stats = None
+        self.kept_count = None
+        self.jobs_since_kept = 0
+
+    def _idle_check(self):
+        try:
+            self.check_top(self.clock())
+        except Exception:  # noqa: BLE001, S110 - a dead page is found by the next job
+            pass
+
+    def check_top(self, now):
+        """Idle only: raise seq when the top of the list changed. No scrolling.
+
+        Runs at most once per TICK_S, only when the pool allows it. After any job
+        the checks only re-base the counter until two in a row agree, so the
+        list redrawing after our own scroll never signals."""
+        if self.state != "ready" or self.warming or not self._queue.empty():
+            return
+        if self._checked_at is not None and now - self._checked_at < TICK_S:
+            return
+        self._checked_at = now
+        if not self.top_allowed or self._page is None:
+            return
+        count = _top_count(self._page)
+        if count is None:
+            return
+        if self._settle:
+            # our own scrolling redraws the list for a while: re-base silently
+            # until two checks in a row read the same count
+            self.top_base = count
+            if count == self._settle_seen:
+                self._settle = False
+            self._settle_seen = count
+            return
+        if count == self.top_base:
+            return
+        if (
+            self._signalled_at is not None
+            and now - self._signalled_at < TOP_SIGNAL_MIN_S
+        ):
+            return  # the change is kept for the next check after the pause
+        self.top_base = count
+        self._signalled_at = now
+        self.seq += 1
+        self.jobs_since_kept += 1  # the kept list is out of date
+        _log("Nyro top of the list changed")
+
     def _reload(self):
         sel, page, context = self._sel, self._page, self._context
+        self.drop_kept()
         try:
             page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000)
             scan.wait_for_chats(
                 page, context, sel, self._close_asked, self._say_login(context, sel)
             )
             self.loaded_at = time.monotonic()
+            self._page_loaded(page, sel)
         except scan.SignInNeeded:
             self._fail("signin")
         except Exception:  # noqa: BLE001
@@ -387,6 +684,10 @@ class WarmWindow:
             item.error = exc
             self._fail("check")
         finally:
+            if not getattr(item.func, "counts_itself", False):
+                self.jobs_since_kept += 1  # a send: the kept list is no longer fresh
+            self._install_watch(self._page, self._sel)  # idempotent
+            self._start_settle()
             with self._lock:
                 self.state = "closing" if self._reason else "ready"
             item.done.set()
@@ -443,11 +744,11 @@ class WarmPool:
         with self._lock:
             self._reap()
             entries = [
-                {"profile": p, "state": w.state, "problem": w.problem}
+                {"profile": p, "state": w.state, "problem": w.problem, "seq": w.seq}
                 for p, w in self._windows.items()
             ]
             entries.extend(
-                {"profile": p, "state": "off", "problem": problem}
+                {"profile": p, "state": "off", "problem": problem, "seq": 0}
                 for p, problem in self._problems.items()
                 if p not in self._windows
             )
@@ -528,6 +829,7 @@ class WarmPool:
             for window in self._windows.values():
                 if window.state != "off":
                     window.beat_at = now
+            self._set_top_allowed(now)
         self.tick()
         return self.state(), policy
 
@@ -536,6 +838,7 @@ class WarmPool:
             self._reap()
             now = self._clock()
             policy = self._policy
+            self._set_top_allowed(now)
             self._note_open_done(now)
             for window in self._windows.values():
                 if window.state in ("ready", "opening"):
@@ -562,12 +865,27 @@ class WarmPool:
                 return
             self._open_next(now, wanted)
 
+    def _set_top_allowed(self, now):
+        """Tell each window whether its top check may run: the account in use,
+        on the site, with a policy that allows the top refresh. The owner threads
+        never read pool state."""
+        on_site = now - self._last_beat <= ON_SITE_S
+        for key, window in self._windows.items():
+            window.top_allowed = bool(
+                self._policy.top_refresh and key == self._active and on_site
+            )
+
+    @staticmethod
+    def _still_opening(window):
+        return window.state == "opening" or window.warming
+
     def _note_open_done(self, now):
-        """Start the gap when the window being opened is ready or gone."""
+        """Start the gap when the window being opened (and its opening read) is
+        ready or gone."""
         if self._opening is None:
             return
         window = self._windows.get(self._opening)
-        if window is None or window.state != "opening":
+        if window is None or not self._still_opening(window):
             self._opening = None
             self._gap_from = now
 
@@ -577,7 +895,7 @@ class WarmPool:
             return
         if len(self._windows) >= MAX_WARM_WINDOWS:
             return
-        if any(w.state == "opening" for w in self._windows.values()):
+        if any(self._still_opening(w) for w in self._windows.values()):
             return
         # one window after another, OPEN_GAP_S apart, also after a failed open
         # (a signed-out or captcha account must not be followed at once)
@@ -590,6 +908,7 @@ class WarmPool:
         window.beat_at = self._last_beat
         self._windows[profile] = window
         self._opening = profile
+        self._set_top_allowed(now)
         window.start()
 
     def start(self):
