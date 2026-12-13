@@ -278,7 +278,14 @@ class RunTests(CoreCase):
         self.assertEqual(last.status, 200)
         self.assertEqual(
             last.body,
-            {"dry_run": False, "ok": False, "sent": 2, "skipped": 1, "problem": ""},
+            {
+                "dry_run": False,
+                "ok": False,
+                "sent": 2,
+                "skipped": 1,
+                "problem": "",
+                "problem_kind": "",
+            },
         )
 
     def test_a_dry_run_is_passed_on(self):

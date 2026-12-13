@@ -846,6 +846,10 @@ def launch(pw, profile, background=False):
     raise ScanError(NO_BROWSER)
 
 
+class ChatsNotShown(ScanError):
+    """The chat list never showed."""
+
+
 def _signed_in(context, sel):
     return any(c.get("name") == sel.SESSION_COOKIE for c in context.cookies())
 
@@ -869,7 +873,7 @@ def wait_for_chats(page, context, sel, should_stop, say, wait=LOGIN_WAIT):
         ):
             page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded")
         _wait_a_second_for_a_row(page, sel)
-    raise ScanError("TikTok did not show your chats. Press Connect to try again.")
+    raise ChatsNotShown("TikTok did not show your chats. Press Connect to try again.")
 
 
 def _wait_a_second_for_a_row(page, sel):
