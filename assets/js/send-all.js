@@ -48,7 +48,15 @@
     if (!run) return true;
     if (run.account) return run.account === accountOf(b);
     if (typeof run.profile === "string") return run.profile === (b.dataset.profile || "");
-    return true;
+    // An older helper names no account: only the account in use is shown as sending
+    // (#autoread knows it; without it the first Send now button is the page's own).
+    var root = document.getElementById("autoread");
+    var active = root ? parseInt(root.dataset.account, 10) || 0 : accountOf(buttons()[0]);
+    return active === accountOf(b);
+  }
+  // Tells the other scripts (the account rows) that a run began, moved on or ended.
+  function changed(state) {
+    window.dispatchEvent(new CustomEvent("nyro:run-changed", { detail: { kind: "send", state: state } }));
   }
   function fillPercent() {
     return run && run.known && run.total ? Math.round((Math.min(run.done, run.total) / run.total) * 100) : 0;
@@ -107,6 +115,7 @@
     said = null;
     if (!on) { run = null; polling = false; misses = 0; saveRun(null); }
     paint();
+    changed(on ? "start" : "end");
   }
   function say(text, bad) { window.showToast(text, bad); }
   // The run nyroSendFor started is over: {ok, kind, sent, failed}.
@@ -345,7 +354,9 @@
     var problem = typeof last.problem === "string" ? last.problem : "";
     if (last.problem_kind === "signin" || last.problem_kind === "check") return last.problem_kind;
     if (!problem) return "";
-    if (/^stopped/i.test(problem)) return "stopped";
+    // Only the owner's own Stop is "stopped". Anything else with a problem text, such as
+    // "Stopped after 3 tries in a row failed", is TikTok's doing and pauses the list.
+    if (/^Stopped from the Settings page\.?$/i.test(problem.trim())) return "stopped";
     return "problem_kind" in last ? "error" : "check";
   }
 
@@ -380,6 +391,8 @@
       busy(false);
       relabel();
       var kind = kindOf(last);
+      // A stop this page asked for because the run took too long is not the owner's Stop.
+      if (kind === "stopped" && box && box.stopped) kind = "check";
       endRun({ ok: kind === "", kind: kind, sent: sent, failed: failed });
       if (!box) return; // another tab's run: nothing to announce here
       if (last.problem && !sent) say(last.problem, true);
@@ -428,6 +441,7 @@
           misses = 0;
           progress(res.data.progress);
           paint();
+          changed("progress");
           poll(box, tok);
           return;
         }
@@ -454,6 +468,7 @@
       working = true;
       run = { account: box.account || 0, total: box.count, done: 0, known: false };
       paint();
+      changed("start");
       poll(box, tok);
       return;
     }
@@ -467,6 +482,7 @@
         run = { account: box ? box.account || 0 : 0, profile: busyProfile, total: box ? box.count : 0, done: 0, known: false };
         progress(data.progress);
         paint();
+        changed("start");
         poll(box, tok); // a pending box (this tab's own start) is still recorded
       } else {
         if (box) saveRun(null); // the start that left this box never reached the helper
@@ -539,11 +555,13 @@
   window.nyroSendFor = function (opts) {
     var account = parseInt(opts && opts.account, 10) || 0;
     var list = opts && Array.isArray(opts.handles) ? opts.handles.filter(function (h) { return typeof h === "string"; }) : [];
-    var first = buttons()[0]; // helper address, send-log address and token come from the page
+    // The helper address, send-log address and token come from #autoread, which every
+    // page has; the Send now button is only a fallback (a page may not draw one).
+    var first = buttons()[0];
     var root = document.getElementById("autoread");
-    var base = (first && first.dataset.helper) || (root && root.dataset.url) || "";
-    var sends = first ? first.dataset.sends : "";
-    var csrf = (first && first.dataset.csrf) || (root && root.dataset.csrf) || "";
+    var base = (root && root.dataset.url) || (first && first.dataset.helper) || "";
+    var sends = (root && root.dataset.sends) || (first && first.dataset.sends) || "";
+    var csrf = (root && root.dataset.csrf) || (first && first.dataset.csrf) || "";
     if (!account || !list.length || !base || !sends) return Promise.resolve({ ok: false, kind: "error", sent: 0, failed: 0 });
     return startRun({
       base: base,

@@ -5,6 +5,7 @@ network is replaced; nothing leaves the page). Time is a fake clock where polls
 run."""
 
 import json
+from contextlib import suppress
 from pathlib import Path
 from unittest import SkipTest
 
@@ -26,10 +27,24 @@ def chromium(pw):
 # ---- the switch -------------------------------------------------------------
 
 
-def switch_page(who):
+def switch_page(who, pk=1, seg=False):
+    """A page as the site draws it: the frame (tabs, #autoread, the live region) and
+    #main with the account in use (a row in the Accounts box, or a Streaks tab)."""
+    if seg:
+        current = (
+            '<nav class="acct-seg"><button type="button" aria-current="true" '
+            f'aria-disabled="true">{who}</button></nav>'
+        )
+    else:
+        current = (
+            f'<ul><li data-account-row="{pk}">'
+            f'<div aria-current="true">{who}</div></li></ul>'
+        )
     return f"""<!doctype html><html><body>
+<nav class="tabs" data-tabs><a href="/inbox/" data-section="inbox">Streaks</a></nav>
 <div id="autoread" hidden data-linked="1" data-account="1" data-profile="p1"></div>
-<main id="main" data-section="home"><p id="who">{who}</p>
+<p aria-live="polite" data-run-all-live></p>
+<main id="main" data-section="home"><p id="who">{who}</p>{current}
 <button type="button" id="sw" hx-post="/inbox/accounts/2/switch/"
         hx-vals='{{"inline": "1"}}' hx-swap="none">Use two</button></main>
 </body></html>"""
@@ -40,7 +55,7 @@ TRIGGER = {
 }
 
 
-def switch(then, *, refetch="ok"):
+def switch(then, *, refetch="ok", seg=False):
     """Open account one, press the inline switch to account two, then return
     `then(page, loads)`. `refetch` is what the page fetch after the switch gets."""
     from playwright.sync_api import sync_playwright
@@ -59,7 +74,10 @@ def switch(then, *, refetch="ok"):
             elif refetch == "null":
                 route.fulfill(status=500, body="down")
             else:
-                route.fulfill(content_type="text/html", body=switch_page("Account two"))
+                route.fulfill(
+                    content_type="text/html",
+                    body=switch_page("Account two", 2, seg),
+                )
         else:
             loads.append(1)
             route.fulfill(content_type="text/html", body=switch_page("Account one"))
@@ -109,6 +127,109 @@ class AccountSwitchTests(SimpleTestCase):
         self.assertEqual(changed, [2])
         self.assertEqual(marker, 1)  # the page was not reloaded
         self.assertEqual(len(loads), 1)
+
+    def test_focus_moves_to_the_account_in_use_and_it_is_announced_once(self):
+        def go(page, loads):
+            page.focus("#sw")
+            page.keyboard.press("Enter")
+            page.wait_for_function(
+                "document.activeElement.getAttribute('aria-current') === 'true'"
+            )
+            return page.evaluate(
+                """() => ({
+                  tag: document.activeElement.tagName,
+                  tabindex: document.activeElement.getAttribute("tabindex"),
+                  inRow: !!document.activeElement.closest("[data-account-row]"),
+                  said: document.querySelector("[data-run-all-live]").textContent,
+                })"""
+            )
+
+        got = switch(go)
+        self.assertEqual(got["tag"], "DIV")
+        self.assertEqual(got["tabindex"], "-1")
+        self.assertTrue(got["inRow"])
+        self.assertEqual(got["said"], "Now using Two")
+
+    def test_on_the_streaks_page_focus_goes_to_the_account_tab_in_use(self):
+        def go(page, loads):
+            page.click("#sw")
+            page.wait_for_function(
+                "document.activeElement.getAttribute('aria-current') === 'true'"
+            )
+            return page.evaluate(
+                """() => ({
+                  inSeg: !!document.activeElement.closest(".acct-seg"),
+                  tabindex: document.activeElement.getAttribute("tabindex"),
+                  text: document.activeElement.textContent,
+                  said: document.querySelector("[data-run-all-live]").textContent,
+                })"""
+            )
+
+        got = switch(go, seg=True)
+        self.assertTrue(got["inSeg"])
+        self.assertEqual(got["tabindex"], "-1")
+        self.assertEqual(got["text"], "Account two")
+        self.assertEqual(got["said"], "Now using Two")
+
+    def test_a_tab_click_still_on_its_way_is_not_undone_by_a_switch(self):
+        from playwright.sync_api import sync_playwright
+
+        held = []
+        state = {"switched": False}
+
+        def inbox_page(who):
+            return switch_page(who).replace(
+                'data-section="home"', 'data-section="inbox"'
+            )
+
+        def site(route):
+            request = route.request
+            if request.method == "POST":
+                state["switched"] = True
+                route.fulfill(
+                    status=200, headers={"HX-Trigger": json.dumps(TRIGGER)}, body=""
+                )
+            elif request.headers.get("hx-request"):
+                if request.url.endswith("/inbox/") and not state["switched"]:
+                    held.append(route)  # the tab's page: held back
+                elif request.url.endswith("/inbox/"):
+                    route.fulfill(
+                        content_type="text/html", body=inbox_page("Inbox of two")
+                    )
+                else:
+                    route.fulfill(
+                        content_type="text/html", body=switch_page("Dashboard of two")
+                    )
+            else:
+                route.fulfill(content_type="text/html", body=switch_page("Dashboard"))
+
+        with sync_playwright() as pw:
+            browser = chromium(pw)
+            try:
+                page = browser.new_page()
+                page.route("http://site.test/**", site)
+                page.goto("http://site.test/", wait_until="load")
+                for name in ("htmx.min.js", "nav.js", "account-switch.js"):
+                    page.add_script_tag(path=str(JS / name))
+                page.click(".tabs a")  # the Streaks tab: its page is on the way
+                page.wait_for_timeout(200)
+                self.assertEqual(len(held), 1)
+                page.click("#sw")  # a switch in the meantime
+                page.wait_for_function(
+                    "document.querySelector('#who').textContent === 'Inbox of two'"
+                )
+                # The tab's first, older answer arrives late: it must change nothing.
+                with suppress(Exception):  # the request was already given up
+                    held[0].fulfill(
+                        content_type="text/html", body=inbox_page("Inbox of one")
+                    )
+                page.wait_for_timeout(300)
+                got = page.evaluate(
+                    "[document.querySelector('#who').textContent, location.pathname]"
+                )
+            finally:
+                browser.close()
+        self.assertEqual(got, ["Inbox of two", "/inbox/"])
 
     def test_a_failed_inline_switch_reloads(self):
         def reloads(page, loads):
@@ -286,6 +407,87 @@ class ReadForTests(SimpleTestCase):
         self.assertEqual(result, {"ok": False, "kind": "signin"})
         self.assertEqual(len(stops), 1)
 
+    def test_a_failed_read_that_says_stopped_is_a_problem_unless_the_owner_stopped_it(
+        self,
+    ):
+        from playwright.sync_api import sync_playwright
+
+        def kind_of(problem, **extra):
+            def go(page):
+                page.add_script_tag(path=str(JS / "autoread.js"))
+                page.evaluate(
+                    "window.nyroReadFor({account: 2, profile: 'p2'})"
+                    ".then((r) => { window.result = r; })"
+                )
+                tick(page, 2)
+                return page.evaluate("window.result")
+
+            scan = {"running": False, "phase": "error", "chats": [], "problem": problem}
+            scan.update(extra)
+            with sync_playwright() as pw:
+                return started(pw, READ_FAKE, READ_PAGE, read_cfg(scan=scan), go)
+
+        owner = "Stopped from the Settings page."
+        tries = "Stopped after 3 tries in a row failed. Look at the TikTok window."
+        self.assertEqual(
+            kind_of(owner, problem_kind=""), {"ok": False, "kind": "stopped"}
+        )
+        self.assertEqual(kind_of(owner), {"ok": False, "kind": "stopped"})
+        # TikTok's failure, not the owner: the list pauses, with or without a kind.
+        self.assertEqual(
+            kind_of(tries, problem_kind=""), {"ok": False, "kind": "check"}
+        )
+        self.assertEqual(kind_of(tries), {"ok": False, "kind": "check"})
+
+    def test_a_read_going_for_another_account_is_taken_over_as_that_account(self):
+        from playwright.sync_api import sync_playwright
+
+        page_body = READ_PAGE + (
+            '<script id="nyro-accounts" type="application/json">'
+            '[{"account": 1, "profile": "p1", "label": "One"},'
+            ' {"account": 2, "profile": "p2", "label": "Two"}]</script>'
+        )
+        running = {"running": True, "phase": "reading", "found": 3}
+
+        def scan_calls(profile):
+            status = dict(
+                IDLE, scanning=True, busy={"kind": "read", "profile": profile}
+            )
+
+            def go(page):
+                page.add_script_tag(path=str(JS / "autoread.js"))
+                tick(page, 1)
+                return (
+                    page.evaluate(
+                        "document.querySelector('[data-read-progress]').hidden"
+                    ),
+                    len(
+                        [
+                            c
+                            for c in page.evaluate("window.calls")
+                            if c["url"].endswith("/scan") and c["method"] == "GET"
+                        ]
+                    ),
+                )
+
+            with sync_playwright() as pw:
+                return started(
+                    pw,
+                    READ_FAKE,
+                    page_body,
+                    read_cfg(status=status, scan=running),
+                    go,
+                )
+
+        # Account 2 is read: this page (account 1) follows it, and draws no panel.
+        hidden, polls = scan_calls("p2")
+        self.assertTrue(hidden)
+        self.assertGreaterEqual(polls, 2)
+        # A profile that is no account of this page: it is not taken over at all.
+        hidden, polls = scan_calls("p9")
+        self.assertTrue(hidden)
+        self.assertEqual(polls, 1)
+
     def test_a_409_at_read_start_resolves_busy(self):
         from playwright.sync_api import sync_playwright
 
@@ -327,11 +529,15 @@ SEND_FAKE = """
   window.fetch = (url, opts) => {
     opts = opts || {};
     const method = opts.method || "GET";
-    window.calls.push({ method, url, body: opts.body || null });
+    window.calls.push({ method, url, body: opts.body || null,
+                        headers: opts.headers || {} });
     let status = 200, data = {};
     if (url.startsWith("http://127.0.0.1")) {
       const path = url.replace("http://127.0.0.1:18765", "");
       if (path === "/run") status = cfg.runStatus;
+      else if (path === "/stop") {
+        if (cfg.afterStop) window.statuses = [cfg.afterStop];
+      }
       else if (path === "/status") {
         const list = window.statuses;
         data = list.length > 1 ? list.shift() : list[0];
@@ -536,3 +742,139 @@ class SendForTests(SimpleTestCase):
             during, after = started(pw, SEND_FAKE, SEND_PAGE, cfg, go)
         self.assertEqual(during, ["Nyro is busy", True])
         self.assertEqual(after, ["Send now", False])
+
+    def test_only_the_owners_own_stop_is_stopped(self):
+        from playwright.sync_api import sync_playwright
+
+        owner = "Stopped from the Settings page."
+        tries = "Stopped after 3 tries in a row failed. Look at the TikTok window."
+        for problem, kind_key, want in (
+            (owner, "", "stopped"),
+            (owner, None, "stopped"),
+            (tries, "", "error"),  # a failure on TikTok's side: the list pauses
+            (tries, None, "check"),  # an older helper: any other text is "check"
+        ):
+            last = {"ok": False, "problem": problem}
+            if kind_key is not None:
+                last["problem_kind"] = kind_key
+            with sync_playwright() as pw:
+                got = send_for(pw, send_cfg({"running": False, "last": last}))
+            self.assertEqual(got["result"]["kind"], want, (problem, kind_key))
+
+    def test_a_run_stopped_by_the_page_for_taking_too_long_is_not_the_owners_stop(self):
+        from playwright.sync_api import sync_playwright
+
+        def go(page):
+            page.add_script_tag(path=str(JS / "send-all.js"))
+            page.evaluate(
+                "(o) => { window.nyroSendFor(o).then((r) => { window.result = r; }); }",
+                {"account": 2, "profile": "p2", "handles": ["a"]},
+            )
+            for _ in range(60):  # past the 80 seconds one chat is given
+                tick(page, 1)
+                if page.evaluate("window.result"):
+                    break
+            return page.evaluate("window.result"), posts(page, "/stop")
+
+        # The first two answers are the look at load and the version check.
+        cfg = send_cfg({"running": False}, {"running": False}, RUNNING)
+        # Once the page has asked the helper to stop, the helper reports the stop.
+        cfg["afterStop"] = {
+            "version": 36,
+            "running": False,
+            "last": {
+                "ok": False,
+                "problem": "Stopped from the Settings page.",
+                "problem_kind": "",
+            },
+        }
+        with sync_playwright() as pw:
+            result, stops = started(pw, SEND_FAKE, SEND_PAGE, cfg, go)
+        self.assertEqual(len(stops), 1)
+        self.assertEqual(result["kind"], "check")
+
+    def test_a_page_without_a_send_now_button_can_still_send_for_an_account(self):
+        from playwright.sync_api import sync_playwright
+
+        # An account that is not linked, or the Streaks tab of one: the page frame
+        # holds the addresses and the token; there is no [data-send-all] at all.
+        bare = (
+            '<div id="autoread" hidden data-account="4" data-profile="d" '
+            'data-linked="" data-url="http://127.0.0.1:18765" '
+            'data-sends="/inbox/sends/" data-csrf="tok-frame"></div>'
+        )
+
+        def go(page):
+            page.add_script_tag(path=str(JS / "send-all.js"))
+            page.evaluate(
+                "(o) => window.nyroSendFor(o).then((r) => window.result = r)",
+                {"account": 2, "profile": "p2", "handles": ["a", "b"]},
+            )
+            tick(page, 3)
+            sends = [
+                c
+                for c in page.evaluate("window.calls")
+                if c["url"].endswith("/inbox/sends/")
+            ]
+            return page.evaluate("window.result"), posts(page, "/run"), sends
+
+        cfg = send_cfg({"running": False, "last": OK_LAST})
+        with sync_playwright() as pw:
+            result, runs, logs = started(pw, SEND_FAKE, bare, cfg, go)
+        self.assertEqual(result["kind"], "")
+        self.assertEqual(runs[0]["profile"], "p2")
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0]["headers"]["X-CSRFToken"], "tok-frame")
+        self.assertEqual(json.loads(logs[0]["body"])["account"], 2)
+
+    def test_the_rows_hear_when_a_send_begins_moves_on_and_ends(self):
+        from playwright.sync_api import sync_playwright
+
+        def go(page):
+            page.add_script_tag(path=str(JS / "send-all.js"))
+            page.evaluate(
+                """() => {
+                  window.events = [];
+                  window.addEventListener("nyro:run-changed",
+                    (e) => window.events.push(e.detail.kind + ":" + e.detail.state));
+                  window.nyroSendFor({account: 2, profile: "p2", handles: ["a", "b"]});
+                }"""
+            )
+            tick(page, 4)
+            return page.evaluate("window.events")
+
+        cfg = send_cfg(
+            {"running": False},  # the look at load
+            {"running": False},  # the version check before a second account's run
+            RUNNING,
+            {"running": False, "last": OK_LAST},
+        )
+        with sync_playwright() as pw:
+            events = started(pw, SEND_FAKE, SEND_PAGE, cfg, go)
+        self.assertEqual(events[0], "send:start")
+        self.assertIn("send:progress", events)
+        self.assertEqual(events[-1], "send:end")
+
+    def test_with_an_older_helper_only_the_account_in_use_shows_as_sending(self):
+        from playwright.sync_api import sync_playwright
+
+        old = {"running": True, "progress": {"done": 1, "total": 4}}  # no busy key
+
+        def button_words(active):
+            body = (
+                f'<div id="autoread" hidden data-account="{active}"></div>' + SEND_PAGE
+            )
+
+            def go(page):
+                page.add_script_tag(path=str(JS / "send-all.js"))
+                page.wait_for_timeout(150)
+                return page.evaluate(
+                    "document.querySelector('[data-send-all]').textContent"
+                )
+
+            with sync_playwright() as pw:
+                return started(pw, SEND_FAKE, body, send_cfg(old), go)
+
+        # The page's Send now button is account 1's.
+        self.assertEqual(button_words(1), "Sending 1 of 4")
+        self.assertEqual(button_words(2), "Nyro is busy")

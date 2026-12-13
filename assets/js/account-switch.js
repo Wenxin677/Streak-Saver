@@ -2,14 +2,16 @@
 // the switch with an HX-Trigger event, nyro:account, holding the account, its
 // browser folder on the laptop, whether it is linked, and its label. This script
 // then moves the new account into #autoread (which the other scripts read when
-// they act), tells them with nyro:account-changed, and puts the page the owner is
-// on back in place of #main. Anything that goes wrong loads the page the usual
-// way, which is what the switch did before. A run of a list (run-all.js) goes on
-// across a switch: nothing here stops it.
+// they act), tells them with nyro:account-changed, and asks nav.js to show the page
+// the owner is on again (nav.js swaps #main, and keeps one navigation at a time, so a
+// tab click and a switch cannot put an old page in place of a new one). Anything that
+// goes wrong loads the page the usual way, which is what the switch did before. A run
+// of a list (run-all.js) goes on across a switch: nothing here stops it.
+// Once the new page is in place, focus moves to the account now in use and the
+// change is announced once, so keyboard and screen reader users are not left on a
+// button that is gone.
 (function () {
   "use strict";
-  var current = 0; // the newest switch; an older page is dropped
-  var fetching = null; // AbortController of the page being fetched
 
   function reload() {
     window.location.reload();
@@ -25,30 +27,33 @@
     return true;
   }
 
+  // The account in use: its row in the Accounts box, or its tab on the Streaks page.
+  function focusInUse() {
+    var item = document.querySelector('[data-account-row] [aria-current], .acct-seg [aria-current="true"]') ||
+      document.getElementById("main");
+    if (!item) return;
+    if (!item.hasAttribute("tabindex")) item.setAttribute("tabindex", "-1");
+    item.focus();
+  }
+
+  function announce(label) {
+    var live = document.querySelector("[data-run-all-live]");
+    if (live) live.textContent = "Now using " + (label || "the other account");
+  }
+
   document.addEventListener("nyro:account", function (event) {
     var detail = event.detail;
     if (!detail || typeof detail !== "object" || !(parseInt(detail.account, 10) > 0)) { reload(); return; }
-    current += 1;
-    var id = current;
-    if (fetching) fetching.abort();
-    fetching = null;
+    var label = typeof detail.label === "string" ? detail.label : "";
     try {
       var nav = window.streakNav;
-      if (!window.htmx || !nav || typeof nav.fetchPage !== "function" || typeof nav.swapMain !== "function" || !apply(detail)) {
+      if (!window.htmx || !nav || typeof nav.refresh !== "function" || !apply(detail)) {
         reload();
         return;
       }
-      var control = new AbortController();
-      fetching = control;
-      nav.fetchPage(window.location.href, control.signal).then(function (html) {
-        if (id !== current) return;
-        fetching = null;
-        if (typeof html !== "string" || !/\bid=["']main["']/.test(html)) { reload(); return; }
-        nav.swapMain(html);
-      }).catch(function (error) {
-        if (id !== current || (error && error.name === "AbortError")) return;
-        fetching = null;
-        reload();
+      nav.refresh(function () {
+        focusInUse();
+        announce(label);
       });
     } catch (error) {
       reload();

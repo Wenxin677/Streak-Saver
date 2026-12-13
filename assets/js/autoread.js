@@ -136,6 +136,11 @@
   // {ok, kind} when the read has ended; the panel shows it only on its own account.
   var job = null;
 
+  // Tells the other scripts (the account rows) that a read began, moved on or ended.
+  function changed(state) {
+    window.dispatchEvent(new CustomEvent("nyro:run-changed", { detail: { kind: "read", state: state } }));
+  }
+
   function paintRead() {
     // The dashboard's Read now button waits while a read is going.
     document.querySelectorAll("[data-read-now]").forEach(function (b) { b.disabled = busyRead || !!reading; });
@@ -199,6 +204,7 @@
     misses = 0;
     grace = -1;
     paintRead();
+    changed("end");
     if (ended && ended.done) ended.done({ ok: !kind, kind: kind || "" });
   }
 
@@ -288,7 +294,9 @@
     if (d.problem_kind === "signin") return "signin";
     if (d.problem_kind === "check") return "check";
     var problem = text(d.problem, 300);
-    if (/^stopped/i.test(problem)) return "stopped";
+    // Only the owner's own Stop is "stopped"; any other text, even one that starts with
+    // "Stopped" (such as "Stopped after 3 tries in a row failed"), is a problem to check.
+    if (/^Stopped from the Settings page\.?$/i.test(problem.trim())) return "stopped";
     if (problem) return "check";
     // Nothing read and nothing said: another page imports it, or it was cut short.
     return d.chats && d.chats.length ? "" : "check";
@@ -327,6 +335,7 @@
           }
           reading = { phase: text(d.phase, 20), found: count(d.found), saving: false };
           paintRead();
+          changed("progress");
           poll();
           return;
         }
@@ -335,6 +344,25 @@
         endRead(readKind(d)); // an error, nothing read, or a read someone else imports
       }, miss);
     }, 2000);
+  }
+
+  // The linked account that has this profile folder on the laptop, or null.
+  function accountOfProfile(profile) {
+    if (profile === PROFILE()) return { account: ACCOUNT(), profile: profile };
+    var list = [];
+    try { list = JSON.parse(document.getElementById("nyro-accounts").textContent); } catch (e) { list = []; }
+    var found = Array.isArray(list) ? list.filter(function (a) {
+      return a && a.profile === profile && typeof a.account === "number";
+    })[0] : null;
+    return found ? { account: found.account, profile: found.profile } : null;
+  }
+  // Whose read is going on the helper. The helper names it (busy.profile): that account,
+  // or none (do not take it over) when the profile is not one of this page's. An older
+  // helper has no busy key and cannot say: the read is taken to be the account on screen,
+  // as it was before the helper could tell.
+  function runningRead(s) {
+    if (!("busy" in s)) return { account: ACCOUNT(), profile: PROFILE() };
+    return s.busy && typeof s.busy.profile === "string" ? accountOfProfile(s.busy.profile) : null;
   }
 
   // A read already going (or finished while the page was away) when this page
@@ -349,12 +377,16 @@
       if (res.status !== 200 || !d) return false;
       if (d.running) {
         if (polling || busyRead) return true;
+        var who = runningRead(s);
+        if (!who) return false;
+        var mine = who.account === account ? rec : pendingRun(who.account);
         busyRead = true;
-        ownRead = unsaved(rec, account);
-        job = { account: account, profile: PROFILE(), done: null };
-        deadline = (rec ? rec.startedAt : Date.now()) + 4 * 60 * 1000;
+        ownRead = unsaved(mine, who.account);
+        job = { account: who.account, profile: who.profile, done: null };
+        deadline = (mine ? mine.startedAt : Date.now()) + 4 * 60 * 1000;
         reading = { phase: text(d.phase, 20), found: count(d.found), saving: false };
         paintRead();
+        changed("start");
         poll();
         return true;
       }
@@ -412,6 +444,7 @@
       put(RUN, JSON.stringify({ account: account, startedAt: Date.now() }));
       reading = { phase: "opening", found: 0, saving: false };
       paintRead();
+      changed("start");
       poll();
       return { started: true, finished: finished };
     });

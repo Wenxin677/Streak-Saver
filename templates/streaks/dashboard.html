@@ -15,11 +15,11 @@
         <span class="pet-zzz" aria-hidden="true">z</span><span class="pet-zzz" aria-hidden="true">z</span>
         <canvas role="img" aria-label="Nyro, your streak keeper, in its cozy home. When awake, click it to pet it, drag it around, or tap an object."></canvas>
         <span class="pet-fallback" aria-hidden="true"><svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg></span>
-      </div>
-      <div class="pet-acts" role="group" aria-label="Play with Nyro">
-        <button type="button" data-pet-act="wave"{% if pet_locked %} disabled aria-disabled="true"{% endif %} aria-label="Make Nyro wave" title="Wave"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wave"/></svg></button>
-        <button type="button" data-pet-act="spin"{% if pet_locked %} disabled aria-disabled="true"{% endif %} aria-label="Spin Nyro" title="Spin"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-spin"/></svg></button>
-        <button type="button" data-pet-act="cheer"{% if pet_locked %} disabled aria-disabled="true"{% endif %} aria-label="Make Nyro cheer" title="Cheer"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cheer"/></svg></button>
+        <div class="pet-acts" role="group" aria-label="Play with Nyro">
+          <button type="button" data-pet-act="wave"{% if pet_locked %} disabled aria-disabled="true"{% endif %} aria-label="Make Nyro wave" title="Wave"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wave"/></svg></button>
+          <button type="button" data-pet-act="spin"{% if pet_locked %} disabled aria-disabled="true"{% endif %} aria-label="Spin Nyro" title="Spin"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-spin"/></svg></button>
+          <button type="button" data-pet-act="cheer"{% if pet_locked %} disabled aria-disabled="true"{% endif %} aria-label="Make Nyro cheer" title="Cheer"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cheer"/></svg></button>
+        </div>
       </div>
       <p class="stage-hint" aria-hidden="true">{% if pet_locked %}Nyro is asleep. Finish today's streaks to play.{% else %}Drag to carry Nyro &middot; tap the room to send it there &middot; stroke to pet{% endif %}</p>
       <div class="stage-foot">
@@ -42,13 +42,14 @@
           <a href="{% url 'inbox:inbox' %}" class="btn lg line">See your streaks</a>
           {% if accounts|length >= 2 %}
           <div class="run-all" data-run-all>
-            <fieldset class="run-pick"><legend>Send all to</legend>{% for a in accounts %}{% if a.linked %}<span class="run-pick-item"><input type="checkbox" id="run-pick-{{ a.pk }}" data-run-all-pick value="{{ a.pk }}" data-profile="{{ a.profile }}" checked><label for="run-pick-{{ a.pk }}">{{ a.label }}</label></span>{% endif %}{% endfor %}</fieldset>
+            <fieldset class="run-pick" aria-describedby="run-all-help"><legend>Send all to</legend>{% for a in accounts %}{% if a.linked %}<span class="run-pick-item" title="{{ a.label }}"><input type="checkbox" id="run-pick-{{ a.pk }}" data-run-all-pick value="{{ a.pk }}" data-profile="{{ a.profile }}" checked><label for="run-pick-{{ a.pk }}">{{ a.label }}</label></span>{% endif %}{% endfor %}</fieldset>
             <div class="run-all-btns">
-              <button type="button" class="btn lg line" data-send-all-accounts data-send-list="{% url 'streaks:send_list' 0 %}">Send all</button>
+              <button type="button" class="btn lg line" data-send-all-accounts>Send all</button>
               <button type="button" class="btn lg line" data-read-all-accounts>Read all</button>
-              <button type="button" class="btn lg line" data-run-all-resume hidden>Resume</button>
+              <button type="button" class="btn lg" data-run-all-resume hidden>Resume</button>
             </div>
-            <p class="help run-all-status" data-run-all-status hidden></p>
+            <p class="help run-all-status" data-run-all-status hidden><span data-run-all-status-text></span> <a href="{% url 'inbox:connection' %}" class="run-all-signin" data-run-all-signin hidden>Sign in</a></p>
+            <p class="help run-all-help" id="run-all-help">Send all sends to the ticked accounts. Read all reads every linked account, ticked or not.</p>
           </div>
           {% endif %}
         </div>

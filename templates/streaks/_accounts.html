@@ -5,15 +5,15 @@
     {% for a in accounts %}
       <li class="acct-row{% if a.pk == account.pk %} in-use{% endif %}" data-account-row="{{ a.pk }}" data-profile="{{ a.profile }}" data-linked="{{ a.linked|yesno:'1,' }}">
         {% if a.pk == account.pk %}
-          <div class="acct-main" aria-current="true">
+          <div class="acct-main" aria-current="true" tabindex="-1">
             <span class="avatar sm" aria-hidden="true">{{ a.label|first|upper }}</span>
-            <span class="acct-text"><span class="acct-label">{{ a.label }}</span><span class="acct-use">In use</span><span class="acct-state" id="acct-status-{{ a.pk }}" data-account-status>{% if a.linked %}Ready{% else %}Not connected{% endif %}</span></span>
+            <span class="acct-text"><span class="acct-label" title="{{ a.label }}">{{ a.label }}</span><span class="acct-use">In use</span><span class="acct-state" id="acct-status-{{ a.pk }}" data-account-status>{% if a.linked %}Ready{% else %}Not connected{% endif %}</span></span>
             <svg class="acct-ring" data-account-ring viewBox="0 0 36 36" aria-hidden="true"><circle class="acct-ring-track" cx="18" cy="18" r="15" /><circle class="acct-ring-bar" cx="18" cy="18" r="15" pathLength="100" /></svg>
           </div>
         {% else %}
           <form method="post" action="{% url 'inbox:account_switch' a.pk %}" hx-post="{% url 'inbox:account_switch' a.pk %}" hx-vals='{"inline": "1"}' hx-swap="none">{% csrf_token %}<button type="submit" class="acct-main acct-switch" aria-label="Use {{ a.label }}" aria-describedby="acct-status-{{ a.pk }}">
             <span class="avatar sm" aria-hidden="true">{{ a.label|first|upper }}</span>
-            <span class="acct-text"><span class="acct-label">{{ a.label }}</span><span class="acct-state" id="acct-status-{{ a.pk }}" data-account-status>{% if a.linked %}Ready{% else %}Not connected{% endif %}</span></span>
+            <span class="acct-text"><span class="acct-label" title="{{ a.label }}">{{ a.label }}</span><span class="acct-state" id="acct-status-{{ a.pk }}" data-account-status>{% if a.linked %}Ready{% else %}Not connected{% endif %}</span></span>
             <svg class="acct-ring" data-account-ring viewBox="0 0 36 36" aria-hidden="true"><circle class="acct-ring-track" cx="18" cy="18" r="15" /><circle class="acct-ring-bar" cx="18" cy="18" r="15" pathLength="100" /></svg>
           </button></form>
         {% endif %}
@@ -23,6 +23,5 @@
   {% if accounts|length < max_accounts %}
     <form method="post" action="{% url 'inbox:account_add' %}" class="acct-add" data-card-add>{% csrf_token %}<button type="submit" class="btn line" aria-label="Add account"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add account</span></button></form>
   {% endif %}
-  <p class="sr-only" aria-live="polite" data-run-all-live></p>
 </section>
 {% endif %}
