@@ -1,5 +1,5 @@
-"""A hidden TikTok window kept open for one account, so a read or a send skips
-the browser launch.
+"""Hidden TikTok windows kept open, one per linked account (up to a cap), so a
+read or a send skips the browser launch.
 
 Playwright's sync API must be used from the thread that started it, so every
 window runs in its own daemon thread. That thread starts Playwright, opens the
@@ -32,6 +32,11 @@ OPEN_WAIT_S = 60  # chat rows must show within this
 TICK_S = 5
 CLOSE_WAIT_S = 20
 ON_SITE_S = 75  # a heartbeat this recent means the owner is on the site
+
+MAX_WARM_WINDOWS = 3  # each window is its own browser: about 300-600 MB (estimate)
+MAX_WARM_ACCOUNTS = 5  # the accounts a beat may list (inbox.services.MAX_ACCOUNTS)
+OPEN_GAP_S = 20  # between one window ready (or failed) and the next one starting
+CLOSE_GAP_S = 3  # between two closes of unwanted windows
 
 MAX_PROBLEMS = 8  # profiles remembered as signed out or broken
 
@@ -388,7 +393,13 @@ class WarmWindow:
 
 
 class WarmPool:
-    """Which window is open: at most one, for the profile of the last heartbeat."""
+    """Which windows are open: one per linked account, up to MAX_WARM_WINDOWS.
+
+    The beat says which accounts exist and which one is in use; wanted() turns
+    that and the power policy into the profiles to keep. tick() moves one step
+    at a time towards it: closes first, one per CLOSE_GAP_S, then one open at a
+    time, OPEN_GAP_S apart. Several accounts open at once is untested on TikTok,
+    which is why the steps are slow and the cap is small."""
 
     def __init__(
         self,
@@ -405,7 +416,13 @@ class WarmPool:
         self._lock = threading.RLock()
         self._windows = {}
         self._problems = {}  # profile -> "signin" | "check" until cleared
-        self._wanted = None
+        self._active = None  # the account in use; None until a beat (or after close)
+        self._accounts = []  # linked accounts of the last beat, active first
+        self._all_on_battery = False
+        self._last_beat = 0.0  # the idle clock, shared by every window
+        self._opening = None  # profile of the window this pool started opening
+        self._gap_from = None  # when that open became ready or ended
+        self._closed_at = None  # when tick last closed an unwanted window
         self._started = False
         self._shut = False  # after close_all: nothing opens until resume()
         self._policy = policy_for("auto", None, None)
@@ -440,6 +457,28 @@ class WarmPool:
         with self._lock:
             self._problems.pop(profile, None)
 
+    def _has_problem(self, profile):
+        window = self._windows.get(profile)
+        return profile in self._problems or (
+            window is not None and bool(window.problem)
+        )
+
+    def wanted(self):
+        """The profiles to keep warm, in the order they open. Empty when the
+        policy keeps none. The account in use comes first and keeps its slot;
+        the others follow when plugged in (or by the owner's choice on
+        battery); a profile with a problem is left out; at most
+        MAX_WARM_WINDOWS."""
+        with self._lock:
+            policy = self._policy
+            if not policy.keep_warm:
+                return []
+            order = [self._active] if self._active is not None else []
+            if policy.full_power or self._all_on_battery:
+                order.extend(a for a in self._accounts if a != self._active)
+            order = [p for p in order if not self._has_problem(p)]
+            return order[:MAX_WARM_WINDOWS]
+
     # -- heartbeat and timers -----------------------------------------------
 
     @property
@@ -448,30 +487,47 @@ class WarmPool:
         with self._lock:
             return self._policy
 
-    def beat(self, profile, *, power=None, mode="auto"):
+    def beat(
+        self, profile, *, power=None, mode="auto", accounts=None, all_on_battery=False
+    ):
         """The window list after a beat; see beat_with_policy."""
-        return self.beat_with_policy(profile, power=power, mode=mode)[0]
+        return self.beat_with_policy(
+            profile,
+            power=power,
+            mode=mode,
+            accounts=accounts,
+            all_on_battery=all_on_battery,
+        )[0]
 
-    def beat_with_policy(self, profile, *, power=None, mode="auto"):
+    def beat_with_policy(
+        self, profile, *, power=None, mode="auto", accounts=None, all_on_battery=False
+    ):
         """Returns (window list, the policy this beat computed).
 
-        The owner is on the site: note it, open the wanted window if allowed.
+        The owner is on the site: note it, then let tick() take a step.
 
         `power` is None (unreadable) or a (charging, level) tuple: charging is
         True, False or None, level a number from 0 to 1 or None. `mode` is one of
-        MODES. The caller has validated both. Only a change of policy is logged,
+        MODES. `accounts` is the linked accounts' profile keys (None: only
+        `profile`); `profile`, the account in use, always comes first. The
+        caller has validated all of these. Only a change of policy is logged,
         as fixed words; the level never is."""
         charging, level = power if power is not None else (None, None)
+        order = [profile]
+        order.extend(a for a in dict.fromkeys(accounts or ()) if a != profile)
         with self._lock:
             now = self._clock()
             policy = policy_for(mode, charging, level)
             if _power_words(policy) != _power_words(self._policy):
                 _log(f"Nyro power: {_power_words(policy)}")
             self._policy = policy
-            self._wanted = profile
-            window = self._windows.get(profile)
-            if window is not None and window.state != "off":
-                window.beat_at = now
+            self._active = profile
+            self._accounts = order
+            self._all_on_battery = bool(all_on_battery)
+            self._last_beat = now
+            for window in self._windows.values():
+                if window.state != "off":
+                    window.beat_at = now
         self.tick()
         return self.state(), policy
 
@@ -480,10 +536,9 @@ class WarmPool:
             self._reap()
             now = self._clock()
             policy = self._policy
-            for profile, window in self._windows.items():
-                if profile != self._wanted:
-                    window.close("asked")
-                elif window.state in ("ready", "opening"):
+            self._note_open_done(now)
+            for window in self._windows.values():
+                if window.state in ("ready", "opening"):
                     # a busy window is never closed here; close() also waits
                     # for a job that starts in between
                     if not policy.keep_warm:
@@ -492,19 +547,50 @@ class WarmPool:
                         window.close("idle")
                     elif window.state == "ready" and now - window.loaded_at > STALE_S:
                         window.reload()
-            wanted = self._wanted
-            if (
-                wanted is not None
-                and policy.keep_warm
-                and not self._shut
-                and not self._windows
-                and wanted not in self._problems
-                and not self._is_busy()
-            ):
-                window = self._make_window(wanted, self._profile_dir(wanted))
-                window.beat_at = now
-                self._windows[wanted] = window
-                window.start()
+            wanted = self.wanted()
+            # closes before opens, one per CLOSE_GAP_S; a busy window or one with
+            # a queued job stays until it is done
+            unwanted = [
+                p
+                for p, w in self._windows.items()
+                if p not in wanted and w.state in ("ready", "opening") and not w.pending
+            ]
+            if unwanted:
+                if self._closed_at is None or now - self._closed_at >= CLOSE_GAP_S:
+                    self._windows[unwanted[0]].close_if_idle("asked")
+                    self._closed_at = now
+                return
+            self._open_next(now, wanted)
+
+    def _note_open_done(self, now):
+        """Start the gap when the window being opened is ready or gone."""
+        if self._opening is None:
+            return
+        window = self._windows.get(self._opening)
+        if window is None or window.state != "opening":
+            self._opening = None
+            self._gap_from = now
+
+    def _open_next(self, now, wanted):
+        """Open the first wanted profile that has no window, if allowed."""
+        if not self.policy.keep_warm or self._shut:
+            return
+        if len(self._windows) >= MAX_WARM_WINDOWS:
+            return
+        if any(w.state == "opening" for w in self._windows.values()):
+            return
+        # one window after another, OPEN_GAP_S apart, also after a failed open
+        # (a signed-out or captcha account must not be followed at once)
+        if self._gap_from is not None and now - self._gap_from < OPEN_GAP_S:
+            return
+        profile = next((p for p in wanted if p not in self._windows), None)
+        if profile is None or self._is_busy():
+            return
+        window = self._make_window(profile, self._profile_dir(profile))
+        window.beat_at = self._last_beat
+        self._windows[profile] = window
+        self._opening = profile
+        window.start()
 
     def start(self):
         """Run tick() every TICK_S in a daemon thread."""
@@ -556,8 +642,14 @@ class WarmPool:
         """Ask the profile's window (or all) to close. Returns how many were asked."""
         count = 0
         with self._lock:
-            if profile is None or profile == self._wanted:
-                self._wanted = None
+            # not warm again until the next beat
+            if profile is None:
+                self._active = None
+                self._accounts = []
+            else:
+                if profile == self._active:
+                    self._active = None
+                self._accounts = [a for a in self._accounts if a != profile]
             for key, window in list(self._windows.items()):
                 if (profile is None or key == profile) and window.state != "off":
                     window.close("asked")
@@ -579,12 +671,17 @@ class WarmPool:
         """Allow windows again after close_all (an update that did not restart)."""
         with self._lock:
             self._shut = False
+            self._gap_from = None
+            self._opening = None
 
     def close_all(self, wait_s):
         """Close every window and open none until resume() (quit, update)."""
         with self._lock:
             self._shut = True
-            self._wanted = None
+            self._gap_from = None  # the first open after a restart is immediate
+            self._opening = None
+            self._active = None
+            self._accounts = []
             windows = list(self._windows.values())
         for window in windows:
             window.close("quit")

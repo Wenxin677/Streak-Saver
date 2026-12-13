@@ -2,7 +2,8 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from accounts import throttle
-from inbox.tests.helpers import PASSWORD, make_user
+from inbox.models import TikTokAccount
+from inbox.tests.helpers import PASSWORD, make_account, make_user
 
 NEW = {
     "username": "owner",
@@ -58,3 +59,38 @@ class LoginTests(TestCase):
         make_user("ana")
         self.client.login(username="ana", password=PASSWORD)
         self.assertIn("no-store", self.client.get(reverse("home"))["Cache-Control"])
+
+
+class NyroAccountsTests(TestCase):
+    def test_nyro_accounts_lists_linked_accounts_only(self):
+        first = make_account("ana")
+        side = TikTokAccount.objects.create(
+            owner=first.owner,
+            label="Side",
+            profile="abcd1234",
+            connected_at=first.connected_at,
+        )
+        TikTokAccount.objects.create(owner=first.owner, label="New", profile="ffff0000")
+        self.client.login(username="ana", password=PASSWORD)
+        listed = self.client.get(reverse("home")).context["nyro_accounts"]
+        self.assertEqual(
+            listed,
+            [
+                {"account": first.pk, "profile": "", "label": "Main"},
+                {"account": side.pk, "profile": "abcd1234", "label": "Side"},
+            ],
+        )
+
+    def test_nyro_accounts_is_empty_when_signed_out(self):
+        self.assertEqual(self.client.get(reverse("login")).context["nyro_accounts"], [])
+
+    def test_nyro_accounts_label_is_escaped_in_json_script(self):
+        account = make_account("ana")
+        account.label = '</script><script>alert("x")</script>'
+        account.save()
+        self.client.login(username="ana", password=PASSWORD)
+        body = self.client.get(reverse("home")).content.decode()
+        self.assertNotIn("<script>alert", body)
+        self.assertNotIn("</script><script>", body)
+        self.assertIn('id="nyro-accounts"', body)
+        self.assertIn("\\u003C/script\\u003E", body)

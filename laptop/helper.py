@@ -61,7 +61,7 @@ except ImportError:  # run as `python laptop/helper.py`
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 33
+HELPER_VERSION = 34
 # CREATE_NO_WINDOW. Never add DETACHED_PROCESS (0x8) to it: that cancels this flag
 # and the new helper's child python opens a visible console.
 WINDOWS_NO_WINDOW = 0x08000000
@@ -71,8 +71,9 @@ DEFAULT_PORT = 18765
 MAX_BODY = 32 * 1024
 # /scan may also carry the stored top chats of a quick read.
 MAX_SCAN_BODY = 128 * 1024
-# /warm carries at most {"profile": key, "power": {charging, level}, "mode": word};
-# /warm/close only {"profile": key}.
+# /warm carries at most {"profile": key, "power": {charging, level}, "mode": word,
+# "accounts": [up to 5 keys], "all_on_battery": bool}; /warm/close only
+# {"profile": key}.
 WARM_MAX_BODY = 1024
 # Which TikTok account's browser folder to use. The site sends a short key per
 # account; no key means the original folder (the first account).
@@ -371,6 +372,7 @@ class HelperCore:
         self._updating = False
         # warm.WarmPool, or None: the hidden window kept open for one account.
         self.warm_pool = warm_pool
+        self._warm_open = 0  # windows open at the last beat, for the log line
 
     def busy(self):
         """True while a read, a send or an update runs (the pool opens no window)."""
@@ -584,7 +586,8 @@ class HelperCore:
         """POST /warm: the owner is on the site (a heartbeat). POST /warm/close:
         close the named account's hidden window, or all. Body: {"profile": key},
         optional; other keys are ignored. A beat may add "power" ({"charging":
-        bool|null, "level": 0..1|null}, or null) and "mode" (auto, full, min)."""
+        bool|null, "level": 0..1|null}, or null), "mode" (auto, full, min),
+        "accounts" (the linked accounts' keys) and "all_on_battery" (bool)."""
         if not self._can_warm():
             return Response(404, {"error": "Not available."})
         with self._lock:
@@ -616,9 +619,22 @@ class HelperCore:
             return Response(400, {"error": "power must be charging and level."})
         if not isinstance(mode, str) or mode not in warm.MODES:
             return Response(400, {"error": "mode must be auto, full or min."})
+        accounts = self._warm_accounts(data, profile)
+        all_on_battery = data.get("all_on_battery", False)
+        if accounts is False:
+            return Response(
+                400, {"error": "accounts must be a short list of profile keys."}
+            )
+        if not isinstance(all_on_battery, bool):
+            return Response(400, {"error": "all_on_battery must be true or false."})
         entries, policy = self.warm_pool.beat_with_policy(
-            profile, power=power, mode=mode
+            profile,
+            power=power,
+            mode=mode,
+            accounts=accounts,
+            all_on_battery=all_on_battery,
         )
+        self._log_warm_count(entries)
         return Response(
             200,
             {
@@ -631,6 +647,32 @@ class HelperCore:
                 },
             },
         )
+
+    @staticmethod
+    def _warm_accounts(data, profile):
+        """The beat's account keys, repeats dropped and `profile` first; None
+        when the key is missing (an older site: only `profile`); False when the
+        value is not a short list of valid keys."""
+        if "accounts" not in data:
+            return None
+        value = data["accounts"]
+        if not isinstance(value, list) or len(value) > warm.MAX_WARM_ACCOUNTS:
+            return False
+        keys = [
+            clean_profile(item) if isinstance(item, str) else None for item in value
+        ]
+        if any(key is None for key in keys):
+            return False
+        return list(dict.fromkeys([profile, *keys]))
+
+    def _log_warm_count(self, entries):
+        """Say how many windows are open, only when that changes; no keys."""
+        count = sum(1 for e in entries if e["state"] in ("ready", "busy"))
+        with self._lock:
+            changed = count != self._warm_open
+            self._warm_open = count
+        if changed:
+            print(f"Nyro warm windows: {count} open", flush=True)
 
     def _quit(self):
         """Stop any run, then ask the server to shut down after this answer."""

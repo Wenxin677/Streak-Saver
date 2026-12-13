@@ -14,7 +14,13 @@
   var EVERY = 30 * 1000; // a heartbeat while the owner looks at the site
   var GAP = 10 * 1000; // at most one extra heartbeat per 10 seconds (return to the tab)
   var MODE = "nyroPowerMode"; // auto (default), full or min; set in Settings
+  var ALL = "nyroWarmAllOnBattery"; // on or off (default); set in Settings
   var LOW = 0.2; // the 20% line the helper uses
+  var MAX_ACCOUNTS = 5; // the most accounts the helper takes
+  var PROBLEMS = {
+    signin: "TikTok wants you to sign in again. Use that account, then press Read chats on Settings.",
+    check: "TikTok did not show the chats. Open that account and check TikTok.",
+  };
 
   var allowed = false; // the first /status said can_warm
   var stopped = false; // /warm answered 404 or 403
@@ -41,6 +47,50 @@
   function profile() {
     var p = root.dataset.profile || "";
     return p ? { profile: p } : {};
+  }
+
+  // The linked accounts the site wrote into the page: [{profile, label}], or [].
+  function listed() {
+    try {
+      var node = document.getElementById("nyro-accounts");
+      var data = node ? JSON.parse(node.textContent) : [];
+      if (!Array.isArray(data)) return [];
+      return data.filter(function (a) { return a && typeof a.profile === "string"; });
+    } catch (e) { return []; }
+  }
+
+  // Profile keys of the accounts to keep ready: the one in use first, no repeats, at most 5.
+  function accounts() {
+    var keys = [root.dataset.profile || ""];
+    listed().forEach(function (a) {
+      if (keys.length < MAX_ACCOUNTS && keys.indexOf(a.profile) < 0) keys.push(a.profile);
+    });
+    return keys;
+  }
+
+  function allOnBattery() {
+    return get(ALL) === "on";
+  }
+
+  function labelOf(key) {
+    var found = listed().filter(function (a) { return a.profile === key; })[0];
+    return found && typeof found.label === "string" && found.label ? found.label : "that account";
+  }
+
+  var told = Object.create(null); // profiles already toasted on this page
+
+  // One toast per account per page load, for a window the helper could not keep.
+  function report(answer) {
+    try {
+      var list = answer && Array.isArray(answer.warm) ? answer.warm : [];
+      list.forEach(function (item) {
+        if (!item || typeof item.profile !== "string" || told[item.profile]) return;
+        var text = PROBLEMS[item.problem];
+        if (!text || typeof window.showToast !== "function") return;
+        told[item.profile] = true;
+        window.showToast("Nyro could not keep " + labelOf(item.profile) + " ready: " + text, true);
+      });
+    } catch (e) { /* never throws */ }
   }
 
   function enabled() {
@@ -122,10 +172,14 @@
         var body = profile();
         body.power = power;
         body.mode = mode();
+        body.accounts = accounts();
+        body.all_on_battery = allOnBattery();
         return call("/warm", body);
       }).then(function (r) {
-        if (r.status === 404 || r.status === 403) stopped = true;
-      }, function () { /* the helper is not running; stay quiet */ });
+        if (r.status === 404 || r.status === 403) { stopped = true; return null; }
+        if (r.status !== 200 || typeof r.json !== "function") return null;
+        return r.json();
+      }).then(report).catch(function () { /* the helper is not running; stay quiet */ });
     } catch (e) { /* never throws */ }
   }
 
@@ -153,7 +207,7 @@
     try {
       if (event.detail && event.detail.on) { soon(); return; }
       if (!allowed || stopped || !get(TOKEN)) return;
-      call("/warm/close", profile()).then(function () {}, function () { /* silent */ });
+      call("/warm/close", {}).then(function () {}, function () { /* silent */ });
     } catch (e) { /* never throws */ }
   });
 

@@ -139,9 +139,9 @@ class ScanTests(CoreCase):
         self.assertEqual(response.body["error"], "Send a JSON body.")
         self.assertFalse(self.fake.started.is_set())
 
-    def test_status_version_is_33(self):
+    def test_status_version_is_34(self):
         self.make_scan()
-        self.assertEqual(self.call("GET", "/status").body["version"], 33)
+        self.assertEqual(self.call("GET", "/status").body["version"], 34)
 
     def read_with_stats(self, stats):
         self.make_scan()
@@ -602,17 +602,30 @@ class FakePool:
         self.call_job = call_job
         self.calls = []
         self.beats = []  # (profile, power, mode) of each beat
+        self.account_args = []  # (accounts, all_on_battery) of each beat
         self.policy = warm.policy_for("auto", None, None)
         self.busy = None
+        self.entry_state = "opening"  # the state of the one window a beat lists
 
-    def beat(self, profile, *, power=None, mode="auto"):
-        return self.beat_with_policy(profile, power=power, mode=mode)[0]
+    def beat(
+        self, profile, *, power=None, mode="auto", accounts=None, all_on_battery=False
+    ):
+        return self.beat_with_policy(
+            profile,
+            power=power,
+            mode=mode,
+            accounts=accounts,
+            all_on_battery=all_on_battery,
+        )[0]
 
-    def beat_with_policy(self, profile, *, power=None, mode="auto"):
+    def beat_with_policy(
+        self, profile, *, power=None, mode="auto", accounts=None, all_on_battery=False
+    ):
         self.calls.append(("beat", profile))
         self.beats.append((profile, power, mode))
+        self.account_args.append((accounts, all_on_battery))
         self.policy = warm.policy_for(mode, *(power or (None, None)))
-        entries = [{"profile": profile, "state": "opening", "problem": ""}]
+        entries = [{"profile": profile, "state": self.entry_state, "problem": ""}]
         return entries, self.policy
 
     def run_in(self, profile, job, should_stop):
@@ -859,6 +872,103 @@ class WarmTests(CoreCase):
             self.post("/warm", {**body, "power": {"level": "0.4323"}})
         text = " ".join(str(a) for c in printed.call_args_list for a in c.args)
         for secret in ("0.432", "4321", "zq9xk2"):
+            self.assertNotIn(secret, text)
+
+    def test_warm_accounts_must_be_a_short_list_of_keys(self):
+        self.make_warm()
+        too_many = ["a1", "b2", "c3", "d4", "e5", "f6"]
+        for bad in (
+            too_many,
+            ["../x"],
+            ["A"],
+            ["a" * 17],
+            [5],
+            [None],
+            [["a1"]],
+            "a1",
+            5,
+            {"a1": 1},
+            None,
+        ):
+            with self.subTest(bad=bad):
+                response = self.post("/warm", {"profile": "ab12", "accounts": bad})
+                self.assertEqual(response.status, 400)
+                self.assertEqual(
+                    response.body,
+                    {"error": "accounts must be a short list of profile keys."},
+                )
+        self.assertEqual(self.pool.calls, [])  # nothing changed
+        for good in ([], ["ab12"], ["", "a1"], too_many[:5], ["a1", "a1"]):
+            with self.subTest(good=good):
+                body = {"profile": "ab12", "accounts": good}
+                self.assertEqual(self.post("/warm", body).status, 200)
+
+    def test_warm_accounts_put_the_active_profile_first(self):
+        self.make_warm()
+        self.post("/warm", {"profile": "b2", "accounts": ["a1", "b2", "c3", "a1"]})
+        self.post("/warm", {"profile": "b2", "accounts": []})
+        self.post("/warm", {"accounts": ["a1"]})  # the first account is ""
+        self.post("/warm", {"profile": "b2"})  # an older site: no list at all
+        self.assertEqual(
+            [a[0] for a in self.pool.account_args],
+            [["b2", "a1", "c3"], ["b2"], ["", "a1"], None],
+        )
+
+    def test_warm_all_on_battery_must_be_a_bool(self):
+        self.make_warm()
+        for bad in (1, 0, "true", None, [], {}, 1.0):
+            with self.subTest(bad=bad):
+                response = self.post(
+                    "/warm", {"profile": "ab12", "all_on_battery": bad}
+                )
+                self.assertEqual(response.status, 400)
+                self.assertEqual(
+                    response.body, {"error": "all_on_battery must be true or false."}
+                )
+        self.assertEqual(self.pool.calls, [])
+        for good in (True, False):
+            self.post("/warm", {"profile": "ab12", "all_on_battery": good})
+        self.post("/warm", {"profile": "ab12"})
+        self.assertEqual([a[1] for a in self.pool.account_args], [True, False, False])
+
+    def test_send_for_one_account_uses_its_own_window(self):
+        out = {
+            "sent": ["@mia"],
+            "emoji": [],
+            "failed": [],
+            "missing": [],
+            "problem": "",
+        }
+        self.make_warm(FakePool(result=out))
+        self.post("/warm", {"profile": "aa11", "accounts": ["aa11", "bb22"]})
+        self.pool.calls.clear()
+        body = json.dumps(
+            {"dry_run": False, "handles": ["@mia"], "profile": "bb22"}
+        ).encode()
+        self.call("POST", "/run", post_headers(body), body)
+        self.core.wait(5)
+        self.assertEqual(self.pool.calls, [("run_in", "bb22")])  # never aa11's
+
+    def test_the_warm_count_is_logged_when_it_changes_and_nothing_else(self):
+        self.make_warm()
+        self.pool.entry_state = "ready"
+        with mock.patch("builtins.print") as printed:
+            body = {
+                "profile": "zq9xk2",
+                "accounts": ["zq9xk2", "mm77nn"],
+                "all_on_battery": True,
+                "power": {"charging": False, "level": 0.4321},
+            }
+            self.post("/warm", body)
+            self.post("/warm", body)
+            self.pool.entry_state = "opening"
+            self.post("/warm", body)
+        lines = [" ".join(str(a) for a in c.args) for c in printed.call_args_list]
+        self.assertEqual(
+            lines, ["Nyro warm windows: 1 open", "Nyro warm windows: 0 open"]
+        )
+        text = " ".join(lines)
+        for secret in ("zq9xk2", "mm77nn", "0.432", "4321", "Bearer"):
             self.assertNotIn(secret, text)
 
     def test_warm_during_update_is_409(self):
