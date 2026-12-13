@@ -610,7 +610,7 @@ class RealWindowTests(unittest.TestCase):
             if win.state == "ready":
                 break
             time.sleep(0.02)
-        win.loaded_at = 0.0  # stale
+        win.loaded_at = time.monotonic() - warm.STALE_S - 1  # stale
         scan.wait_for_chats.side_effect = scan.SignInNeeded("Sign in needed.")
         with self.assertRaises(warm.WarmUnavailable):
             pool.run_in("a", lambda *a: "never", lambda: False)
@@ -625,7 +625,7 @@ class RealWindowTests(unittest.TestCase):
             if win.state == "ready":
                 break
             time.sleep(0.02)
-        win.loaded_at = 0.0
+        win.loaded_at = time.monotonic() - warm.STALE_S - 1  # stale
         gotos = []
         self.ctx.pages[0].goto = lambda *a, **k: gotos.append(1)
         seen = []

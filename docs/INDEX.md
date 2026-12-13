@@ -46,6 +46,10 @@ These rules were carried over from the Computer Science A project, with its agen
 
 - [plans/chat-read-speed/README.md](plans/chat-read-speed/README.md): the approved plan to make the chat read faster (timing log, quick read, warm window, power-aware, all accounts), task order T01 to T09 and how each task runs; one file per task beside it.
 
+## Failures (`failures/`)
+
+- [failures/2026-12-13-stale-window-tests-depend-on-uptime.md](failures/2026-12-13-stale-window-tests-depend-on-uptime.md): two warm-window tests passed only after 15 minutes of machine uptime; they now use a clock-relative stale time.
+
 ## Security, testing
 
 - [security/threat-model.md](security/threat-model.md): assets, threats, mitigations, accepted risks.
