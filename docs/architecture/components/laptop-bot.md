@@ -1,7 +1,7 @@
 # Laptop bot (pyautogui)
 
 - Status: experimental, not yet run on a real screen
-- Last updated: 2026-12-02
+- Last updated: 2026-12-13
 
 ## What it is
 `laptop/streak_bot.py` runs on the owner's laptop, outside the server. It opens TikTok's Messages page in the default browser (already signed in), finds chats with a streak flame by matching a picture on the screen, and clicks the chat, the sticker button and the sticker. It does not touch the Django app or its database.
@@ -59,6 +59,15 @@ Hidden TikTok windows are kept open, one per linked account up to 3 (see Several
   - **Site.** `autoread.js` `nyroReadNow` is quick when helper `version` >= `QUICK_WARM` = 35, this account's entry is `ready` and `wantsQuick()` holds; `nyroReadNow({quiet: true})` (from `warm.js` on a `seq` rise for the page's profile) does nothing unless that quick path is available.
   - **Log.** "Nyro read in the warm window: quick|full|kept in N s" and "Nyro top of the list changed"; no names, keys or counts.
 - **Log** (`helper.log`): "Nyro warm window opened in N s" and "Nyro warm window closed (reason) after N s", and when the power policy changes "Nyro power: plugged", "Nyro power: battery" or "Nyro power: low battery"; never the battery level, and never a profile key, name, address, cookie or token.
+
+## Busy, problem kind and the list of accounts (helper version 36)
+[ADR-0018](../../decisions/ADR-0018-send-and-read-all-accounts-from-the-page.md), [change note](../../changes/2026/2026-12-13-all-accounts-send-read.md). Unverified against the real site and real laptops: several accounts run in a row, TikTok's reaction, a real helper run.
+
+- **`busy`.** `GET /status` has `busy`: `{"kind": "send" | "read", "profile": key}` while a send (`POST /run`) or a read (`POST /scan`) runs, else `null`. `HelperCore._busy` is set under the helper lock where `_running` or the scan's `running` is set and cleared with them. `running` and `scanning` are unchanged.
+- **`problem_kind`.** `GET /scan` (inside the scan answer) and `GET /result` carry `problem_kind`: `"signin"` for `scan.SignInNeeded`, `"check"` for `scan.ChatsNotShown`, `""` for every other end (no problem, any other problem text, a crash). `HelperCore._failed(dry_run, problem, kind)` builds the failed result; a finished send by handles or pictures has `""`.
+- **Exceptions (`laptop/scan.py`).** `SignInNeeded` (a `ScanError` subclass, already there) is now also raised by `sender.send_on_page` when a background window is not signed in (text `sender.SIGN_IN_AGAIN`). `ChatsNotShown` (new, `ScanError` subclass) is raised by `scan.wait_for_chats` on its time-out ("TikTok did not show your chats. Press Connect to try again."). The texts are unchanged and the old `except ScanError` catches still work. `ChatsNotShown` can be a captcha or a slow list; Nyro cannot tell.
+- **Who uses it.** `assets/js/run-all.js` (see [streaks](streaks.md)) drives a list of accounts one helper call at a time; the helper holds no list. Each call is the usual `POST /run` or `POST /scan` with `profile`, and a second one while one runs is still a 409.
+- **Skew.** A helper below 36 has neither key: the page then shows "Nyro is busy" for any account while `running` or `scanning` is true, and treats any problem text as `check`.
 
 ## Sending to chosen chats
 Tick boxes on the Streaks list narrow Send now to the ticked chats (`assets/js/send-all.js`); none ticked sends to all.

@@ -1,6 +1,6 @@
 # Faster chat read: plan and task order
 
-- Status: approved by the owner; T02 done, T03 merged, T04 built (PR pending), T05 built (PR pending), T06 built (PR pending), T07 built (PR pending), T08 built (PR pending), the rest not started
+- Status: approved by the owner; T02 done, T03 merged, T04 built (PR pending), T05 built (PR pending), T06 built (PR pending), T07 built (PR pending), T08 built (PR pending), T09 built (PR pending)
 - Last updated: 2026-12-13
 
 Nothing below is verified against the real TikTok site. No real read has been timed. Every number is an estimate from the waits in `laptop/scan.py`.

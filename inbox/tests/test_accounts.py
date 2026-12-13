@@ -79,6 +79,70 @@ class AccountTests(TestCase):
         url = reverse("inbox:account_switch", args=[other.pk])
         self.assertEqual(self.client.post(url).status_code, 404)
 
+    def test_inline_switch_answers_with_an_event_and_no_reload(self):
+        second = services.add_account(self.user, "Second")
+        url = reverse("inbox:account_switch", args=[second.pk])
+        response = self.client.post(
+            url, {"inline": "1"}, headers={"HX-Request": "true"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"")
+        self.assertNotIn("HX-Refresh", response)
+        event = json.loads(response["HX-Trigger"])
+        self.assertEqual(
+            event,
+            {
+                "nyro:account": {
+                    "account": second.pk,
+                    "profile": second.profile,
+                    "linked": second.linked,
+                    "label": "Second",
+                }
+            },
+        )
+        self.assertEqual(self.client.session[services.SESSION_KEY], second.pk)
+
+    def test_inline_switch_queues_no_message(self):
+        second = services.add_account(self.user, "Second")
+        response = self.client.post(
+            reverse("inbox:account_switch", args=[second.pk]),
+            {"inline": "1"},
+            headers={"HX-Request": "true"},
+        )
+        self.assertEqual([str(m) for m in get_messages(response.wsgi_request)], [])
+
+    def test_plain_switch_is_unchanged(self):
+        second = services.add_account(self.user, "Second")
+        url = reverse("inbox:account_switch", args=[second.pk])
+        # inline without htmx is a plain switch: redirect and a message.
+        response = self.client.post(url, {"inline": "1"})
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn("HX-Trigger", response)
+        self.assertEqual(
+            [str(m) for m in get_messages(response.wsgi_request)],
+            ["Now using Second."],
+        )
+        # htmx without inline still reloads.
+        response = self.client.post(url, headers={"HX-Request": "true"})
+        self.assertEqual(response["HX-Refresh"], "true")
+        self.assertNotIn("HX-Trigger", response)
+
+    def test_inline_switch_to_another_users_account_is_404(self):
+        other = make_account("bob")
+        response = self.client.post(
+            reverse("inbox:account_switch", args=[other.pk]),
+            {"inline": "1"},
+            headers={"HX-Request": "true"},
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertNotEqual(self.client.session.get(services.SESSION_KEY), other.pk)
+
+    def test_the_streaks_page_carries_the_accounts(self):
+        services.add_account(self.user, "Second")
+        response = self.client.get(reverse("inbox:inbox"))
+        self.assertEqual(len(response.context["accounts"]), 2)
+        self.assertEqual(response.context["max_accounts"], services.MAX_ACCOUNTS)
+
     def test_switch_from_the_card_asks_htmx_to_reload(self):
         second = services.add_account(self.user, "Second")
         url = reverse("inbox:account_switch", args=[second.pk])

@@ -39,6 +39,20 @@ class FakeContext:
         self.closed = True
 
 
+class WaitForChatsTests(unittest.TestCase):
+    def test_wait_for_chats_time_out_raises_chats_not_shown(self):
+        page = mock.MagicMock()
+        page.locator.return_value.count.return_value = 0
+        sel = mock.Mock(CHAT_ROW="row")
+        with self.assertRaises(scan.ChatsNotShown) as caught:
+            scan.wait_for_chats(page, mock.Mock(), sel, lambda: False, print, wait=0)
+        self.assertEqual(
+            str(caught.exception),
+            "TikTok did not show your chats. Press Connect to try again.",
+        )
+        self.assertIsInstance(caught.exception, scan.ScanError)
+
+
 class ReopenToSignInTests(unittest.TestCase):
     """A signed-out off-screen window is closed and a visible one opened."""
 

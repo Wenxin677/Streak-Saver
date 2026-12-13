@@ -1,6 +1,6 @@
 # T09: Send or read all accounts, one after the other
 
-- Status: planned, not started
+- Status: built, PR pending (built: the helper is version 36; the list is `GET /streaks/send-list/<pk>/`; see [ADR-0018](../../decisions/ADR-0018-send-and-read-all-accounts-from-the-page.md) and the [change note](../../changes/2026/2026-12-13-all-accounts-send-read.md) for what the code really does)
 - Depends on: T08 merged; idea 8, decision 7
 - Branch: `feat/all-accounts-send-read`; one PR
 - Unverified against the real site and real laptops: several accounts sent from one laptop in a row; TikTok's reaction is unknown. Runs are strictly one after the other with a gap; the "run together" switch is out of scope. An earlier visual mock-up of this design is not part of the repository; the layout is described below in words and is the reference.
@@ -11,7 +11,7 @@ Out of scope: running accounts at the same time, any helper-side queue of accoun
 
 ## 2. Decisions made
 - **The site drives the list, one helper call at a time** (existing `POST /run` and `POST /scan` with `profile`). Why simpler and safer: the helper keeps "one run, one account" with its tested 409 rule; no list state in the helper to lose on restart or update; only the page can post the send log and the import (CSRF), so a page must be there between accounts anyway; a pause needs the owner. Cost: closing the tab stops the list after the current account. The list is saved in `localStorage` and the dashboard offers Resume; it never resumes by itself (no surprise sends).
-- **Order:** the ticked accounts in the order shown (active first, then by `pk`), `ACCOUNT_GAP_MS = 5000` between accounts. Read all: every linked account, same order and gap.
+- **Order:** the ticked accounts in the order shown (by `pk`; built that way after review, not "active first"), `ACCOUNT_GAP_MS = 5000` between accounts. Read all: every linked account, same order and gap.
 - **Pause all on sign-in or check problems:** a run ending with `problem_kind` `"signin"` or `"check"`, or a read reaching phase `login` (the page calls `POST /stop` as autoread does today), pauses the list: nothing more starts; the row says why; Resume restarts from that account.
 - **Helper additions** (small, additive): `/status` `busy` says which account is running; `/result` and `GET /scan` carry `problem_kind`. Sign-out in a background send raises `scan.SignInNeeded` (a `ScanError` subclass, same text `sender.SIGN_IN_AGAIN`), and `scan.wait_for_chats` raises new `scan.ChatsNotShown` (subclass, same text) on its time-out, so existing catches are unchanged.
 - **Switch with no reload:** a new inline mode of `inbox:account_switch` answers with an `HX-Trigger` event instead of `HX-Refresh`; a small script updates `#autoread` and re-fetches `#main` with `window.streakNav.fetchPage`. On any failure it falls back to `location.reload()` (today's behaviour). Scripts must read the account and profile from `#autoread` when they act, not once at load.

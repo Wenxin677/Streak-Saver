@@ -82,6 +82,7 @@ class ScanTests(CoreCase):
                 "phase": "done",
                 "chats": CHATS,
                 "problem": "",
+                "problem_kind": "",
                 "found": 1,
                 "me": "",
             },
@@ -130,7 +131,13 @@ class ScanTests(CoreCase):
         self.make_scan()
         self.assertEqual(
             self.call("GET", "/scan").body,
-            {"running": False, "phase": "", "chats": None, "problem": ""},
+            {
+                "running": False,
+                "phase": "",
+                "chats": None,
+                "problem": "",
+                "problem_kind": "",
+            },
         )
 
     def test_a_deeply_nested_scan_body_is_refused_with_400(self):
@@ -141,9 +148,9 @@ class ScanTests(CoreCase):
         self.assertEqual(response.body["error"], "Send a JSON body.")
         self.assertFalse(self.fake.started.is_set())
 
-    def test_status_version_is_35(self):
+    def test_status_version_is_36(self):
         self.make_scan()
-        self.assertEqual(self.call("GET", "/status").body["version"], 35)
+        self.assertEqual(self.call("GET", "/status").body["version"], 36)
 
     def read_with_stats(self, stats):
         self.make_scan()
@@ -593,6 +600,100 @@ class SendByHandlesTests(CoreCase):
         body = json.dumps({"dry_run": True}).encode()
         response = self.call("POST", "/run", post_headers(body), body)
         self.assertEqual(response.status, 422)
+
+
+class ProblemKindTests(CoreCase):
+    """/status says who is busy; a stopped run or read says why."""
+
+    make_send = SendByHandlesTests.make_send
+    run_handles = SendByHandlesTests.run_handles
+
+    def test_status_busy_names_the_running_profile(self):
+        seen = {}
+
+        def send(dry_run, should_stop, handles, emoji_only=False, profile="", out=None):
+            seen["send"] = self.call("GET", "/status").body["busy"]
+            return FakeSend().out
+
+        self.make_send(send)
+        self.assertIsNone(self.call("GET", "/status").body["busy"])
+        self.run_handles(["@mia"], dry_run=True)
+        self.core.wait(5)
+        self.assertEqual(seen["send"], {"kind": "send", "profile": ""})
+        self.assertIsNone(self.call("GET", "/status").body["busy"])
+
+        body = json.dumps({"dry_run": True, "handles": ["@mia"], "profile": "b"})
+        self.make_send(send)
+        self.call("POST", "/run", post_headers(body.encode()), body.encode())
+        self.core.wait(5)
+        self.assertEqual(seen["send"], {"kind": "send", "profile": "b"})
+
+        fake = FakeScan(hold=True)
+        self.make_send()
+        self.core.scan_chats = fake
+        raw = json.dumps({"profile": "c"}).encode()
+        self.call("POST", "/scan", post_headers(raw), raw)
+        fake.started.wait(5)
+        busy = self.call("GET", "/status").body["busy"]
+        self.assertEqual(busy, {"kind": "read", "profile": "c"})
+        busy["kind"] = "changed"  # a copy: the helper's own record is untouched
+        self.assertEqual(self.call("GET", "/status").body["busy"]["kind"], "read")
+        fake.release.set()
+        self.core.wait(5)
+        self.assertIsNone(self.call("GET", "/status").body["busy"])
+
+    def test_a_background_send_signed_out_has_problem_kind_signin(self):
+        error = scan.SignInNeeded(sender.SIGN_IN_AGAIN)
+        self.make_send(FakeSend(error=error))
+        self.run_handles(["@mia"])
+        self.core.wait(5)
+        last = self.call("GET", "/result").body
+        self.assertEqual(
+            (last["ok"], last["problem"], last["problem_kind"]),
+            (False, sender.SIGN_IN_AGAIN, "signin"),
+        )
+        self.core.scan_chats = FakeScan(error=scan.SignInNeeded("Sign in needed."))
+        self.call("POST", "/scan")
+        self.core.wait(5)
+        state = self.call("GET", "/scan").body
+        self.assertEqual(
+            (state["problem"], state["problem_kind"]), ("Sign in needed.", "signin")
+        )
+
+    def test_chats_not_shown_has_problem_kind_check(self):
+        text = "TikTok did not show your chats. Press Connect to try again."
+        self.make_send(FakeSend(error=scan.ChatsNotShown(text)))
+        self.run_handles(["@mia"])
+        self.core.wait(5)
+        last = self.call("GET", "/result").body
+        self.assertEqual((last["problem"], last["problem_kind"]), (text, "check"))
+        self.core.scan_chats = FakeScan(error=scan.ChatsNotShown(text))
+        self.call("POST", "/scan")
+        self.core.wait(5)
+        state = self.call("GET", "/scan").body
+        self.assertEqual((state["problem"], state["problem_kind"]), (text, "check"))
+
+    def test_other_problems_have_an_empty_kind(self):
+        self.make_send(FakeSend(error=scan.ScanError("Window closed.")))
+        self.run_handles(["@mia"])
+        self.core.wait(5)
+        self.assertEqual(self.call("GET", "/result").body["problem_kind"], "")
+        self.make_send(FakeSend(error=RuntimeError("secret path")))
+        self.run_handles(["@mia"])
+        self.core.wait(5)
+        last = self.call("GET", "/result").body
+        self.assertEqual(last["problem_kind"], "")
+        self.assertNotIn("secret", json.dumps(last))
+        self.make_send()  # a finished send
+        self.run_handles(["@mia"])
+        self.core.wait(5)
+        self.assertEqual(self.call("GET", "/result").body["problem_kind"], "")
+        for error in (scan.ScanError("Sign in please."), RuntimeError("x"), None):
+            with self.subTest(error=error):
+                self.core.scan_chats = FakeScan(error=error)
+                self.call("POST", "/scan")
+                self.core.wait(5)
+                self.assertEqual(self.call("GET", "/scan").body["problem_kind"], "")
 
 
 class ClobberingGate:

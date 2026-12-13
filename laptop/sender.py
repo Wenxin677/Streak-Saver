@@ -533,7 +533,7 @@ def send_on_page(
     def say(phase):
         # Chats slow to show is not a sign-out; only a missing login is.
         if background and phase == "login" and not scan._signed_in(context, sel):
-            raise scan.ScanError(SIGN_IN_AGAIN)
+            raise scan.SignInNeeded(SIGN_IN_AGAIN)
 
     try:
         page.set_default_timeout(STEP_TIMEOUT_MS)

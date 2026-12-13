@@ -9,9 +9,14 @@
   var KEY = "laptopHelperToken"; // the token Connect on Settings saves
   var RUN_KEY = "sendRun"; // the run in this tab, so a page change or reload keeps showing it
   var working = false;
-  var run = null; // {total, done, known}: what the progress panel shows
+  var run = null; // {account, profile, total, done, known}: what the button and panel show
   var polling = false; // one status loop at a time
   var misses = 0; // failed /status calls in a row
+  var foreign = false; // the helper is busy with another account (or an old helper with anything)
+  var freeTimer = 0;
+  var said = null; // the quarter of progress last put in the live region
+  var onEnd = null; // resolves the promise of the run nyroSendFor started
+  var FREE_MS = 10000; // how often a busy helper is looked at again
 
   function load() {
     try { return window.localStorage.getItem(KEY) || ""; } catch (e) { return ""; }
@@ -36,46 +41,123 @@
     } catch (e) { /* none */ }
     return null;
   }
+  // The account of a button, and whether the run on screen belongs to it. A run
+  // seen on the helper (another tab) knows its account only by the busy profile.
+  function accountOf(b) { return parseInt(b.dataset.account, 10) || 0; }
+  function isOwn(b) {
+    if (!run) return true;
+    if (run.account) return run.account === accountOf(b);
+    if (typeof run.profile === "string") return run.profile === (b.dataset.profile || "");
+    // An older helper names no account: only the account in use is shown as sending
+    // (#autoread knows it; without it the first Send now button is the page's own).
+    var root = document.getElementById("autoread");
+    var active = root ? parseInt(root.dataset.account, 10) || 0 : accountOf(buttons()[0]);
+    return active === accountOf(b);
+  }
+  // Tells the other scripts (the account rows) that a run began, moved on or ended.
+  function changed(state) {
+    window.dispatchEvent(new CustomEvent("nyro:run-changed", { detail: { kind: "send", state: state } }));
+  }
+  function fillPercent() {
+    return run && run.known && run.total ? Math.round((Math.min(run.done, run.total) / run.total) * 100) : 0;
+  }
   // Draws the busy button and the progress panel on whatever is on the page now.
   // A tab change swaps the page body for a fresh "Send now", so this runs again
   // after every swap: the run itself never stopped.
   function paint() {
+    var blocked = working || foreign;
     buttons().forEach(function (b) {
-      if (working) { b.dataset.label = b.dataset.label || b.textContent; b.textContent = "Sending\u2026"; }
-      else if (b.dataset.label) { b.textContent = b.dataset.label; delete b.dataset.label; }
-      b.disabled = working;
+      var mine = working && isOwn(b);
+      if (blocked) {
+        b.dataset.label = b.dataset.label || b.textContent;
+        var words = !mine ? "Nyro is busy"
+          : run && run.known && run.total ? "Sending " + Math.min(run.done, run.total) + " of " + run.total : "Sending\u2026";
+        if (b.textContent !== words) b.textContent = words;
+      } else if (b.dataset.label) { b.textContent = b.dataset.label; delete b.dataset.label; }
+      b.classList.toggle("is-filling", mine);
+      if (mine) b.style.setProperty("--fill", fillPercent() + "%");
+      else b.style.removeProperty("--fill");
+      b.disabled = blocked;
     });
-    onlyControls().forEach(function (b) { b.disabled = working; });
-    document.querySelectorAll("[data-send-menu]").forEach(function (b) { b.disabled = working; });
-    if (working) closeMenu();
+    onlyControls().forEach(function (b) { b.disabled = blocked; });
+    document.querySelectorAll("[data-send-menu]").forEach(function (b) { b.disabled = blocked; });
+    if (blocked) closeMenu();
+    var first = buttons()[0];
+    var ownPanel = working && (!first || isOwn(first)); // the panel tells of this account's run only
     document.querySelectorAll("[data-send-progress]").forEach(function (panel) {
-      panel.hidden = !working;
-      if (!working) return;
+      panel.hidden = !ownPanel;
+      if (!ownPanel) return;
       var text = panel.querySelector("[data-send-progress-text]");
       var pct = panel.querySelector("[data-send-progress-pct]");
       var bar = panel.querySelector("[data-send-progress-bar]");
-      var label, percent = "";
+      var label, percent = "", quarter = -1;
       if (run && run.known && run.total) {
         var done = Math.min(run.done, run.total);
         var value = Math.round((done / run.total) * 100);
         label = "Sent " + done + " of " + run.total + " chats";
         percent = value + "%";
+        quarter = Math.floor(value / 25);
         bar.value = value;
       } else {
         label = run && run.total ? "Sending to " + run.total + " chat" + (run.total === 1 ? "" : "s") + ". Still working\u2026" : "Sending\u2026";
         bar.removeAttribute("value"); // no count from Nyro yet: a moving bar
       }
-      if (text.textContent !== label) text.textContent = label;
-      if (pct.textContent !== percent) pct.textContent = percent;
+      // The panel is a live region: it is only rewritten at the start and at each 25%.
+      if (said === null || quarter !== said || !text.textContent) {
+        if (text.textContent !== label) text.textContent = label;
+        if (pct.textContent !== percent) pct.textContent = percent;
+        said = quarter;
+      }
     });
   }
   function busy(on) {
     working = on;
+    said = null;
     if (!on) { run = null; polling = false; misses = 0; saveRun(null); }
     paint();
+    changed(on ? "start" : "end");
   }
   function say(text, bad) { window.showToast(text, bad); }
-  function fail(text) { busy(false); say(text, true); }
+  // The run nyroSendFor started is over: {ok, kind, sent, failed}.
+  function endRun(result) {
+    var done = onEnd;
+    onEnd = null;
+    if (done) done(result);
+  }
+  function give(kind, text) {
+    busy(false);
+    if (text) say(text, true);
+    endRun({ ok: false, kind: kind, sent: 0, failed: 0 });
+  }
+  function fail(text) { give("error", text); }
+
+  // The helper is busy with something that is not this button's account.
+  function otherBusy(data, button) {
+    if (!data) return false;
+    var mine = (button && button.dataset.profile) || "";
+    if ("busy" in data) return !!data.busy && typeof data.busy.profile === "string" && data.busy.profile !== mine;
+    return !!(data.running || data.scanning); // an old helper: busy for every account
+  }
+  function setForeign(on) {
+    clearTimeout(freeTimer);
+    freeTimer = 0;
+    foreign = on;
+    if (on) freeTimer = setTimeout(recheck, FREE_MS);
+    paint();
+    if (!on) relabel();
+  }
+  // Looks again until the helper is free; any doubt (no helper) frees the button.
+  function recheck() {
+    freeTimer = 0;
+    var tok = load();
+    var first = buttons()[0];
+    var base = first && first.dataset.helper;
+    if (!tok || !base || working) { setForeign(false); return; }
+    call(base, "GET", "/status", tok).then(function (res) {
+      if (working) { setForeign(false); return; }
+      setForeign(res.status === 200 && otherBusy(res.data, buttons()[0]));
+    }, function () { setForeign(false); });
+  }
 
   function handles(button) {
     var node = document.getElementById((button && button.dataset.handles) || "send-all-handles");
@@ -109,7 +191,7 @@
   }
 
   function relabel() {
-    if (working) return;
+    if (working || foreign) return;
     var n = picked().length;
     buttons().forEach(function (b) {
       b.dataset.base = b.dataset.base || b.textContent;
@@ -266,10 +348,27 @@
     if (first) first.focus();
   }
 
+  // How a finished run went, for nyroSendFor. problem_kind says signin or check; an
+  // older helper has none, so any problem text there counts as "check" (the safe side).
+  function kindOf(last) {
+    var problem = typeof last.problem === "string" ? last.problem : "";
+    if (last.problem_kind === "signin" || last.problem_kind === "check") return last.problem_kind;
+    if (!problem) return "";
+    // Only the owner's own Stop is "stopped". Anything else with a problem text, such as
+    // "Stopped after 3 tries in a row failed", is TikTok's doing and pauses the list.
+    if (/^Stopped from the Settings page\.?$/i.test(problem.trim())) return "stopped";
+    return "problem_kind" in last ? "error" : "check";
+  }
+
   function finish(box, last) {
     polling = false;
     var sent = (last.sent_handles || []).length + (last.emoji_handles || []).length;
     var failed = (last.failed_handles || []).length;
+    // The end is announced too: the panel says how far it got before it goes.
+    if (run && run.total && (sent || failed)) {
+      run = { account: run.account, profile: run.profile, total: run.total, done: Math.min(run.total, sent + failed), known: true };
+      paint();
+    }
     var which = "";
     var missing = [];
     var recorded = Promise.resolve();
@@ -291,6 +390,10 @@
     recorded.then(refresh).catch(function () { /* the page note is missing only */ }).then(function () {
       busy(false);
       relabel();
+      var kind = kindOf(last);
+      // A stop this page asked for because the run took too long is not the owner's Stop.
+      if (kind === "stopped" && box && box.stopped) kind = "check";
+      endRun({ ok: kind === "", kind: kind, sent: sent, failed: failed });
       if (!box) return; // another tab's run: nothing to announce here
       if (last.problem && !sent) say(last.problem, true);
       else if (last.problem) say("Sent to " + sent + (failed ? ", " + failed + " could not be sent" + which : "") + ". " + last.problem, true);
@@ -307,7 +410,7 @@
   function progress(p) {
     // Nyro version 20 and later reports how far it is
     if (p && typeof p.done === "number" && typeof p.total === "number" && p.total > 0) {
-      run = { total: p.total, done: p.done, known: true };
+      run = { account: run ? run.account : 0, profile: run ? run.profile : undefined, total: p.total, done: p.done, known: true };
     }
   }
 
@@ -338,6 +441,7 @@
           misses = 0;
           progress(res.data.progress);
           paint();
+          changed("progress");
           poll(box, tok);
           return;
         }
@@ -362,60 +466,113 @@
     if (box && !box.pending) {
       // This tab's run was accepted before the page was left: go on with it.
       working = true;
-      run = { total: box.count, done: 0, known: false };
+      run = { account: box.account || 0, total: box.count, done: 0, known: false };
       paint();
+      changed("start");
       poll(box, tok);
       return;
     }
     call(base, "GET", "/status", tok).then(function (res) {
       if (working || polling) return;
-      if (res.status === 200 && res.data && res.data.running) {
+      var data = res.status === 200 ? res.data : null;
+      if (data && data.running) {
         working = true;
         watching = base;
-        run = { total: box ? box.count : 0, done: 0, known: false };
-        progress(res.data.progress);
+        var busyProfile = data.busy && typeof data.busy.profile === "string" ? data.busy.profile : undefined;
+        run = { account: box ? box.account || 0 : 0, profile: busyProfile, total: box ? box.count : 0, done: 0, known: false };
+        progress(data.progress);
         paint();
+        changed("start");
         poll(box, tok); // a pending box (this tab's own start) is still recorded
-      } else if (box) {
-        saveRun(null); // the start that left this box never reached the helper
+      } else {
+        if (box) saveRun(null); // the start that left this box never reached the helper
+        if (data && otherBusy(data, buttons()[0])) setForeign(true);
+        else if (foreign && res.status === 200) setForeign(false);
       }
     }, function () { /* the helper is not running; stay quiet */ });
   }
 
-  function start(button, only) {
-    var list = only || handles(button);
-    if (!list.length) { say("No streak chats to send to."); return; }
-    var box = { base: button.dataset.helper, sends: button.dataset.sends, csrf: button.dataset.csrf, account: parseInt(button.dataset.account, 10) || 0, count: list.length };
-    var profile = button.dataset.profile || "";
-    var body = { dry_run: false, handles: list };
-    if (profile) body.profile = profile; // another account's browser folder on the laptop
-    if (button.dataset.emoji === "1") body.emoji = true; // the fire emoji is the default message
-    run = { total: list.length, done: 0, known: false };
-    box.pending = true; // not accepted yet: a page load during the Allow prompt still shows it
-    saveRun(box);
-    busy(true);
-    token(box.base).then(function (tok) {
-      if (!tok) return;
-      // A helper older than version 4 would quietly use the first account's login.
-      var safe = profile ? call(box.base, "GET", "/status", tok).then(function (r) {
-        return r.status === 200 && r.data && (r.data.version || 0) >= 4;
-      }) : Promise.resolve(true);
-      return safe.then(function (ok) {
-        if (!ok) { fail("Nyro on this laptop is out of date for a second account. Open Settings and press Check Nyro, then Update."); return; }
-        return call(box.base, "POST", "/run", tok, body).then(function (res) {
-        if (res.status === 202) { say("Sending in the TikTok window. Leave it open."); delete box.pending; saveRun(box); poll(box, tok); return; }
-        if (res.status === 403) { save(""); fail("Nyro no longer trusts this browser. Press Read chats on Settings."); }
-        else if (res.status === 409) fail("Nyro is busy with another run. Try again in a minute.");
-        else if (res.status === 422 && res.data && res.data.missing) fail("Nyro on this laptop is out of date. Open Settings and press Check Nyro, then Update.");
-        else fail((res.data && res.data.error) || "Nyro refused the request (it may be out of date: run the setup again).");
-      }, function () {
-        fail("Cannot reach Nyro on this laptop. Open Settings and press Check Nyro.");
+  // Starts one send. `p`: {base, sends, csrf, account, profile, emoji, list}. Resolves
+  // to {ok, kind, sent, failed} once it ended and its log was posted (see nyroSendFor).
+  // `quiet`: a 409 (the helper is busy) is answered with kind "busy" and no toast.
+  function startRun(p, quiet) {
+    return new Promise(function (resolve) {
+      if (working) { resolve({ ok: false, kind: "busy", sent: 0, failed: 0 }); return; }
+      onEnd = resolve;
+      var box = { base: p.base, sends: p.sends, csrf: p.csrf, account: p.account, count: p.list.length };
+      var body = { dry_run: false, handles: p.list };
+      if (p.profile) body.profile = p.profile; // another account's browser folder on the laptop
+      if (p.emoji) body.emoji = true; // the fire emoji is the default message
+      run = { account: p.account, profile: p.profile, total: p.list.length, done: 0, known: false };
+      box.pending = true; // not accepted yet: a page load during the Allow prompt still shows it
+      saveRun(box);
+      busy(true);
+      token(box.base).then(function (tok) {
+        if (!tok) return;
+        // A helper older than version 4 would quietly use the first account's login.
+        var safe = p.profile ? call(box.base, "GET", "/status", tok).then(function (r) {
+          return r.status === 200 && r.data && (r.data.version || 0) >= 4;
+        }) : Promise.resolve(true);
+        return safe.then(function (ok) {
+          if (!ok) { fail("Nyro on this laptop is out of date for a second account. Open Settings and press Check Nyro, then Update."); return; }
+          return call(box.base, "POST", "/run", tok, body).then(function (res) {
+            if (res.status === 202) { say("Sending in the TikTok window. Leave it open."); delete box.pending; saveRun(box); poll(box, tok); return; }
+            if (res.status === 403) { save(""); fail("Nyro no longer trusts this browser. Press Read chats on Settings."); }
+            else if (res.status === 409) give("busy", quiet ? "" : "Nyro is busy with another run. Try again in a minute.");
+            else if (res.status === 422 && res.data && res.data.missing) fail("Nyro on this laptop is out of date. Open Settings and press Check Nyro, then Update.");
+            else fail((res.data && res.data.error) || "Nyro refused the request (it may be out of date: run the setup again).");
+          }, function () {
+            fail("Cannot reach Nyro on this laptop. Open Settings and press Check Nyro.");
+          });
+        }, function () {
+          fail("Cannot reach Nyro on this laptop. Open Settings and press Check Nyro.");
         });
-      }, function () {
-        fail("Cannot reach Nyro on this laptop. Open Settings and press Check Nyro.");
       });
     });
   }
+
+  // The Send now button: what to send comes from the button, read at the click.
+  function start(button, only) {
+    var list = only || handles(button);
+    if (!list.length) { say("No streak chats to send to."); return; }
+    startRun({
+      base: button.dataset.helper,
+      sends: button.dataset.sends,
+      csrf: button.dataset.csrf,
+      account: accountOf(button),
+      profile: button.dataset.profile || "",
+      emoji: button.dataset.emoji === "1",
+      list: list
+    }, false);
+  }
+
+  // For the all-accounts list: sends to `handles` for exactly this account, follows
+  // the run to its end and posts the send log with that account. Resolves, after the
+  // log was posted, to {ok, kind, sent, failed}. kind: "" (done), "signin" or "check"
+  // (the run's problem_kind; "check" too for an older helper's problem text),
+  // "busy" (the helper answered 409, or a send is already going here: nothing
+  // started), "stopped", "error" (anything else that went wrong).
+  window.nyroSendFor = function (opts) {
+    var account = parseInt(opts && opts.account, 10) || 0;
+    var list = opts && Array.isArray(opts.handles) ? opts.handles.filter(function (h) { return typeof h === "string"; }) : [];
+    // The helper address, send-log address and token come from #autoread, which every
+    // page has; the Send now button is only a fallback (a page may not draw one).
+    var first = buttons()[0];
+    var root = document.getElementById("autoread");
+    var base = (root && root.dataset.url) || (first && first.dataset.helper) || "";
+    var sends = (root && root.dataset.sends) || (first && first.dataset.sends) || "";
+    var csrf = (root && root.dataset.csrf) || (first && first.dataset.csrf) || "";
+    if (!account || !list.length || !base || !sends) return Promise.resolve({ ok: false, kind: "error", sent: 0, failed: 0 });
+    return startRun({
+      base: base,
+      sends: sends,
+      csrf: csrf,
+      account: account,
+      profile: opts && typeof opts.profile === "string" ? opts.profile : "",
+      emoji: !!opts && opts.emoji === true,
+      list: list
+    }, true);
+  };
 
   // A full page load (not a tab change) lost the loop above: pick the run up again.
   adopt();

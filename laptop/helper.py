@@ -61,7 +61,7 @@ except ImportError:  # run as `python laptop/helper.py`
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 35
+HELPER_VERSION = 36
 # CREATE_NO_WINDOW. Never add DETACHED_PROCESS (0x8) to it: that cancels this flag
 # and the new helper's child python opens a visible console.
 WINDOWS_NO_WINDOW = 0x08000000
@@ -356,7 +356,14 @@ class HelperCore:
         self.scan_chats = scan_chats
         self.send_chats = send_chats
         self.scan_installed = scan_installed or _scan_installed
-        self._scan = {"running": False, "phase": "", "chats": None, "problem": ""}
+        self._scan = {
+            "running": False,
+            "phase": "",
+            "chats": None,
+            "problem": "",
+            "problem_kind": "",
+        }
+        self._busy = None  # {"kind": "send" | "read", "profile": key} while running
         self._lock = threading.Lock()
         self._running = False
         self._progress = None  # while a send by handles runs: (total, the live result)
@@ -486,6 +493,7 @@ class HelperCore:
         gui = bool(self.gui_installed())
         with self._lock:
             running, last, progress = self._running, self._last, self._progress
+            busy = dict(self._busy) if self._busy else None
         return Response(
             200,
             {
@@ -493,6 +501,7 @@ class HelperCore:
                 "ready": gui and all(present.values()),
                 "gui_installed": gui,
                 "running": running,
+                "busy": busy,
                 "scanning": self._scan["running"],
                 "can_scan": bool(self.scan_chats) and bool(self.scan_installed()),
                 "can_send": bool(self.send_chats) and bool(self.scan_installed()),
@@ -562,6 +571,7 @@ class HelperCore:
             if self._running or self._scan["running"] or self._updating:
                 return Response(409, {"error": "A run is already in progress."})
             self._running = True
+            self._busy = {"kind": "send", "profile": profile}
             self._stop.clear()
             self._thread = threading.Thread(
                 target=self._work,
@@ -779,8 +789,10 @@ class HelperCore:
                 "phase": "opening",
                 "chats": None,
                 "problem": "",
+                "problem_kind": "",
                 "found": 0,
             }
+            self._busy = {"kind": "read", "profile": profile}
             self._stop.clear()
             self._scan_thread = threading.Thread(
                 target=self._scan_work,
@@ -806,7 +818,7 @@ class HelperCore:
     def _scan_work(
         self, profile="", background=False, reopen=False, known=None, quick=False
     ):
-        chats, problem = None, ""
+        chats, problem, kind = None, "", ""
         extra = {"found": self._set_found}  # the rest only when asked for
         if profile:
             extra["profile"] = profile
@@ -830,17 +842,23 @@ class HelperCore:
                     taken["stats"] = dict(getattr(scan, "LAST_STATS", None) or {})
                 if chats and self.warm_pool:
                     self.warm_pool.clear_problem(profile)
+        except scan.SignInNeeded as exc:
+            problem, kind = str(exc), "signin"
+        except scan.ChatsNotShown as exc:
+            problem, kind = str(exc), "check"
         except scan.ScanError as exc:
             problem = str(exc)
         except Exception as exc:
             traceback.print_exc()
             problem = safe_problem(exc)
         with self._lock:
+            self._busy = None
             self._scan = {
                 "running": False,
                 "phase": "done" if chats else "error",
                 "chats": chats,
                 "problem": problem,
+                "problem_kind": kind,
                 "found": len(chats or []),
             }
             stats = taken.get("stats")
@@ -938,6 +956,10 @@ class HelperCore:
                 last = self._work_handles(dry_run, handles, emoji_only, profile)
             else:
                 last = self._work_pictures(dry_run)
+        except scan.SignInNeeded as exc:
+            last = self._failed(dry_run, str(exc), "signin")
+        except scan.ChatsNotShown as exc:
+            last = self._failed(dry_run, str(exc), "check")
         except scan.ScanError as exc:
             last = self._failed(dry_run, str(exc))
         except Exception as exc:
@@ -946,16 +968,18 @@ class HelperCore:
         with self._lock:
             self._last = last
             self._running = False
+            self._busy = None
             self._progress = None
 
     @staticmethod
-    def _failed(dry_run, problem):
+    def _failed(dry_run, problem, kind=""):
         return {
             "dry_run": dry_run,
             "ok": False,
             "sent": 0,
             "skipped": 0,
             "problem": problem,
+            "problem_kind": kind,
         }
 
     def _work_handles(self, dry_run, handles, emoji_only=False, profile=""):
@@ -986,6 +1010,7 @@ class HelperCore:
             "sent": len(out["sent"]) + len(out["emoji"]),
             "skipped": len(out["failed"]),
             "problem": out["problem"],
+            "problem_kind": "",
             "sent_handles": out["sent"],
             "emoji_handles": out["emoji"],
             "failed_handles": out["failed"],
@@ -1000,6 +1025,7 @@ class HelperCore:
             "sent": len(result.sent),
             "skipped": len(result.failed),
             "problem": result.problem,
+            "problem_kind": "",
         }
 
     def wait(self, timeout=None):

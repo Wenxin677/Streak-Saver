@@ -12,8 +12,10 @@
      shadows. A shadow is only for what floats: dialogs, popovers, toasts.
    - Every text colour is at least 4.5:1 on its background. State is never
      colour alone: a word or a shape goes with it.
-   - No style attributes (the CSP blocks them); numbers reach CSS through
-     <progress> or classes.
+   - No style attributes in the markup (the CSP blocks them). A number reaches CSS
+     through <progress>, a class, or a script that sets a property on element.style
+     (Send now's --fill, an account ring's stroke-dashoffset): setting it through the
+     CSS object model is allowed by the CSP, an inline style="" is not.
    - Motion is calm: a press, a change of colour, what opens and closes, and a
      page change (the page fades and slides in by 10 px, about 300 ms). Nothing
      animates on load. It switches off with prefers-reduced-motion.
@@ -452,7 +454,8 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .pet[data-room] .pet-say { top: clamp(18px, calc(var(--nyro-y, 50cqh) - var(--nyro-r, 60px) - 44px), calc(100cqh - 70px)); left: clamp(16px, calc(var(--nyro-x, 50cqw) + var(--nyro-r, 60px) + 8px), calc(100cqw - 284px)); }
 .pet[data-room] .pet-ask { top: clamp(18px, calc(var(--nyro-y, 50cqh) - var(--nyro-r, 60px) - 44px), calc(100cqh - 70px)); left: clamp(16px, calc(var(--nyro-x, 50cqw) + var(--nyro-r, 60px) + 8px), calc(100cqw - 284px)); }
 .pet-stage:has(.pet[data-room]) .stage-hint { padding: 3px 10px; border-radius: 999px; background: var(--surface); }
-/* Moves Nyro makes on request. */
+/* Moves Nyro makes on request. They sit inside .pet, so they stay centred on the room
+   whatever height the text under it takes (the list controls make it taller). */
 .pet-acts { position: absolute; z-index: 3; top: 50%; right: 16px; display: grid; gap: 4px; padding: 4px; border-radius: var(--r); background: var(--surface); transform: translateY(-50%); }
 .pet-acts button { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; color: var(--ink-2); transition: background var(--dur-micro) ease, color var(--dur-micro) ease, transform var(--dur-press) var(--ease-out); }
 .pet-acts button:hover { background: var(--surface-2); color: var(--ink); }
@@ -466,7 +469,7 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .stage-title { font-size: 32px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
 .lead { margin-top: 8px; max-width: 60ch; font-size: 16px; color: var(--ink-2); text-wrap: pretty; }
 .lead b { font-weight: 650; color: var(--ink); }
-.pet-cta { flex: none; display: flex; flex-wrap: wrap; gap: 8px; }
+.pet-cta { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* The dashboard's right column: Today is the one raised card; the rest sit on
    the page ground as plain lists. */
@@ -496,7 +499,7 @@ progress::-moz-progress-bar { border-radius: 3px; background: var(--lit); }
 .day-name { font-size: 13px; color: var(--ink-3); }
 .day.now .day-name { font-weight: 650; color: var(--ink); }
 
-.next, .top, .nyro { display: grid; gap: 8px; align-content: start; }
+.next, .top, .nyro, .accounts-box { display: grid; gap: 8px; align-content: start; }
 .rows { display: grid; }
 .row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 48px; margin-inline: -12px; padding: 8px 12px; border-radius: var(--r-sm); transition: background var(--dur-micro) ease, transform var(--dur-press) var(--ease-out); }
 .row:hover { background: var(--surface-2); }
@@ -756,4 +759,96 @@ button.acct-chip:disabled { opacity: .5; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .01ms !important; animation-delay: 0s !important; }
+}
+
+/* ---- Send or read every account, one after the other ---- */
+/* Send now: a fill grows inside the button while this account sends (send-all.js sets --fill). */
+.btn.is-filling { position: relative; isolation: isolate; overflow: hidden; }
+.btn.is-filling::before { content: ""; position: absolute; z-index: -1; inset: 0 auto 0 0; width: var(--fill, 0%); background: var(--lit); transition: width var(--dur-medium) var(--ease-out); }
+.btn.is-filling, .btn.is-filling:hover { background: var(--accent); color: var(--on-accent); }
+/* Busy buttons are dimmed, but the one that shows progress keeps its full contrast. */
+.btn.is-filling:disabled { opacity: 1; }
+
+/* The list controls under the dashboard buttons. */
+.run-all { flex: 1 1 100%; min-width: 0; display: grid; gap: 10px; margin-top: 4px; }
+.run-all:not(:has(.run-pick-item + .run-pick-item)) { display: none; }
+.run-pick { display: flex; flex-wrap: wrap; gap: 4px 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.run-pick legend { float: left; display: flex; align-items: center; min-height: 44px; padding: 0 8px 0 0; font-size: 13.5px; font-weight: 650; color: var(--ink-2); }
+.run-pick-item { position: relative; display: inline-flex; min-width: 0; max-width: 100%; }
+.run-pick-item input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+/* One line: a long account name is cut with an ellipsis (the full name is the title). */
+.run-pick-item label { position: relative; display: block; min-width: 44px; min-height: 44px; max-width: 100%; padding: 0 14px 0 38px; border-radius: 99px; background: var(--surface-2); color: var(--ink-2); font-size: 14px; font-weight: 500; line-height: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-pick-item label::before { content: ""; position: absolute; left: 10px; top: 50%; width: 18px; height: 18px; margin-top: -9px; border-radius: 5px; box-shadow: inset 0 0 0 2px var(--ink-3); background: var(--surface); }
+.run-pick-item input:checked + label { color: var(--ink); font-weight: 650; }
+.run-pick-item input:checked + label::before { background: var(--accent); box-shadow: none; }
+.run-pick-item label::after { content: ""; position: absolute; left: 16px; top: 50%; width: 5px; height: 9px; border: solid var(--on-accent); border-width: 0 2.5px 2.5px 0; transform: translateY(-65%) rotate(45deg); opacity: 0; }
+.run-pick-item input:checked + label::after { opacity: 1; }
+.run-pick-item input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
+.run-pick-item input:disabled + label { opacity: .6; cursor: default; }
+.run-all-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.run-all-btns .btn { min-height: 44px; min-width: 44px; }
+.run-all-status, .run-all-help { margin: 0; }
+.run-all-signin { font-weight: 650; color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
+
+/* The Accounts box (dashboard, right column): sits on the page like "Next up", not on a card. */
+.acct-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.acct-row { min-width: 0; }
+.acct-row form { display: contents; }
+.acct-main { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 44px; min-height: 56px; padding: 6px 12px 6px 8px; border-radius: var(--r-sm); background: var(--surface-2); color: var(--ink); text-align: left; }
+button.acct-main { transition: background var(--dur-micro) ease; }
+button.acct-main:hover { background: var(--soft); }
+.acct-row.in-use .acct-main { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+/* The row in use already has an accent border, so its focus ring is a different colour, outside it. */
+.acct-main:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.acct-text { flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; line-height: 1.3; }
+/* One line each: a long name is cut with an ellipsis (the full name is the title). */
+.acct-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 650; }
+.acct-use, .acct-state { font-size: 13px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+/* A list that needs the owner (paused, or signed out): the warning colour and a triangle, never colour alone. */
+.acct-row.is-warn .acct-state { font-weight: 650; color: var(--warn); }
+.acct-row.is-warn .acct-state::before { content: ""; display: inline-block; width: 10px; height: 9px; margin-right: 6px; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+/* The ring shows only while sending, reading or finished: idle, it looked like a radio button. */
+.acct-ring { display: none; flex: none; width: 32px; height: 32px; transform: rotate(-90deg); }
+.acct-ring.is-on { display: block; }
+.acct-ring circle { fill: none; stroke-width: 4; }
+.acct-ring-track { stroke: var(--line-strong); }
+.acct-ring-bar { stroke: var(--lit); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; transition: stroke-dashoffset var(--dur-medium) var(--ease-out); }
+.acct-ring.is-done .acct-ring-bar { stroke: var(--ok); }
+.acct-ring.is-spin .acct-ring-bar { stroke-dashoffset: 75 !important; transform-origin: 50% 50%; animation: acct-spin 1.2s linear infinite; }
+@keyframes acct-spin { to { transform: rotate(360deg); } }
+.acct-add .btn { min-height: 44px; }
+.acct-add .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
+/* Streaks page: one account at a time. The row scrolls sideways when it is too wide (a phone). */
+.acct-seg { display: flex; }
+.acct-seg form { display: contents; }
+.acct-seg-item { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; padding: 0 18px; border-radius: 9px; font-size: 14.5px; font-weight: 500; color: var(--ink-2); white-space: nowrap; transition: color var(--dur-micro) ease, background var(--dur-micro) ease; }
+/* .seg gives its buttons 34 px; these are 44 px, with the text centred. */
+.seg .acct-seg-item { height: 44px; line-height: normal; align-items: center; }
+.acct-seg-text { min-width: 0; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.acct-seg-item:hover { color: var(--ink); }
+.acct-seg-item[aria-current="true"] { background: var(--surface); color: var(--ink); font-weight: 650; cursor: default; }
+
+@media (max-width: 560px) {
+  .pet-cta { flex-basis: 100%; }
+  .pet-cta > .btn, .send-split { flex: 1 1 auto; }
+  .send-split > .btn:first-child { flex: 1 1 auto; }
+  .run-all-btns .btn { flex: 1 1 auto; }
+  .acct-seg { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn.is-filling::before, .acct-ring-bar { transition: none; }
+  .acct-ring.is-spin .acct-ring-bar { animation: none; }
+}
+/* Windows high contrast: shadows and backgrounds are dropped, so these controls get real outlines. */
+@media (forced-colors: active) {
+  .run-pick-item label::before { outline: 1px solid CanvasText; }
+  .run-pick-item input:checked + label::before { background: Highlight; outline-color: Highlight; }
+  .run-pick-item input:checked + label::after { border-color: HighlightText; }
+  .acct-main { border: 1px solid ButtonBorder; }
+  .acct-row.in-use .acct-main { border: 2px solid CanvasText; }
+  .acct-seg-item[aria-current="true"] { outline: 2px solid CanvasText; outline-offset: -2px; }
+  .acct-row.is-warn .acct-state::before { background: CanvasText; }
+  .acct-ring-track { stroke: GrayText; }
+  .acct-ring-bar, .acct-ring.is-done .acct-ring-bar { stroke: Highlight; }
 }

@@ -22,3 +22,6 @@
 | A scan that runs while the page reloads is not picked up again on the dashboard | The owner reports a missed read |
 | Show the TikTok @name in the header or the profile dialog | The owner asks for it |
 | The "Possible match" lines in the chat-not-found pop-up do not name the missing chat when several are missing | The owner reports confusion about which chat a match belongs to |
+| Profile card account switch without a reload (it still reloads the page; the dashboard Accounts box and the Streaks tabs already switch inline, `assets/js/account-switch.js`) | The owner finds the reload on the profile card annoying, or the card is next touched |
+| Run accounts together (owner switch): Send all and Read all go one after the other only. Left out on purpose (owner decision, [ADR-0018](decisions/ADR-0018-send-and-read-all-accounts-from-the-page.md)); TikTok's reaction to several accounts at once is unknown | The owner has tested Send all with accounts they can afford to lose and asks for it |
+| `services.account_named_in` quietly falls back to the active account when the `account` id in a send log or import is not the owner's (for example an account removed during a run); answer 400 instead | The owner approves the changed answer of `POST /inbox/sends/` and `POST /inbox/import/` |

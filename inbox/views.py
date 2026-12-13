@@ -40,6 +40,8 @@ def inbox(request):
         "inbox/inbox.html",
         {
             "account": account,
+            "accounts": services.owner_accounts(request),
+            "max_accounts": services.MAX_ACCOUNTS,
             "chats": shown,
             "tab": tab,
             "other": tab == "other",
@@ -331,8 +333,24 @@ def account_switch(request, pk):
     account = services.select_account(request, pk)
     if account is None:
         raise Http404
+    htmx = request.headers.get("HX-Request")
+    if htmx and request.POST.get("inline") == "1":
+        # The Streaks page switches tabs in place: tell the page which account is
+        # now active and let it redraw; no reload and no flash message.
+        response = HttpResponse(status=200)
+        response["HX-Trigger"] = json.dumps(
+            {
+                "nyro:account": {
+                    "account": account.pk,
+                    "profile": account.profile,
+                    "linked": account.linked,
+                    "label": account.label,
+                }
+            }
+        )
+        return response
     messages.success(request, f"Now using {account.label}.")
-    if request.headers.get("HX-Request"):
+    if htmx:
         # The profile card switches by htmx; a full reload makes every page
         # script pick up the new account. The answer carries the new account's
         # card so the reloaded page can show it without another request.

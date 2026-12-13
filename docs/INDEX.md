@@ -39,12 +39,13 @@ These rules were carried over from the Computer Science A project, with its agen
 - [decisions/ADR-0015-quick-read-on-site-open.md](decisions/ADR-0015-quick-read-on-site-open.md): accepted: the on-open read may stop after 10 unchanged chats in a row once every streak chat was read; `GET /inbox/read-plan/`, `POST /scan` `known`/`quick` (128 KB cap), fallback to a full read on any oddity.
 - [decisions/ADR-0016-compare-check-for-the-quick-read.md](decisions/ADR-0016-compare-check-for-the-quick-read.md): accepted: after a full read the helper says where a quick read would have stopped (`stats.quick_stop_at`), the server counts the streak chats it would have missed (`compare_at` / `quick_miss`), and Settings shows the count from this browser's storage; no schema change.
 - [decisions/ADR-0017-warm-window-owner-thread.md](decisions/ADR-0017-warm-window-owner-thread.md): accepted: one hidden TikTok window per wanted account (up to 3 since T07), each run by its own owner thread; the helper keeps the idle clock (600 s idle close, 900 s stale reload); the site sends heartbeats (`POST /warm`); any warm failure falls back to the cold launch. Power rules (T06): 180 s idle on battery, no window below 20% battery, owner mode auto/full/min. Several windows (T07): up to 3, one per linked account, opened one at a time 20 s apart; `POST /warm` takes `accounts` and `all_on_battery`. Kept list and top refresh (T08): the opening read keeps the last full read in memory, `seq` in each `/warm` entry, `READ_GATE` for the shared read stats.
+- [decisions/ADR-0018-send-and-read-all-accounts-from-the-page.md](decisions/ADR-0018-send-and-read-all-accounts-from-the-page.md): accepted: the page drives Send all / Read all one helper call at a time, one account after the other (no run-together switch); pause on sign-in or check, resume by hand only; `nyroRunAll` kept 12 h; inline account switch with a reload fallback; helper `busy` and `problem_kind` (version 36); `GET /streaks/send-list/<pk>/`.
 - [decisions/ADR-0003-send-now-free-hosting.md](decisions/ADR-0003-send-now-free-hosting.md): Send now on the free web service; the schedule waits for a worker (superseded by ADR-0010).
 - [decisions/ADR-0010-remove-server-side-tiktok.md](decisions/ADR-0010-remove-server-side-tiktok.md): the server-side TikTok connection (cookie, headless browser, worker, cron) is removed; only the laptop browser login stays.
 
 ## Plans (`plans/`)
 
-- [plans/chat-read-speed/README.md](plans/chat-read-speed/README.md): the approved plan to make the chat read faster (timing log, quick read, warm window, power-aware, all accounts), task order T01 to T09 and how each task runs; one file per task beside it.
+- [plans/chat-read-speed/README.md](plans/chat-read-speed/README.md): the approved plan to make the chat read faster (timing log, quick read, warm window, power-aware, all accounts), task order T01 to T09 (T09 built, PR pending) and how each task runs; one file per task beside it.
 
 ## Failures (`failures/`)
 
@@ -58,6 +59,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-13-all-accounts-send-read.md](changes/2026/2026-12-13-all-accounts-send-read.md): Send all and Read all for several accounts one after the other from the dashboard, an Accounts box with live rows and rings, account tabs on Streaks, an inline account switch, `GET /streaks/send-list/<pk>/`, helper `busy` and `problem_kind` (helper version 36).
 - [changes/2026/2026-12-13-fast-read-now-warm.md](changes/2026/2026-12-13-fast-read-now-warm.md): a new warm window reads the whole list once and keeps it in memory; Read now is a quick read in a ready window; a change at the top of the list raises `seq` and the site starts a quiet quick read; `READ_GATE` serialises reads (helper version 35).
 - [changes/2026/2026-12-13-warm-all-accounts.md](changes/2026/2026-12-13-warm-all-accounts.md): the helper keeps a hidden window for each linked account, up to 3, opened one at a time; `POST /warm` takes `accounts` and `all_on_battery`; Settings checkbox "Keep all accounts ready on battery" (helper version 34).
 - [changes/2026/2026-12-12-power-aware-warm-window.md](changes/2026/2026-12-12-power-aware-warm-window.md): the site reports battery state and the owner's power mode with each heartbeat; the helper keeps the window 600 s plugged in, 180 s on battery, none below 20%; Settings "Power use" radio group; `POST /warm` takes `power` and `mode` (helper version 33).

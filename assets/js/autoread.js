@@ -12,7 +12,12 @@
 (function () {
   "use strict";
   var root = document.getElementById("autoread");
-  if (!root || root.dataset.linked !== "1") return;
+  if (!root) return;
+  // The page may be opened on an account that is not linked yet and then switched
+  // (no reload) to one that is, so this script always stays alive. Only the
+  // automatic read and the update warning at load are limited to a linked page;
+  // Read now and nyroReadFor work whenever the account at hand is linked.
+  var linkedAtLoad = root.dataset.linked === "1";
   // Settings has its own Connect button and status line. It is left to those for
   // the automatic read and the update warning (checked when /status answers), but
   // this script still shows a read in progress and answers Read now there.
@@ -20,15 +25,16 @@
   var TOKEN = "laptopHelperToken";
   var OFF = "autoReadChats";
   var EVERY = 30 * 60 * 1000;
-  var base = root.dataset.url;
-  var ACCOUNT = parseInt(root.dataset.account, 10) || 0; // the TikTok account this page shows
-  var PROFILE = root.dataset.profile || ""; // its browser folder on the laptop
-  var LAST = "autoReadAt" + ACCOUNT; // each account has its own 30 minute clock
+  // The account on screen changes without a reload, so these are read from the
+  // page each time they are used.
+  function ACCOUNT() { return parseInt(root.dataset.account, 10) || 0; } // the TikTok account this page shows
+  function PROFILE() { return root.dataset.profile || ""; } // its browser folder on the laptop
+  function LAST(account) { return "autoReadAt" + account; } // each account has its own 30 minute clock
   var WANT = parseInt(root.dataset.version, 10) || 0; // the helper version the site hands out
   var NOTICE = "helperUpdateNoticed"; // sessionStorage: warned already in this tab
   var QUICK_HELPER = 30; // the first helper version that takes the known chats for a quick read
   var QUICK_WARM = 35; // the first helper version that reads quickly in a ready warm window
-  var FULL = "nyroFullReadAt" + ACCOUNT; // when this account was last read in full
+  function FULL(account) { return "nyroFullReadAt" + account; } // when this account was last read in full
   var READ_ACCOUNT = "nyroReadAccount"; // the account of the last import from this browser
   var MAX_PLAN_BODY = 120000; // bytes; the helper takes 128 KB
   var RUN = "autoReadRun"; // {account, startedAt}: a read started here that is not imported yet
@@ -40,9 +46,6 @@
     try { window.localStorage.setItem(key, value); } catch (e) { /* works without storage */ }
   }
 
-  // Read each time: pairing on Settings then changing tab must work without a reload.
-  var due = get(OFF) !== "off" && Date.now() - Number(get(LAST) || 0) >= EVERY;
-
   function call(method, path, body, seconds) {
     var token = get(TOKEN);
     if (!token) return Promise.reject(new Error("not connected"));
@@ -53,7 +56,7 @@
       options.headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(body);
     }
-    return fetch(base + path, options)
+    return fetch(root.dataset.url + path, options)
       .then(function (r) {
         return r.text().then(function (text) {
           var data = null;
@@ -129,6 +132,14 @@
   var reading = null;
   var busyRead = false; // a read started here has not ended yet
   var deadline = 0;
+  // The read going now: {account, profile, done}. Never two at once. `done` takes
+  // {ok, kind} when the read has ended; the panel shows it only on its own account.
+  var job = null;
+
+  // Tells the other scripts (the account rows) that a read began, moved on or ended.
+  function changed(state) {
+    window.dispatchEvent(new CustomEvent("nyro:run-changed", { detail: { kind: "read", state: state } }));
+  }
 
   function paintRead() {
     // The dashboard's Read now button waits while a read is going.
@@ -136,8 +147,9 @@
     document.querySelectorAll("[data-read-progress]").forEach(paintPanel);
   }
   function paintPanel(panel) {
-    panel.hidden = !reading || quietRead; // a read started by a list change draws nothing
-    if (!reading || quietRead) return;
+    var shown = !!reading && !quietRead && !!job && job.account === ACCOUNT();
+    panel.hidden = !shown; // a read started by a list change, or of another account, draws nothing
+    if (!shown) return;
     var label = panel.querySelector("[data-read-progress-text]");
     var tally = panel.querySelector("[data-read-progress-count]");
     var bar = panel.querySelector("[data-read-progress-bar]");
@@ -155,6 +167,7 @@
   }
   document.body.addEventListener("htmx:afterSwap", paintRead);
   document.body.addEventListener("htmx:afterSettle", paintRead);
+  window.addEventListener("nyro:account-changed", paintRead);
 
   // The read this page started or picked up, kept in localStorage so a page that
   // was left does not lose its chats: the next page imports them (once).
@@ -164,19 +177,22 @@
   var grace = -1; // polls left after the 4 minute limit
   var quietRead = false; // the read in progress was started by a list change: no news, no toast
 
-  function pendingRun() {
+  function pendingRun(account) {
     try {
       var rec = JSON.parse(get(RUN) || "null");
-      if (rec && rec.account === ACCOUNT && typeof rec.startedAt === "number") return rec;
+      if (rec && rec.account === account && typeof rec.startedAt === "number") return rec;
     } catch (e) { /* none */ }
     return null;
   }
-  function unsaved(rec) { return !!rec && Number(get(LAST) || 0) < rec.startedAt; }
+  function unsaved(rec, account) { return !!rec && Number(get(LAST(account)) || 0) < rec.startedAt; }
   function clearRun() {
     try { window.localStorage.removeItem(RUN); } catch (e) { /* works without storage */ }
   }
 
-  function endRead() {
+  // kind: "" the chats were imported, "signin", "check" or "stopped" (see nyroReadFor).
+  function endRead(kind) {
+    var ended = job;
+    job = null;
     reading = null;
     busyRead = false;
     polling = false;
@@ -188,37 +204,39 @@
     misses = 0;
     grace = -1;
     paintRead();
+    changed("end");
+    if (ended && ended.done) ended.done({ ok: !kind, kind: kind || "" });
   }
 
   // A quick read is only for the on-open read, and only when the last full read of
   // this account was today (local date) and under 3 days ago. Anything missing or
   // unreadable means a full read.
-  function wantsQuick() {
-    var at = Number(get(FULL));
+  function wantsQuick(account) {
+    var at = Number(get(FULL(account)));
     if (!at || at > Date.now() || Date.now() - at >= 3 * 24 * 60 * 60 * 1000) return false;
-    if (get(READ_ACCOUNT) !== String(ACCOUNT)) return false;
+    if (get(READ_ACCOUNT) !== String(account)) return false;
     return new Date(at).toDateString() === new Date().toDateString();
   }
 
   // The site's plan of the chats it knows, or null (a failure never blocks the read).
-  function fetchPlan() {
+  function fetchPlan(account) {
     var controller = new AbortController();
     var stop = setTimeout(function () { controller.abort(); }, 4000);
-    return fetch(root.dataset.plan + "?account=" + ACCOUNT, { credentials: "same-origin", signal: controller.signal })
+    return fetch(root.dataset.plan + "?account=" + account, { credentials: "same-origin", signal: controller.signal })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) { return d && d.plan && typeof d.plan === "object" ? d.plan : null; })
       .catch(function () { return null; })
       .finally(function () { clearTimeout(stop); });
   }
 
-  function save(chats, me, stats, quiet) {
+  function save(account, chats, me, stats, quiet) {
     var partial = !!stats && stats.partial === true;
     var shown = text(me, 30);
     var began = Date.now();
     // A full read that was given the known chats says where a quick read would have stopped.
     var stop = !partial && stats ? stats.quick_stop_at : undefined;
     var compare = typeof stop === "number" && isFinite(stop) && stop >= 0 && Math.floor(stop) === stop;
-    var sent = { account: ACCOUNT, chats: chats, me: shown, partial: partial };
+    var sent = { account: account, chats: chats, me: shown, partial: partial };
     if (compare) sent.compare_at = stop;
     return fetch(root.dataset.import, {
       method: "POST",
@@ -226,17 +244,17 @@
       headers: { "Content-Type": "application/json", "X-CSRFToken": root.dataset.csrf },
       body: JSON.stringify(sent)
     }).then(function (r) {
-      if (!r.ok) return;
-      put(LAST, String(Date.now()));
-      put(READ_ACCOUNT, String(ACCOUNT));
-      if (!partial) put(FULL, String(Date.now()));
+      if (!r.ok) return false;
+      put(LAST(account), String(Date.now()));
+      put(READ_ACCOUNT, String(account));
+      if (!partial) put(FULL(account), String(Date.now()));
       put("nyroReadSave", JSON.stringify({ ms: Math.max(0, Date.now() - began), at: Date.now() }));
       return r.json().then(function (d) { return d; }, function () { return null; }).then(function (d) {
         var n = d && d.new;
         if (compare && d && typeof d.quick_miss === "number") {
-          put("nyroQuickCheck" + ACCOUNT, JSON.stringify({ missed: count(d.quick_miss), at: Date.now() }));
+          put("nyroQuickCheck" + account, JSON.stringify({ missed: count(d.quick_miss), at: Date.now() }));
         } else if (!partial && stop === null) {
-          put("nyroQuickCheck" + ACCOUNT, JSON.stringify({ missed: null, at: Date.now() }));
+          put("nyroQuickCheck" + account, JSON.stringify({ missed: null, at: Date.now() }));
         }
         var renames = d ? count(d.renames) : 0;
         var changes = d && Array.isArray(d.changed) && d.changed.length > 0;
@@ -251,6 +269,7 @@
           });
         }
         refreshPage();
+        return true;
       });
     });
   }
@@ -263,12 +282,29 @@
     reading = { phase: "done", found: count(d.found), saving: true };
     paintRead();
     var quiet = quietRead;
-    return save(d.chats, d.me, d.stats, quiet).then(endRead, endRead);
+    return save(job.account, d.chats, d.me, d.stats, quiet).then(
+      function (saved) { endRead(saved ? "" : "check"); },
+      function () { endRead("check"); }
+    );
+  }
+
+  // Why a read that is not running ended without chats for this page to import.
+  // An older helper has no problem_kind: any problem text then counts as "check".
+  function readKind(d) {
+    if (d.problem_kind === "signin") return "signin";
+    if (d.problem_kind === "check") return "check";
+    var problem = text(d.problem, 300);
+    // Only the owner's own Stop is "stopped"; any other text, even one that starts with
+    // "Stopped" (such as "Stopped after 3 tries in a row failed"), is a problem to check.
+    if (/^Stopped from the Settings page\.?$/i.test(problem.trim())) return "stopped";
+    if (problem) return "check";
+    // Nothing read and nothing said: another page imports it, or it was cut short.
+    return d.chats && d.chats.length ? "" : "check";
   }
 
   function miss() {
     misses += 1;
-    if (misses >= 3) endRead(); // the helper went away; try again on the next visit
+    if (misses >= 3) endRead("check"); // the helper went away; try again on the next visit
     else poll();
   }
 
@@ -283,7 +319,7 @@
           // Signed out of TikTok: do not leave a window waiting; say what to do.
           call("POST", "/stop").catch(function () { /* nothing to undo */ });
           toast("TikTok needs you to sign in again. Press Read chats on Settings.", true);
-          endRead();
+          endRead("signin");
           return;
         }
         if (d.running) {
@@ -292,62 +328,97 @@
             if (grace < 0) grace = 2;
             if (grace === 0) {
               toast("Reading your chats is taking too long. Check Nyro on your laptop, then press Read now.", true);
-              endRead();
+              endRead("check");
               return;
             }
             grace -= 1;
           }
           reading = { phase: text(d.phase, 20), found: count(d.found), saving: false };
           paintRead();
+          changed("progress");
           poll();
           return;
         }
         // Look at the shared record again: another tab may have imported this read already.
-        if (d.chats && d.chats.length && ownRead && unsaved(pendingRun())) { importRead(d); return; }
-        endRead(); // an error, nothing read, or a read someone else imports
+        if (d.chats && d.chats.length && ownRead && unsaved(pendingRun(job.account), job.account)) { importRead(d); return; }
+        endRead(readKind(d)); // an error, nothing read, or a read someone else imports
       }, miss);
     }, 2000);
+  }
+
+  // The linked account that has this profile folder on the laptop, or null.
+  function accountOfProfile(profile) {
+    if (profile === PROFILE()) return { account: ACCOUNT(), profile: profile };
+    var list = [];
+    try { list = JSON.parse(document.getElementById("nyro-accounts").textContent); } catch (e) { list = []; }
+    var found = Array.isArray(list) ? list.filter(function (a) {
+      return a && a.profile === profile && typeof a.account === "number";
+    })[0] : null;
+    return found ? { account: found.account, profile: found.profile } : null;
+  }
+  // Whose read is going on the helper. The helper names it (busy.profile): that account,
+  // or none (do not take it over) when the profile is not one of this page's. An older
+  // helper has no busy key and cannot say: the read is taken to be the account on screen,
+  // as it was before the helper could tell.
+  function runningRead(s) {
+    if (!("busy" in s)) return { account: ACCOUNT(), profile: PROFILE() };
+    return s.busy && typeof s.busy.profile === "string" ? accountOfProfile(s.busy.profile) : null;
   }
 
   // A read already going (or finished while the page was away) when this page
   // opens. Resolves to true if it took the read over.
   function resume(s) {
-    var rec = pendingRun();
+    var account = ACCOUNT();
+    var rec = pendingRun(account);
     var may = s.scanning || s.running;
-    if (!may && !unsaved(rec)) { if (rec) clearRun(); return Promise.resolve(false); }
+    if (!may && !unsaved(rec, account)) { if (rec) clearRun(); return Promise.resolve(false); }
     return call("GET", "/scan").then(function (res) {
       var d = res.data;
       if (res.status !== 200 || !d) return false;
       if (d.running) {
         if (polling || busyRead) return true;
+        var who = runningRead(s);
+        if (!who) return false;
+        var mine = who.account === account ? rec : pendingRun(who.account);
         busyRead = true;
-        ownRead = unsaved(rec);
-        deadline = (rec ? rec.startedAt : Date.now()) + 4 * 60 * 1000;
+        ownRead = unsaved(mine, who.account);
+        job = { account: who.account, profile: who.profile, done: null };
+        deadline = (mine ? mine.startedAt : Date.now()) + 4 * 60 * 1000;
         reading = { phase: text(d.phase, 20), found: count(d.found), saving: false };
         paintRead();
+        changed("start");
         poll();
         return true;
       }
-      if (d.chats && d.chats.length && unsaved(pendingRun()) && !busyRead) { importRead(d); return true; }
+      if (d.chats && d.chats.length && unsaved(pendingRun(account), account) && !busyRead) {
+        job = { account: account, profile: PROFILE(), done: null };
+        importRead(d);
+        return true;
+      }
       if (rec) clearRun();
       return false;
     }, function () { return false; });
   }
 
-  // Starts a read when the helper at hand can take one; resolves to true if it did.
-  function begin(s, onOpen, quiet) {
-    if (s.running || s.scanning || !s.can_scan) return Promise.resolve(false);
+  // Starts a read of one account when the helper at hand can take one. Resolves to
+  // {started: true, finished} (finished: a promise of {ok, kind}) or
+  // {started: false, kind}: "busy" (the helper has a run going, or answered 409) or
+  // "check" (anything else that kept it from starting).
+  function begin(s, account, profile, onOpen, quiet) {
+    function no(kind) { return { started: false, kind: kind }; }
+    if (s.running || s.scanning) return Promise.resolve(no("busy"));
+    if (!s.can_scan) return Promise.resolve(no("check"));
     // A helper older than version 4 would read the first account's chats.
-    if (PROFILE && (s.version || 0) < 4) return Promise.resolve(false);
+    if (profile && (s.version || 0) < 4) return Promise.resolve(no("check"));
     // Off the screen: nothing pops up while the chats are read (older helpers
     // ignore the flag and show the window as before).
     var body = { background: true };
-    if (PROFILE) body.profile = PROFILE;
+    if (profile) body.profile = profile;
     // Every read sends the known chats to a helper that takes them; only the
     // on-open read after a full read today asks for a quick one.
     var planned = Promise.resolve(null);
-    var asQuick = !!onOpen && wantsQuick();
-    if (root.dataset.plan && (s.version || 0) >= QUICK_HELPER) planned = fetchPlan();
+    var asQuick = !!onOpen && wantsQuick(account);
+    if (root.dataset.plan && (s.version || 0) >= QUICK_HELPER) planned = fetchPlan(account);
     return planned.then(function (plan) {
       if (plan) {
         var withPlan = { background: body.background, known: plan };
@@ -361,42 +432,72 @@
       if (quiet && body.quick !== true) return null;
       return call("POST", "/scan", body);
     }).then(function (started) {
-      if (!started || started.status !== 202) return false;
+      if (!started) return no("check");
+      if (started.status === 409) return no("busy");
+      if (started.status !== 202) return no("check");
+      var finished = new Promise(function (resolve) {
+        job = { account: account, profile: profile, done: resolve };
+      });
       deadline = Date.now() + 4 * 60 * 1000;
       ownRead = true;
       quietRead = !!quiet;
-      put(RUN, JSON.stringify({ account: ACCOUNT, startedAt: Date.now() }));
+      put(RUN, JSON.stringify({ account: account, startedAt: Date.now() }));
       reading = { phase: "opening", found: 0, saving: false };
       paintRead();
+      changed("start");
       poll();
-      return true;
+      return { started: true, finished: finished };
     });
   }
 
-  // For other scripts (the "chat not found" pop-up): read the chats now, whatever
-  // the 30 minute clock or the Settings switch say. Resolves to true if a read began.
   // In a ready warm window of this account (helper new enough) the read is quick.
-  // {quiet: true} (a list change seen by warm.js) only ever runs that quick read and
-  // says nothing unless the import finds something new.
-  function warmReady(s) {
+  function warmReady(s, profile) {
     var list = Array.isArray(s.warm) ? s.warm : [];
     return (s.version || 0) >= QUICK_WARM && list.some(function (w) {
-      return !!w && w.profile === PROFILE && w.state === "ready";
+      return !!w && w.profile === profile && w.state === "ready";
     });
   }
 
-  window.nyroReadNow = function (opts) {
-    var quiet = !!opts && opts.quiet === true;
-    if (busyRead || polling || !get(TOKEN)) return Promise.resolve(false);
+  // Reads the chats of one account now, whatever the 30 minute clock or the
+  // Settings switch say. Never two reads at once: a second call while one is going
+  // is answered "busy". Resolves to {started: false, kind} or {started: true, finished}.
+  // {quiet: true} (a list change seen by warm.js) only ever runs that quick read and
+  // says nothing unless the import finds something new.
+  function launch(account, profile, quiet) {
+    function no(kind) { return { started: false, kind: kind }; }
+    if (!get(TOKEN)) return Promise.resolve(no("check"));
+    if (busyRead || polling) return Promise.resolve(no("busy"));
     busyRead = true;
     return call("GET", "/status").then(function (res) {
-      if (res.status !== 200 || !res.data) return false;
-      var quickWarm = warmReady(res.data);
-      if (quiet && !(quickWarm && wantsQuick())) return false;
-      return begin(res.data, quickWarm, quiet);
-    }).catch(function () { return false; }).then(function (started) {
-      if (!started) busyRead = false;
-      return started;
+      if (res.status !== 200 || !res.data) return no("check");
+      var quickWarm = warmReady(res.data, profile);
+      if (quiet && !(quickWarm && wantsQuick(account))) return no("check");
+      return begin(res.data, account, profile, quickWarm, quiet);
+    }).catch(function () { return no("check"); }).then(function (r) {
+      if (!r.started) busyRead = false;
+      return r;
+    });
+  }
+
+  // For other scripts (the "chat not found" pop-up, warm.js): read the account on
+  // screen now. Resolves to true as soon as a read began, false if none did.
+  window.nyroReadNow = function (opts) {
+    var quiet = !!opts && opts.quiet === true;
+    if (root.dataset.linked !== "1") return Promise.resolve(false);
+    return launch(ACCOUNT(), PROFILE(), quiet).then(function (r) { return r.started; });
+  };
+
+  // For the all-accounts list: read exactly this account, then resolve once the
+  // chats are imported or the read failed, with {ok, kind}. kind: "" (imported),
+  // "signin" (the read reached the sign-in page, or problem_kind signin), "check"
+  // (problem_kind check, any other problem text, or a failed import), "busy" (the
+  // helper had a run going: nothing started), "stopped".
+  window.nyroReadFor = function (opts) {
+    var account = parseInt(opts && opts.account, 10) || 0;
+    var profile = opts && typeof opts.profile === "string" ? opts.profile : "";
+    if (!account) return Promise.resolve({ ok: false, kind: "check" });
+    return launch(account, profile, false).then(function (r) {
+      return r.started ? r.finished : { ok: false, kind: r.kind };
     });
   };
 
@@ -419,7 +520,9 @@
     }, fail);
     paintRead();
   });
-  if (!get(TOKEN)) return;
+  if (!linkedAtLoad || !get(TOKEN)) return;
+  // Read at load: pairing on Settings then changing tab must work without a reload.
+  var due = get(OFF) !== "off" && Date.now() - Number(get(LAST(ACCOUNT())) || 0) >= EVERY;
   call("GET", "/status").then(function (res) {
     var s = res.data;
     if (res.status !== 200 || !s) return;
@@ -429,7 +532,7 @@
     return resume(s).then(function (taken) {
       if (taken || settings || !due || busyRead) return;
       busyRead = true;
-      return begin(s, true).then(function (started) { if (!started) busyRead = false; });
+      return begin(s, ACCOUNT(), PROFILE(), true).then(function (r) { if (!r.started) busyRead = false; });
     });
   }, function () { /* the helper is not running; stay quiet */ });
 })();

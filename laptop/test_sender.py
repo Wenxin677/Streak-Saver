@@ -965,6 +965,14 @@ class PartialResultTests(unittest.TestCase):
         loop.assert_not_called()
         self.assertTrue(self.closed)
 
+    def test_signed_out_background_send_raises_sign_in_needed(self):
+        def wait(page, context, sel, should_stop, say):
+            say("login")
+
+        with self.assertRaises(scan.SignInNeeded) as caught:
+            self.send(mock.MagicMock(), wait=wait, background=True, signed_in=False)
+        self.assertEqual(str(caught.exception), sender.SIGN_IN_AGAIN)
+
     def test_slow_chats_in_a_signed_in_background_window_are_waited_for(self):
         def wait(page, context, sel, should_stop, say):
             say("login")  # no rows yet, but the login is there

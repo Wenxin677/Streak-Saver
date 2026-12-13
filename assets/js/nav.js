@@ -25,6 +25,8 @@
   let saveTimer = 0;
   let swapGuard = 0;
   let swapTarget = null; // the #main the current swap put in place
+  let swapAfter = null; // called once the current swap has settled
+  let targeted = null; // {url, push, y} of the page being fetched or waiting its turn
 
   const main = () => document.getElementById("main");
 
@@ -125,12 +127,14 @@
   // Puts a page in place of #main. One swap at a time: htmx picks its target
   // when the swap starts, so a second swap begun during a view transition would
   // land in the page already on its way out. The newest page waits its turn.
-  function show(html, { id, path, y }) {
+  function show(html, { id, path, y, after }) {
     if (id !== current) return;
     if (swapping) {
-      queued = { html, opts: { id, path, y } };
+      queued = { html, opts: { id, path, y, after } };
       return;
     }
+    targeted = null;
+    swapAfter = after || null;
     swapping = true;
     clearTimeout(swapGuard);
     swapGuard = setTimeout(() => {
@@ -146,17 +150,15 @@
       scrolls.set(here(), Math.round(window.scrollY)); // the page being left
       history.pushState({ htmx: true }, "", path);
     }
-    window.htmx.swap(
-      "#main",
-      html,
-      { swapStyle: "outerHTML", swapDelay: 0, settleDelay: window.htmx.config.defaultSettleDelay, transition: true },
-      { select: "#main" },
-    );
+    swapMain(html);
   }
 
   function done() {
     clearTimeout(swapGuard);
     swapping = false;
+    const after = swapAfter;
+    swapAfter = null;
+    if (after) after();
     if (queued) {
       const next = queued;
       queued = null;
@@ -166,6 +168,7 @@
 
   function fail(url, why, push) {
     console.warn("nav: loading the page plainly:", why);
+    targeted = null;
     hideProgress();
     // Signed out, an error, or no network: load it plainly. A Back or Forward
     // step already moved the address, so it reloads instead of adding an entry.
@@ -174,12 +177,14 @@
   }
 
   // Fetches a page (the preloaded one when there is one) and shows it.
-  function go(url, { push, y }) {
+  function go(url, { push, y, fresh, after }) {
     const id = begin();
     const control = new AbortController();
     fetching = control;
+    targeted = { url, push, y };
     showProgress(id);
-    const preloaded = push && window.streakNav.takePreloaded ? window.streakNav.takePreloaded(url) : null;
+    // A page asked for again (fresh) is never the one fetched ahead of time: the server may show something else now.
+    const preloaded = push && !fresh && window.streakNav.takePreloaded ? window.streakNav.takePreloaded(url) : null;
     // One retry: a connection dropped mid-burst is not worth a full reload.
     const fetchTwice = () =>
       fetchPage(url, control.signal).catch((error) => {
@@ -192,7 +197,7 @@
         fetching = null;
         if (html === null) fail(url, "the server did not return a page", push);
         else if (!/\bid=["']main["']/.test(html)) fail(url, "the answer is not a page of this app", push);
-        else show(html, { id, path: push ? url : null, y });
+        else show(html, { id, path: push ? url : null, y, after });
       })
       .catch((error) => {
         if (error.name !== "AbortError" && id === current) fail(url, error.message, push);
@@ -268,5 +273,25 @@
     shown = el && el.dataset.section;
   });
 
-  window.streakNav = { fetchPage };
+  // Puts a page in place of #main without touching the address or the scroll
+  // (the account switch re-shows the page it is on).
+  function swapMain(html) {
+    window.htmx.swap(
+      "#main",
+      html,
+      { swapStyle: "outerHTML", swapDelay: 0, settleDelay: window.htmx.config.defaultSettleDelay, transition: true },
+      { select: "#main" },
+    );
+  }
+
+  // The server now shows something else for the same address (the account was
+  // switched): fetch the page again and swap it in, as a tab click would, so a tab
+  // click still on its way is not lost and an older page can never land over it.
+  // `after` is called once the new page has settled.
+  function refresh(after) {
+    const next = targeted || { url: here(), push: false, y: Math.round(window.scrollY) };
+    go(next.url, { push: next.push, y: next.y, fresh: true, after });
+  }
+
+  window.streakNav = { fetchPage, swapMain, refresh };
 })();

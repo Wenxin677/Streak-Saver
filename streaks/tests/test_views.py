@@ -70,6 +70,50 @@ class StreakViewTests(TestCase):
         self.assertIn('data-pet data-heat="1.00"', response.content.decode())
 
 
+class SendListTests(TestCase):
+    def setUp(self):
+        self.account = make_account("ana")
+        seed(self.account, [chat("@mia", 9)])
+        self.second = services_inbox.add_account(self.account.owner, "Second")
+        seed(self.second, [chat("@zed", 4)])
+
+    def url(self, pk):
+        return reverse("streaks:send_list", args=[pk])
+
+    def test_send_list_returns_handles_for_own_account(self):
+        self.client.login(username="ana", password=PASSWORD)
+        # The session is on the first account; the list is for the asked one.
+        response = self.client.get(self.url(self.second.pk))
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["account"], self.second.pk)
+        self.assertEqual(data["profile"], self.second.profile)
+        self.assertEqual(data["label"], "Second")
+        self.assertEqual(data["linked"], self.second.linked)
+        self.assertEqual(data["handles"], ["@zed"])
+        self.assertIs(data["emoji"], True)  # the default message is the fire emoji
+        self.assertIn("no-cache", response["Cache-Control"])
+        first = self.client.get(self.url(self.account.pk)).json()
+        self.assertEqual(first["handles"], ["@mia"])
+        self.assertEqual(self.client.post(self.url(self.second.pk)).status_code, 405)
+
+    def test_send_list_of_another_users_account_is_404(self):
+        other = make_account("bob")
+        self.client.login(username="ana", password=PASSWORD)
+        self.assertEqual(self.client.get(self.url(other.pk)).status_code, 404)
+
+    def test_send_list_needs_login(self):
+        response = self.client.get(self.url(self.account.pk))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("login", response["Location"])
+
+    def test_the_dashboard_carries_the_accounts(self):
+        self.client.login(username="ana", password=PASSWORD)
+        response = self.client.get(reverse("home"))
+        self.assertEqual(len(response.context["accounts"]), 2)
+        self.assertEqual(response.context["max_accounts"], services_inbox.MAX_ACCOUNTS)
+
+
 class DashboardNeedsTests(TestCase):
     def setUp(self):
         self.account = make_account("ana")
