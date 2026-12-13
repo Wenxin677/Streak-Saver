@@ -65,12 +65,12 @@ _LOW = Policy(False, False, IDLE_BATTERY_S, False)
 def policy_for(mode, charging, level):
     """The policy for the owner's mode and the laptop's power.
 
-    charging None means the battery could not be read: plugged in, in every mode.
-    Low battery (not charging and level below LOW_BATTERY) keeps no window, in
-    every mode. Otherwise "full" acts plugged in, "min" acts on battery, and
-    "auto" follows `charging`."""
+    charging None means the battery could not be read: plugged in for "auto" and
+    "full", but "min" always acts on battery. Low battery (not charging and
+    level below LOW_BATTERY) keeps no window, in every mode. Otherwise "full"
+    acts plugged in, "min" acts on battery, and "auto" follows `charging`."""
     if charging is None:
-        return _PLUGGED
+        return _BATTERY if mode == "min" else _PLUGGED
     if charging is False and level is not None and level < LOW_BATTERY:
         return _LOW
     if mode == "full":

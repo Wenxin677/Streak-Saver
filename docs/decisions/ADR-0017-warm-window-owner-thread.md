@@ -36,7 +36,7 @@ Until now the helper had no long-lived browser: each read or send launched Playw
 Added on 2026-12-12 by [T06](../plans/chat-read-speed/T06-power-aware.md). No new ADR: the concurrency model is the same and the API change is additive. [Change note](../changes/2026/2026-12-12-power-aware-warm-window.md).
 
 - **Rules** (fixed constants in `laptop/warm.py`, not settings):
-  - Plugged in, or battery unreadable: keep the window, idle close `IDLE_PLUGGED_S` = 600 s, the light top refresh is allowed (the refresh itself is T08; only the rule and plumbing exist here).
+  - Plugged in, or battery unreadable in Automatic and Always full: keep the window, idle close `IDLE_PLUGGED_S` = 600 s, the light top refresh is allowed (the refresh itself is T08; only the rule and plumbing exist here).
   - On battery: keep the window, idle close `IDLE_BATTERY_S` = 180 s, top refresh off.
   - On battery below `LOW_BATTERY` = 20%: no warm window is kept; an idle one closes at the next tick. A window with a job queued or running is never closed for power; it closes at a later tick once the job is done. Read now and Send now launch on demand as before. This applies in every mode, including Always full.
   - Mode `full` ("Always full") uses the plugged-in rules; mode `min` ("Always save battery") uses the battery rules even when plugged in. Charging at any level counts as plugged in. Exactly 20% is not low.
@@ -47,7 +47,7 @@ Added on 2026-12-12 by [T06](../plans/chat-read-speed/T06-power-aware.md). No ne
 - **Alternatives rejected.** Idle times as a setting (more to explain; fixed constants are enough). The policy computed in the page (the helper owns the idle clock and must hold the rule). The mode stored on the server or in a helper file (a schema or file change for a per-browser choice; the other Settings switches already use `localStorage`).
 - **Consequence: Chromium only.** `navigator.getBattery()` exists only in Chromium browsers (Chrome, Edge). Firefox and Safari report nothing, which counts as plugged in, so they keep the 10-minute rule.
 - **Spoofed heartbeat** (accepted risk): see T16 in the threat model.
-- **Unverified against the real site and real laptops:** the Battery Status API behaviour on real machines; a desktop with no battery may report charging at 100%; unreadable is treated as plugged in.
+- **Unverified against the real site and real laptops:** the Battery Status API behaviour on real machines; a desktop with no battery may report charging at 100%; unreadable is treated as plugged in, except in Always save battery, which acts as on battery.
 
 ## Alternatives considered
 - **Keep the idle clock in the page** (the site closes the window when it has been quiet): rejected. A closed tab, a sleeping laptop or a crashed page would leave the window open for ever; the helper is the one that knows.

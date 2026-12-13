@@ -234,7 +234,7 @@ class PowerTests(Setup):
 
     def test_unreadable_battery_acts_as_plugged_in(self):
         self.assertEqual(self.pool.policy, warm.policy_for("auto", None, None))
-        for mode in warm.MODES:
+        for mode in ("auto", "full"):
             for power in (None, (None, None), (None, 0.05)):
                 with self.subTest(mode=mode, power=power):
                     self.pool.beat("a", power=power, mode=mode)
@@ -242,6 +242,17 @@ class PowerTests(Setup):
                     self.assertTrue(policy.keep_warm and policy.full_power)
                     self.assertEqual(policy.idle_s, warm.IDLE_PLUGGED_S)
                     self.assertTrue(policy.top_refresh)
+
+    def test_always_minimized_acts_as_battery_when_the_battery_is_unreadable(self):
+        for power in (None, (None, None), (None, 0.05)):
+            with self.subTest(power=power):
+                self.pool.beat("a", power=power, mode="min")
+                self.assertEqual(
+                    self.pool.policy,
+                    warm.Policy(True, False, warm.IDLE_BATTERY_S, False),
+                )
+        self.idle(warm.IDLE_BATTERY_S + 1)
+        self.assertEqual(self.last().closed_for, ["idle"])
 
     def test_plugged_in_keeps_warm_ten_minutes_with_top_refresh(self):
         self.beat(True, 0.9)
