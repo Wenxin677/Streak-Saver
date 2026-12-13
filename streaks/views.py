@@ -1,8 +1,10 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.views.decorators.http import require_POST
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
 
 from inbox import services as inbox_services
 from inbox.models import Conversation
@@ -76,6 +78,8 @@ def home(request):
         "streaks/dashboard.html",
         {
             "account": account,
+            "accounts": inbox_services.owner_accounts(request),
+            "max_accounts": inbox_services.MAX_ACCOUNTS,
             **services.send_all_context(account),
             "today": today,
             "total": total,
@@ -128,3 +132,27 @@ def toggle_pause(request, pk):
     verb = "paused" if chat.send_paused else "resumed"
     messages.success(request, f"{chat.name} {verb}.")
     return redirect("home")
+
+
+@login_required
+@require_GET
+@never_cache
+def send_list(request, pk):
+    """What to send for one of the owner's accounts, so the page can send or read
+    them one after the other without switching the session account. Read-only."""
+    account = next(
+        (a for a in inbox_services.owner_accounts(request) if a.pk == pk), None
+    )
+    if account is None:
+        raise Http404
+    context = services.send_all_context(account)
+    return JsonResponse(
+        {
+            "account": account.pk,
+            "profile": account.profile,
+            "label": account.label,
+            "linked": account.linked,
+            "handles": context["send_handles"],
+            "emoji": context["emoji_only"],
+        }
+    )
