@@ -1,6 +1,6 @@
 # T06: Power-aware warm window
 
-- Status: planned, not started
+- Status: built, PR pending
 - Depends on: T05 merged; idea 10, decision 4
 - Branch: `feat/power-aware-warm`; one PR
 - Unverified against real laptops: the Battery Status API (`navigator.getBattery()`) exists only in Chromium browsers (Chrome, Edge); Firefox and Safari have none, and a browser may report a desktop with no battery as charging at 100%. Unreadable is treated as plugged in. Code defensively.
