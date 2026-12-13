@@ -17,7 +17,7 @@ def nav_section(request):
     match = getattr(request, "resolver_match", None)
     user = getattr(request, "user", None)
     if match is None or user is None or not user.is_authenticated:
-        return {"nav_section": "", "nav_items": ()}
+        return {"nav_section": "", "nav_items": (), "nyro_accounts": []}
     app, name = match.app_name, match.url_name
     section = {"inbox": "inbox"}.get(app, "")
     if name == "home":
@@ -29,12 +29,18 @@ def nav_section(request):
     )
     account = selected_account(request)
     linked = bool(account and account.linked)
+    accounts = owner_accounts(request)
     return {
         "nav_section": section,
         "nav_items": items,
         "account_linked": linked,
         "current_account": account,
-        "tiktok_account_count": len(owner_accounts(request)),
+        "tiktok_account_count": len(accounts),
+        "nyro_accounts": [
+            {"account": a.pk, "profile": a.profile, "label": a.label}
+            for a in accounts
+            if a.linked
+        ],
         "helper_port": settings.LAPTOP_HELPER_PORT,
         "helper_version": laptop_install.helper_version(),
     }

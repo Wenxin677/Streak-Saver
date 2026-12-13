@@ -1,6 +1,6 @@
 # T07: Warm windows for all accounts
 
-- Status: planned, not started
+- Status: built, PR pending
 - Depends on: T06 merged; idea 7, decision 5
 - Branch: `feat/warm-all-accounts`; one PR
 - Unverified: TikTok has not been tested with several accounts signed in at once on one laptop, each in its own hidden browser. It may notice, rate-limit or ask for a captcha. Starts are staggered and the number of windows is capped to keep that risk and the memory use small. Window memory figures below are estimates, not measurements.

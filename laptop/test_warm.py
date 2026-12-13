@@ -155,6 +155,7 @@ class PoolTests(Setup):
         self.assertEqual(old.closed_for, ["asked"])
         self.assertEqual(len(FakeWindow.made), 1)  # nothing for b yet
         old.state = "off"
+        self.clock.now += warm.OPEN_GAP_S  # one open after another, with a gap
         self.pool.beat("b")
         self.assertEqual(len(FakeWindow.made), 2)
         self.assertEqual(self.last().key, "b")
@@ -170,6 +171,7 @@ class PoolTests(Setup):
             entries, [{"profile": "a", "state": "off", "problem": "signin"}]
         )
         self.pool.clear_problem("a")
+        self.clock.now += warm.OPEN_GAP_S  # the gap after the failed open
         self.pool.beat("a")
         self.assertEqual(len(FakeWindow.made), 2)
 
@@ -186,6 +188,7 @@ class PoolTests(Setup):
 
     def test_only_the_last_eight_problems_are_remembered(self):
         for n in range(warm.MAX_PROBLEMS + 3):
+            self.clock.now += warm.OPEN_GAP_S  # each open waits for the gap
             self.pool.beat(f"p{n}")
             window = self.last()
             window.problem = "check"
@@ -331,7 +334,7 @@ class PowerTests(Setup):
         opening.state = "opening"
         opening.beat_at = self.clock.now
         self.pool._windows["b"] = opening
-        self.pool._wanted = "b"
+        self.pool._active = "b"
         self.pool.tick()
         self.assertEqual(opening.closed_for, ["power"])
 
@@ -391,6 +394,357 @@ class PowerTests(Setup):
                 "Nyro power: plugged",
             ],
         )
+
+
+class OpeningWindow(FakeWindow):
+    """Stays "opening" until a test says it is ready."""
+
+    def start(self):
+        self.state = "opening"
+
+
+class SeveralTests(Setup):
+    """Several linked accounts: which windows are wanted, and the steps taken."""
+
+    ACCOUNTS = ["a", "b", "c", "d"]
+    PLUGGED = (True, 0.9)
+    BATTERY = (False, 0.5)
+
+    def beat(self, active="a", accounts=None, power=PLUGGED, **kwargs):
+        accounts = self.ACCOUNTS if accounts is None else accounts
+        return self.pool.beat(active, power=power, accounts=accounts, **kwargs)
+
+    def step(self, seconds=warm.OPEN_GAP_S):
+        self.clock.now += seconds
+        self.pool.tick()
+
+    def settle(self, steps=6, **kwargs):
+        """Let the pool take its steps: a beat, then enough gaps."""
+        self.beat(**kwargs)
+        for _ in range(steps):
+            self.step()
+
+    def keys(self):
+        return [w.key for w in FakeWindow.made]
+
+    def window(self, key):
+        return next(w for w in FakeWindow.made if w.key == key)
+
+    def test_plugged_in_warms_every_linked_account_up_to_the_cap(self):
+        self.beat()
+        self.assertEqual(self.keys(), ["a"])
+        for _ in range(5):
+            self.step()
+        self.assertEqual(self.keys(), ["a", "b", "c"])
+        self.assertEqual(warm.MAX_WARM_WINDOWS, 3)
+        self.assertEqual(self.pool.wanted(), ["a", "b", "c"])
+
+    def test_the_account_in_use_always_gets_a_slot(self):
+        self.settle(active="d")
+        self.assertEqual(self.keys(), ["d", "a", "b"])
+        # the owner moves to c: c takes the slot of the last one
+        self.beat(active="c")
+        self.assertEqual(self.pool.wanted(), ["c", "a", "b"])
+        self.assertEqual(self.window("d").closed_for, ["asked"])
+        self.step()
+        self.assertEqual(self.keys(), ["d", "a", "b"])  # d is still closing
+        self.window("d").state = "off"
+        self.step()
+        self.assertEqual(self.keys(), ["d", "a", "b", "c"])
+
+    def test_on_battery_only_the_account_in_use_is_warm(self):
+        self.settle(power=self.BATTERY)
+        self.assertEqual(self.keys(), ["a"])
+        self.assertEqual(self.pool.wanted(), ["a"])
+
+    def test_all_on_battery_warms_the_others_on_battery(self):
+        self.settle(power=self.BATTERY, all_on_battery=True)
+        self.assertEqual(self.keys(), ["a", "b", "c"])
+        self.assertEqual(self.pool.policy.idle_s, warm.IDLE_BATTERY_S)
+        self.assertFalse(self.pool.policy.full_power)
+        # the choice is dropped by the next beat that does not repeat it
+        self.beat(power=self.BATTERY)
+        self.assertEqual(self.pool.wanted(), ["a"])
+
+    def test_always_minimized_acts_as_battery_for_other_accounts(self):
+        self.settle(power=self.PLUGGED, mode="min")
+        self.assertEqual(self.keys(), ["a"])
+        self.settle(power=self.PLUGGED, mode="min", all_on_battery=True)
+        self.assertEqual(self.keys(), ["a", "b", "c"])
+
+    def test_always_full_warms_every_account_on_battery(self):
+        self.settle(power=self.BATTERY, mode="full")
+        self.assertEqual(self.keys(), ["a", "b", "c"])
+
+    def test_unreadable_battery_follows_the_mode(self):
+        for mode, expected in (("auto", ["a", "b", "c"]), ("full", ["a", "b", "c"])):
+            with self.subTest(mode=mode):
+                FakeWindow.made = []
+                self.setUp()
+                self.settle(power=None, mode=mode)
+                self.assertEqual(self.keys(), expected)
+        FakeWindow.made = []
+        self.setUp()
+        self.settle(power=None, mode="min")
+        self.assertEqual(self.keys(), ["a"])  # acts as battery
+        self.settle(power=(None, 0.05), mode="min", all_on_battery=True)
+        self.assertEqual(self.keys(), ["a", "b", "c"])
+
+    def test_low_battery_warms_none_even_with_all_on_battery(self):
+        for mode in warm.MODES:
+            with self.subTest(mode=mode):
+                self.settle(power=(False, 0.19), mode=mode, all_on_battery=True)
+                self.assertEqual(self.pool.wanted(), [])
+                self.assertEqual(FakeWindow.made, [])
+
+    def test_low_battery_closes_every_idle_window(self):
+        self.settle()
+        self.beat(power=(False, 0.1), all_on_battery=True)
+        self.assertEqual([self.window(k).closed_for for k in "abc"], [["power"]] * 3)
+
+    def test_windows_open_one_at_a_time_with_a_gap(self):
+        self.pool = warm.WarmPool(
+            profile_dir=lambda key: f"/p/{key}",
+            is_busy=lambda: self.busy,
+            make_window=OpeningWindow,
+            clock=self.clock,
+        )
+        self.beat()
+        first = self.window("a")
+        for _ in range(10):  # still opening: nothing else starts
+            self.step()
+        self.assertEqual(self.keys(), ["a"])
+        first.state = "ready"
+        self.pool.tick()  # the gap starts when it is ready
+        self.step(warm.OPEN_GAP_S - 1)
+        self.assertEqual(self.keys(), ["a"])
+        self.step(1)
+        self.assertEqual(self.keys(), ["a", "b"])
+        self.step(100)  # b is still opening
+        self.assertEqual(self.keys(), ["a", "b"])
+        self.window("b").state = "off"  # it failed: that starts the gap too
+        self.window("b").problem = "check"
+        self.pool.tick()
+        self.step(warm.OPEN_GAP_S - 1)
+        self.assertEqual(self.keys(), ["a", "b"])
+        self.step(1)
+        self.assertEqual(self.keys(), ["a", "b", "c"])  # d took b's slot
+
+    def test_after_a_failed_open_the_next_account_waits_for_the_gap(self):
+        self.beat(accounts=["a", "b"])
+        a = self.window("a")
+        a.problem = "signin"
+        a.state = "off"  # the open failed
+        self.pool.tick()  # the gap starts
+        self.step(warm.OPEN_GAP_S - 1)
+        self.assertEqual(self.keys(), ["a"])
+        self.step(1)
+        self.assertEqual(self.keys(), ["a", "b"])
+
+    def test_the_first_open_after_close_all_and_resume_is_immediate(self):
+        self.beat(accounts=["a", "b"])
+        self.pool.tick()  # a is ready: the gap runs
+        self.pool.close_all(0)
+        self.pool.resume()
+        self.beat(active="b", accounts=["b"])
+        self.assertEqual(self.keys(), ["a", "b"])
+
+    def test_no_account_key_is_logged_by_several_windows(self):
+        keys = ["zq9xk2", "ab12"]
+        with mock.patch("builtins.print") as printed:
+            self.beat(active="zq9xk2", accounts=keys, power=(True, 0.4321))
+            self.step()  # the first window is seen ready: the gap starts
+            self.step()  # the second window opens
+            self.beat(active="zq9xk2", accounts=keys, power=(False, 0.4322))
+            self.step(warm.CLOSE_GAP_S)  # the other window closes
+            self.beat(active="ab12", accounts=keys, power=(False, 0.1234))
+            self.step(warm.IDLE_PLUGGED_S + 1)
+            self.pool.close_all(0)
+        self.assertEqual(len(FakeWindow.made), 2)
+        text = " ".join(str(a) for c in printed.call_args_list for a in c.args)
+        for secret in ("zq9xk2", "ab12", "0.4321", "4321", "4322", "1234", "Bearer"):
+            self.assertNotIn(secret, text)
+
+    def test_windows_close_one_at_a_time(self):
+        self.settle()
+        self.beat(power=self.BATTERY)  # unplugged: b and c are not wanted
+        closing = [k for k in "abc" if self.window(k).state == "closing"]
+        self.assertEqual(len(closing), 1)
+        self.step(warm.CLOSE_GAP_S - 1)
+        self.assertEqual(len([w for w in FakeWindow.made if w.closed_for]), 1)
+        self.step(1)
+        self.assertEqual(self.window("a").closed_for, [])  # the active one stays
+        self.assertEqual(
+            [self.window(k).closed_for for k in "bc"], [["asked"], ["asked"]]
+        )
+        self.step(100)
+        self.assertEqual(self.window("a").closed_for, [])
+
+    def test_closes_come_before_opens(self):
+        self.settle()
+        self.beat(active="d", accounts=["d", "a", "b"])
+        self.assertEqual(self.window("c").closed_for, ["asked"])
+        self.step(warm.OPEN_GAP_S)
+        self.assertEqual(self.keys(), ["a", "b", "c"])  # c still closing: cap full
+        self.window("c").state = "off"
+        self.step(warm.OPEN_GAP_S)
+        self.assertEqual(self.keys(), ["a", "b", "c", "d"])
+
+    def test_a_free_slot_is_not_used_until_the_closes_are_done(self):
+        self.settle(accounts=["a", "b"])
+        self.assertEqual(self.keys(), ["a", "b"])
+        self.beat(active="c", accounts=["c", "a"])  # b goes, c comes
+        self.assertEqual(self.window("b").closed_for, ["asked"])
+        self.step(warm.OPEN_GAP_S)
+        self.assertEqual(self.keys(), ["a", "b", "c"])
+        self.assertEqual(self.window("c").state, "ready")
+
+    def test_no_window_opens_while_a_run_is_going(self):
+        self.busy = True
+        self.beat()
+        for _ in range(6):
+            self.step()
+        self.assertEqual(FakeWindow.made, [])
+        self.busy = False
+        self.step()
+        self.assertEqual(self.keys(), ["a"])
+        self.busy = True
+        for _ in range(6):
+            self.step()
+        self.assertEqual(self.keys(), ["a"])  # b waits for the run to end
+        self.busy = False
+        self.step()
+        self.assertEqual(self.keys(), ["a", "b"])
+
+    def test_a_signed_out_account_is_closed_and_the_others_stay(self):
+        self.settle()
+        b = self.window("b")
+        b.problem = "signin"
+        b.state = "off"  # its owner thread closed it
+        self.step()  # the freed slot goes to the next account
+        self.assertEqual(
+            self.pool.state(),
+            [
+                {"profile": "a", "state": "ready", "problem": ""},
+                {"profile": "c", "state": "ready", "problem": ""},
+                {"profile": "d", "state": "ready", "problem": ""},
+                {"profile": "b", "state": "off", "problem": "signin"},
+            ],
+        )
+        self.assertEqual(self.window("a").closed_for, [])
+        self.assertEqual(self.window("c").closed_for, [])
+        self.assertEqual(self.pool.wanted(), ["a", "c", "d"])
+        for _ in range(5):
+            self.step()
+        self.assertEqual(self.keys(), ["a", "b", "c", "d"])  # b is not reopened
+
+    def test_a_check_problem_stays_with_its_account_until_cleared(self):
+        self.settle(accounts=["a", "b", "c"])
+        b = self.window("b")
+        b.problem = "check"
+        b.state = "off"
+        for _ in range(5):
+            self.beat(accounts=["a", "b", "c"])
+            self.step()
+        self.assertEqual(self.keys(), ["a", "b", "c"])
+        self.assertEqual(self.pool.state()[-1]["problem"], "check")
+        self.pool.clear_problem("b")
+        self.step()
+        self.assertEqual(self.keys(), ["a", "b", "c", "b"])
+        self.assertEqual(self.pool.state()[-1]["problem"], "")
+
+    def test_an_unwanted_busy_window_closes_after_its_job(self):
+        self.settle(accounts=["a", "b"])
+        b = self.window("b")
+        b.state = "busy"
+        self.beat(power=self.BATTERY, accounts=["a", "b"])
+        for _ in range(5):
+            self.step()
+        self.assertEqual(b.closed_for, [])  # never during the job
+        b.state = "ready"  # the job ended
+        self.step(warm.CLOSE_GAP_S)
+        self.assertEqual(b.closed_for, ["asked"])
+
+    def test_an_unwanted_window_with_a_queued_job_is_kept_until_it_is_done(self):
+        self.settle(accounts=["a", "b"])
+        b = self.window("b")
+        b.pending = 1
+        self.beat(power=self.BATTERY, accounts=["a", "b"])
+        self.step(warm.OPEN_GAP_S)
+        self.assertEqual(b.closed_for, [])
+        b.pending = 0
+        self.step(warm.CLOSE_GAP_S)
+        self.assertEqual(b.closed_for, ["asked"])
+
+    def test_a_removed_account_loses_its_window_at_a_tick(self):
+        self.settle(accounts=["a", "b", "c"])
+        self.beat(accounts=["a", "c"])
+        self.assertEqual(self.window("b").closed_for, ["asked"])
+        self.assertEqual(self.window("c").closed_for, [])
+
+    def test_a_beat_without_accounts_keeps_only_the_account_in_use(self):
+        self.pool.beat("a", power=self.PLUGGED)
+        for _ in range(5):
+            self.step()
+        self.assertEqual(self.keys(), ["a"])
+        self.pool.beat("b")
+        self.assertEqual(self.window("a").closed_for, ["asked"])
+        self.assertEqual(self.pool.wanted(), ["b"])
+
+    def test_repeats_in_accounts_are_dropped_and_the_active_one_is_first(self):
+        self.beat(active="c", accounts=["a", "b", "a", "c"])
+        self.assertEqual(self.pool.wanted(), ["c", "a", "b"])
+
+    def test_closing_a_profile_keeps_it_closed_until_the_next_beat(self):
+        self.settle(accounts=["a", "b", "c"])
+        self.pool.close("b")
+        self.window("b").state = "off"
+        for _ in range(5):
+            self.step()
+        self.assertEqual(self.keys(), ["a", "b", "c"])
+        self.assertEqual(self.window("a").closed_for, [])
+        self.beat(accounts=["a", "b", "c"])
+        self.step()
+        self.assertEqual(self.keys(), ["a", "b", "c", "b"])
+
+    def test_closing_the_account_in_use_does_not_close_the_others(self):
+        self.settle(accounts=["a", "b", "c"])
+        self.pool.close("a")
+        self.window("a").state = "off"
+        for _ in range(5):
+            self.step()
+        self.assertEqual(self.keys(), ["a", "b", "c"])
+        self.assertEqual(self.window("b").closed_for, [])
+
+    def test_close_with_no_profile_closes_every_window(self):
+        self.settle(accounts=["a", "b", "c"])
+        self.assertEqual(self.pool.close(), 3)
+        self.assertEqual(self.pool.wanted(), [])
+        for w in FakeWindow.made:
+            w.state = "off"
+        for _ in range(5):
+            self.step()
+        self.assertEqual(self.keys(), ["a", "b", "c"])
+
+    def test_a_job_runs_in_the_window_of_its_own_account(self):
+        self.settle()
+        self.pool.run_in("b", lambda: "sent", lambda: False)
+        self.assertEqual(len(self.window("b").runs), 1)
+        self.assertEqual(self.window("a").runs, [])
+        with self.assertRaises(warm.WarmUnavailable):
+            self.pool.run_in("d", lambda: "x", lambda: False)  # no window: cold
+
+    def test_windows_share_the_idle_clock(self):
+        self.settle()
+        self.step(warm.IDLE_PLUGGED_S + 1)
+        self.assertEqual([self.window(k).closed_for for k in "abc"], [["idle"]] * 3)
+
+    def test_no_window_opens_after_close_all_until_resumed(self):
+        self.settle()
+        self.pool.close_all(0)
+        for _ in range(5):
+            self.step()
+        self.assertEqual(self.keys(), ["a", "b", "c"])
 
 
 class FakePage:

@@ -58,6 +58,14 @@
       });
       if (!root.querySelector('input[name="power-mode"]:checked')) document.getElementById("power-auto").checked = true;
     }
+    var warmAll = document.getElementById("warm-all-toggle");
+    if (warmAll) {
+      try { warmAll.checked = window.localStorage.getItem("nyroWarmAllOnBattery") === "on"; } catch (e) { /* default off */ }
+      warmAll.addEventListener("change", function () {
+        try { window.localStorage.setItem("nyroWarmAllOnBattery", warmAll.checked ? "on" : "off"); } catch (e) { /* works without storage */ }
+        window.dispatchEvent(new CustomEvent("nyro:power"));
+      });
+    }
     var aura = document.getElementById("aura-toggle");
     if (aura) {
       try { aura.checked = window.localStorage.getItem("nyroAura") !== "off"; } catch (e) { /* default on */ }

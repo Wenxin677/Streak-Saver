@@ -15,10 +15,28 @@ PAGE = """
      data-url="http://127.0.0.1:18765"></div>
 """
 
+# What templates/base.html writes with json_script: the linked accounts.
+ACCOUNTS = [
+    {"account": 1, "profile": "", "label": "Main"},
+    {"account": 2, "profile": "acct1", "label": "Side </b>"},
+    {"account": 3, "profile": "acct3", "label": "Third"},
+]
+
+
+def accounts_tag(accounts):
+    return (
+        '<script id="nyro-accounts" type="application/json">'
+        + json.dumps(accounts).replace("<", "\\u003C")
+        + "</script>"
+    )
+
+
 # `cfg.warm` is the status the helper answers on POST /warm.
 SETUP = """
 (cfg) => {
   window.calls = [];
+  window.toasts = [];
+  window.showToast = (text, bad) => window.toasts.push({ text, bad });
   window.fetch = (url, opts) => {
     opts = opts || {};
     const method = opts.method || "GET";
@@ -26,7 +44,7 @@ SETUP = """
     window.calls.push({ method, path, body: opts.body || null });
     let status = 200, data = {};
     if (path === "/status") data = cfg.status;
-    else if (path === "/warm") { status = cfg.warm; data = { warm: [] }; }
+    else if (path === "/warm") { status = cfg.warm; data = { warm: cfg.answer }; }
     return Promise.resolve({
       status, ok: status < 400,
       text: () => Promise.resolve(JSON.stringify(data)),
@@ -71,7 +89,16 @@ def launch(pw):
         return pw.chromium.launch(executable_path="/opt/pw-browsers/chromium")
 
 
-def run(*, status=None, storage=None, warm=200, battery=None, then):
+def run(
+    *,
+    status=None,
+    storage=None,
+    warm=200,
+    battery=None,
+    accounts=None,
+    answer=None,
+    then,
+):
     from playwright.sync_api import sync_playwright
 
     cfg = {
@@ -79,8 +106,10 @@ def run(*, status=None, storage=None, warm=200, battery=None, then):
         "storage": storage or {},
         "warm": warm,
         "battery": battery,
+        "answer": answer or [],
     }
-    html = "<!doctype html><html><body>" + PAGE + "</body></html>"
+    tag = accounts_tag(accounts) if accounts is not None else ""
+    html = "<!doctype html><html><body>" + PAGE + tag + "</body></html>"
     with sync_playwright() as pw:
         try:
             browser = launch(pw)
@@ -129,7 +158,16 @@ class WarmBeatTests(SimpleTestCase):
         first, second, third, body = run(then=check)
         self.assertEqual((first, second, third), (1, 2, 3))
         # No battery API and no saved mode: unreadable power, automatic mode.
-        self.assertEqual(body, {"profile": "acct1", "power": None, "mode": "auto"})
+        self.assertEqual(
+            body,
+            {
+                "profile": "acct1",
+                "power": None,
+                "mode": "auto",
+                "accounts": ["acct1"],
+                "all_on_battery": False,
+            },
+        )
 
     def test_no_beat_while_hidden(self):
         def check(page):
@@ -200,7 +238,8 @@ class WarmBeatTests(SimpleTestCase):
         before, after, closes = run(then=check)
         self.assertEqual(after, before)
         self.assertEqual(len(closes), 1)
-        self.assertEqual(json.loads(closes[0]["body"]), {"profile": "acct1"})
+        # An empty body closes every window, not only the one in use.
+        self.assertEqual(json.loads(closes[0]["body"]), {})
 
     def test_the_beat_carries_charging_and_level(self):
         def check(page):
@@ -279,3 +318,83 @@ class WarmBeatTests(SimpleTestCase):
         self.assertEqual(visible, before + 1)
         self.assertEqual(hidden, before_hidden)
         self.assertEqual(last["power"], {"charging": True, "level": 0.5})
+
+
+def warm_bodies(page):
+    return [
+        json.loads(c["body"])
+        for c in page.evaluate("window.calls")
+        if c["path"] == "/warm"
+    ]
+
+
+class WarmAccountsTests(SimpleTestCase):
+    def test_the_beat_lists_accounts_active_first(self):
+        bodies = run(accounts=ACCOUNTS, then=warm_bodies)
+        self.assertEqual(bodies[0]["accounts"], ["acct1", "", "acct3"])
+
+    def test_the_beat_caps_accounts_at_five_without_repeats(self):
+        many = [{"account": i, "profile": f"p{i}", "label": f"A{i}"} for i in range(8)]
+        bodies = run(accounts=many + many, then=warm_bodies)
+        self.assertEqual(bodies[0]["accounts"], ["acct1", "p0", "p1", "p2", "p3"])
+
+    def test_the_beat_works_without_the_accounts_element(self):
+        bodies = run(then=warm_bodies)
+        self.assertEqual(len(bodies), 1)
+        self.assertEqual(bodies[0]["accounts"], ["acct1"])
+
+    def test_the_beat_ignores_bad_accounts_json(self):
+        for bad in ({"profile": "x"}, "text", [1, None, {"profile": 5}]):
+            bodies = run(accounts=bad, then=warm_bodies)
+            self.assertEqual(bodies[0]["accounts"], ["acct1"])
+
+    def test_all_on_battery_defaults_to_false(self):
+        self.assertIs(run(then=warm_bodies)[0]["all_on_battery"], False)
+        bodies = run(storage={"nyroWarmAllOnBattery": "off"}, then=warm_bodies)
+        self.assertIs(bodies[0]["all_on_battery"], False)
+
+    def test_all_on_battery_is_sent_from_settings(self):
+        bodies = run(storage={"nyroWarmAllOnBattery": "on"}, then=warm_bodies)
+        self.assertIs(bodies[0]["all_on_battery"], True)
+
+    def test_a_problem_toast_names_the_account_once(self):
+        answer = [
+            {"profile": "", "state": "ready", "problem": ""},
+            {"profile": "acct3", "state": "closed", "problem": "signin"},
+            {"profile": "acct1", "state": "closed", "problem": "check"},
+        ]
+
+        def check(page):
+            advance(page, 30_000)
+            advance(page, 30_000)
+            return beats(page), page.evaluate("window.toasts")
+
+        count, toasts = run(accounts=ACCOUNTS, answer=answer, then=check)
+        self.assertGreaterEqual(count, 3)
+        self.assertEqual(len(toasts), 2)
+        texts = {t["text"] for t in toasts}
+        self.assertIn(
+            "Nyro could not keep Third ready: TikTok wants you to sign in again."
+            " Use that account, then press Read chats on Settings.",
+            texts,
+        )
+        self.assertIn(
+            "Nyro could not keep Side </b> ready: TikTok did not show the chats."
+            " Open that account and check TikTok.",
+            texts,
+        )
+
+    def test_no_toast_without_a_problem_or_without_showtoast(self):
+        def quiet(page):
+            return page.evaluate("window.toasts")
+
+        answer = [{"profile": "", "state": "ready", "problem": ""}]
+        self.assertEqual(run(accounts=ACCOUNTS, answer=answer, then=quiet), [])
+
+        def check(page):
+            page.evaluate("delete window.showToast")
+            advance(page, 30_000)
+            return beats(page)
+
+        bad = [{"profile": "", "state": "closed", "problem": "signin"}]
+        self.assertEqual(run(answer=bad, then=check), 2)
