@@ -8,6 +8,11 @@
       <p class="sub">TikTok &middot; {% if tiktok_account_count > 1 %}<b>{{ account.label }}</b>. {% endif %}{% if account.checked_at %}Last checked {{ account.checked_at|timesince }} ago.{% else %}Not checked yet.{% endif %}</p>
     </div>
   </header>
+  {% if accounts|length >= 2 %}
+  <nav class="seg tall acct-seg" aria-label="Accounts">
+    {% for a in accounts %}{% if a.pk == account.pk %}<button type="button" class="acct-seg-item" aria-current="true" aria-disabled="true">{{ a.label }}<span class="sr-only"> (In use)</span></button>{% else %}<form method="post" action="{% url 'inbox:account_switch' a.pk %}" hx-post="{% url 'inbox:account_switch' a.pk %}" hx-vals='{"inline": "1"}' hx-swap="none">{% csrf_token %}<button type="submit" class="acct-seg-item" aria-label="Use {{ a.label }}">{{ a.label }}</button></form>{% endif %}{% endfor %}
+  </nav>
+  {% endif %}
   <nav class="seg tall" aria-label="Filter">
     <a href="{% url 'inbox:inbox' %}"{% if tab == 'streaks' %} aria-current="page"{% endif %}>Streaks <span class="n">{{ streak_total }}</span></a>
     <a href="?tab=other"{% if tab == 'other' %} aria-current="page"{% endif %}>No streak <span class="n">{{ other_total }}</span></a>
