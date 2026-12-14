@@ -1,7 +1,7 @@
 {% if accounts|length >= 2 %}
 <section class="accounts-box rise" aria-labelledby="accounts-h" data-accounts-box>
   <h2 id="accounts-h" class="sec">Accounts</h2>
-  <ul class="acct-list">
+  <ul class="acct-list" data-switch-group>
     {% for a in accounts %}
       <li class="acct-row{% if a.pk == account.pk %} in-use{% endif %}" data-account-row="{{ a.pk }}" data-profile="{{ a.profile }}" data-linked="{{ a.linked|yesno:'1,' }}">
         {% if a.pk == account.pk %}
@@ -11,7 +11,7 @@
             <svg class="acct-ring" data-account-ring viewBox="0 0 36 36" aria-hidden="true"><circle class="acct-ring-track" cx="18" cy="18" r="15" /><circle class="acct-ring-bar" cx="18" cy="18" r="15" pathLength="100" /></svg>
           </div>
         {% else %}
-          <form method="post" action="{% url 'inbox:account_switch' a.pk %}" hx-post="{% url 'inbox:account_switch' a.pk %}" hx-vals='{"inline": "1"}' hx-swap="none">{% csrf_token %}<button type="submit" class="acct-main acct-switch" aria-label="Use {{ a.label }}" aria-describedby="acct-status-{{ a.pk }}">
+          <form method="post" action="{% url 'inbox:account_switch' a.pk %}" hx-post="{% url 'inbox:account_switch' a.pk %}" hx-vals='{"inline": "1"}' hx-swap="none" data-switch-account="{{ a.pk }}" data-switch-profile="{{ a.profile }}" data-switch-linked="{{ a.linked|yesno:'1,' }}" data-switch-label="{{ a.label }}">{% csrf_token %}<button type="submit" class="acct-main acct-switch" aria-label="Use {{ a.label }}" aria-describedby="acct-status-{{ a.pk }}">
             <span class="avatar sm" aria-hidden="true">{{ a.label|first|upper }}</span>
             <span class="acct-text"><span class="acct-label" title="{{ a.label }}">{{ a.label }}</span><span class="acct-state" id="acct-status-{{ a.pk }}" data-account-status>{% if a.linked %}Ready{% else %}Not connected{% endif %}</span></span>
             <svg class="acct-ring" data-account-ring viewBox="0 0 36 36" aria-hidden="true"><circle class="acct-ring-track" cx="18" cy="18" r="15" /><circle class="acct-ring-bar" cx="18" cy="18" r="15" pathLength="100" /></svg>

@@ -52,12 +52,12 @@
         <div class="run-all" data-run-all>
           <fieldset class="run-pick" aria-describedby="run-all-help"><legend>Send all to</legend>{% for a in accounts %}{% if a.linked %}<span class="run-pick-item" title="{{ a.label }}"><input type="checkbox" id="run-pick-{{ a.pk }}" data-run-all-pick value="{{ a.pk }}" data-profile="{{ a.profile }}" checked><label for="run-pick-{{ a.pk }}">{{ a.label }}</label></span>{% endif %}{% endfor %}</fieldset>
           <div class="run-all-btns">
-            <button type="button" class="btn lg line" data-send-all-accounts>Send all</button>
-            <button type="button" class="btn lg line" data-read-all-accounts>Read all</button>
+            <button type="button" class="btn lg line" data-send-all-accounts title="Sends to the ticked accounts">Send all</button>
+            <button type="button" class="btn lg line" data-read-all-accounts title="Reads every linked account, ticked or not">Read all</button>
             <button type="button" class="btn lg" data-run-all-resume hidden>Resume</button>
           </div>
           <p class="help run-all-status" data-run-all-status hidden><span data-run-all-status-text></span> <a href="{% url 'inbox:connection' %}" class="run-all-signin" data-run-all-signin hidden>Sign in</a></p>
-          <p class="help run-all-help" id="run-all-help">Send all sends to the ticked accounts. Read all reads every linked account, ticked or not.</p>
+          <p class="sr-only" id="run-all-help">Send all sends to the ticked accounts. Read all reads every linked account, ticked or not.</p>
         </div>
       </section>
       {% endif %}
@@ -188,10 +188,6 @@
         </ol>
       </section>
 
-      <section class="nyro rise" aria-labelledby="nyro-h">
-        <h2 id="nyro-h" class="sec">Nyro</h2>
-        <p class="nyro-line">Level {{ pet_level.index|add:1 }}, {{ pet_level.name }}.</p>
-      </section>
     </div>
   </div>
 {% endblock %}

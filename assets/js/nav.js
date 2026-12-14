@@ -293,5 +293,16 @@
     go(next.url, { push: next.push, y: next.y, fresh: true, after });
   }
 
-  window.streakNav = { fetchPage, swapMain, refresh };
+  // Shows a page already in hand in place of #main, as a tab click would, but
+  // without touching the address and keeping the scroll (the account switch uses
+  // the page it fetched ahead of time). It goes through the same one-swap-at-a-time
+  // queue, so the newest page wins. False when a tab navigation is still on its way:
+  // that one decides what is shown, so the caller does the usual refresh instead.
+  function showHtml(html, after) {
+    if (targeted || !/\bid=["']main["']/.test(html)) return false;
+    show(html, { id: begin(), path: null, y: Math.round(window.scrollY), after });
+    return true;
+  }
+
+  window.streakNav = { fetchPage, swapMain, refresh, showHtml, address: here, navId: () => current };
 })();

@@ -2,15 +2,16 @@
 {% load static %}
 {% block title %}Streaks - Streak Saver{% endblock %}
 {% block content %}
-  <header class="page-head">
+  <header class="page-head compact">
     <div class="page-title">
       <h1>Your chats</h1>
       <p class="sub">TikTok &middot; {% if tiktok_account_count > 1 %}<b>{{ account.label }}</b>. {% endif %}{% if account.checked_at %}Last checked {{ account.checked_at|timesince }} ago.{% else %}Not checked yet.{% endif %}</p>
     </div>
   </header>
+  <div class="toolbar">
   {% if accounts|length >= 2 %}
-  <nav class="seg tall acct-seg" aria-label="Accounts">
-    {% for a in accounts %}{% if a.pk == account.pk %}<button type="button" class="acct-seg-item" aria-current="true" aria-disabled="true" tabindex="-1" title="{{ a.label }}"><span class="acct-seg-text">{{ a.label }}</span><span class="sr-only"> (In use)</span></button>{% else %}<form method="post" action="{% url 'inbox:account_switch' a.pk %}" hx-post="{% url 'inbox:account_switch' a.pk %}" hx-vals='{"inline": "1"}' hx-swap="none">{% csrf_token %}<button type="submit" class="acct-seg-item" aria-label="Use {{ a.label }}" title="{{ a.label }}"><span class="acct-seg-text">{{ a.label }}</span></button></form>{% endif %}{% endfor %}
+  <nav class="seg tall acct-seg" aria-label="Accounts" data-switch-group>
+    {% for a in accounts %}{% if a.pk == account.pk %}<button type="button" class="acct-seg-item" aria-current="true" aria-disabled="true" tabindex="-1" title="{{ a.label }}"><span class="acct-seg-text">{{ a.label }}</span><span class="sr-only"> (In use)</span></button>{% else %}<form method="post" action="{% url 'inbox:account_switch' a.pk %}" hx-post="{% url 'inbox:account_switch' a.pk %}" hx-vals='{"inline": "1"}' hx-swap="none" data-switch-account="{{ a.pk }}" data-switch-profile="{{ a.profile }}" data-switch-linked="{{ a.linked|yesno:'1,' }}" data-switch-label="{{ a.label }}">{% csrf_token %}<button type="submit" class="acct-seg-item" aria-label="Use {{ a.label }}" title="{{ a.label }}"><span class="acct-seg-text">{{ a.label }}</span></button></form>{% endif %}{% endfor %}
   </nav>
   {% endif %}
   <nav class="seg tall" aria-label="Filter">
@@ -18,37 +19,24 @@
     <a href="?tab=other"{% if tab == 'other' %} aria-current="page"{% endif %}>No streak <span class="n">{{ other_total }}</span></a>
     <a href="?tab=all"{% if tab == 'all' %} aria-current="page"{% endif %}>All chats <span class="n">{{ all_total }}</span></a>
   </nav>
-  <div class="split">
-    <aside class="split-side">
-      {% if account.linked %}
-        <section class="panel side-panel send-card" aria-label="Send now">
-          <div class="panel-head"><h2>Send with Nyro</h2><span class="count">{{ send_handles|length }} chat{{ send_handles|length|pluralize }}</span></div>
-          <p class="muted">Sends {% if emoji_only %}&#128293;{% else %}today's message{% endif %} to your streak chats. The streak only goes up on the first send of the day.</p>
-          <div class="send-all-bar">{% include "streaks/_send_all.html" %}</div>
-          <div class="read-bar"><button type="button" class="btn lg line" data-read-now>Read chats</button></div>
-          <div class="read-progress" data-read-progress data-known="{{ chat_count }}" hidden role="status" aria-live="polite"><p class="read-progress-line"><span data-read-progress-text>Nyro is reading your chats&hellip;</span><b data-read-progress-count></b></p><progress max="100" aria-label="Nyro is reading your chats" data-read-progress-bar></progress></div>
-          {% if tab == 'streaks' and send_handles %}<p class="help side-hint">Tick cards to send to only those.</p>{% endif %}
-        </section>
-      {% endif %}
-      {% if renames or new_total %}
-        <section class="panel side-panel attention" aria-label="Needs your attention">
-          <div class="panel-head"><h2>Needs your attention</h2></div>
-          {% for old, new in renames %}<div class="alert-new" role="status"><p><b>Is {{ new.name }} the same chat as {{ old.name }}?</b> Same picture or last message, new name.</p>
-            <div class="alert-actions">
-            <form method="post" action="{% url 'inbox:confirm_rename' new.pk %}" class="mark-streak">{% csrf_token %}<input type="hidden" name="tab" value="{{ tab }}"><button type="submit" class="btn sm">Yes, keep the streak</button></form>
-            <form method="post" action="{% url 'inbox:dismiss_rename' new.pk %}" class="mark-streak">{% csrf_token %}<input type="hidden" name="tab" value="{{ tab }}"><button type="submit" class="btn sm line">Not the same</button></form></div></div>{% endfor %}
-          {% if new_total %}<div class="alert-new" role="status"><p><b>{{ new_total }} new chat{{ new_total|pluralize }}</b> since the last read. <a href="?tab=all">Pick which {{ new_total|pluralize:"has,have" }} a streak</a>.</p></div>{% endif %}
-        </section>
-      {% endif %}
-      {% if account.linked %}
-        <section class="panel shortcuts side-panel" aria-labelledby="tips-title">
-          <div class="panel-head"><h2 id="tips-title">Tips</h2></div>
-          <a href="?tab=all" class="shortcut"><span class="shortcut-text"><b>Pick which chats have a streak</b></span><span class="shortcut-go" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><use href="#i-arrow"/></svg></span></a>
-        </section>
-      {% endif %}
-      {% if tab == 'all' and scan %}<details class="scan-more"><summary>Last read details</summary><p class="help scan-details">Last read: {{ scan.rows }} row{{ scan.rows|pluralize }} seen, {{ scan.chats }} chat{{ scan.chats|pluralize }} kept{% if scan.same_name %} ({{ scan.same_name }} with a name already used by another chat, kept apart){% endif %}{% if scan.skipped %}, {{ scan.skipped }} nameless row{{ scan.skipped|pluralize }} left out{% endif %}{% if scan.ids is not None %}, {{ scan.ids }} with a TikTok number{% endif %}. {% if scan.stop == "end" %}The list stopped growing after {{ scan.rounds }} scroll{{ scan.rounds|pluralize }}: TikTok showed no more chats.{% elif scan.stop == "limit" %}Stopped at the limit of 1000 chats.{% else %}Stopped after the maximum number of scrolls.{% endif %}</p></details>{% endif %}
-    </aside>
-    <div class="split-main">
+    {% if account.linked %}<div class="toolbar-actions">{% include "streaks/_send_all.html" %}<button type="button" class="btn lg line" data-read-now>Read chats</button></div>{% endif %}
+  </div>
+  {% if account.linked %}
+    <div class="read-progress" data-read-progress data-known="{{ chat_count }}" hidden role="status" aria-live="polite"><p class="read-progress-line"><span data-read-progress-text>Nyro is reading your chats&hellip;</span><b data-read-progress-count></b></p><progress max="100" aria-label="Nyro is reading your chats" data-read-progress-bar></progress></div>
+    {% if tab == 'streaks' and send_handles %}<p class="help toolbar-hint">Send now sends {% if emoji_only %}&#128293;{% else %}today's message{% endif %} to your {{ send_handles|length }} streak chat{{ send_handles|length|pluralize }}. Tick cards to send to only those.</p>{% endif %}
+  {% endif %}
+  {% if renames or new_total %}
+    <section class="attention" aria-label="Needs your attention">
+      <h2 class="sr-only">Needs your attention</h2>
+      {% for old, new in renames %}<div class="alert-new" role="status"><p><b>Is {{ new.name }} the same chat as {{ old.name }}?</b> Same picture or last message, new name.</p>
+        <div class="alert-actions">
+        <form method="post" action="{% url 'inbox:confirm_rename' new.pk %}" class="mark-streak">{% csrf_token %}<input type="hidden" name="tab" value="{{ tab }}"><button type="submit" class="btn sm">Yes, keep the streak</button></form>
+        <form method="post" action="{% url 'inbox:dismiss_rename' new.pk %}" class="mark-streak">{% csrf_token %}<input type="hidden" name="tab" value="{{ tab }}"><button type="submit" class="btn sm line">Not the same</button></form></div></div>{% endfor %}
+      {% if new_total %}<div class="alert-new" role="status"><p><b>{{ new_total }} new chat{{ new_total|pluralize }}</b> since the last read. <a href="?tab=all">Pick which {{ new_total|pluralize:"has,have" }} a streak</a>.</p></div>{% endif %}
+    </section>
+  {% endif %}
+  {% if tab == 'all' and scan %}<details class="scan-more"><summary>Last read details</summary><p class="help scan-details">Last read: {{ scan.rows }} row{{ scan.rows|pluralize }} seen, {{ scan.chats }} chat{{ scan.chats|pluralize }} kept{% if scan.same_name %} ({{ scan.same_name }} with a name already used by another chat, kept apart){% endif %}{% if scan.skipped %}, {{ scan.skipped }} nameless row{{ scan.skipped|pluralize }} left out{% endif %}{% if scan.ids is not None %}, {{ scan.ids }} with a TikTok number{% endif %}. {% if scan.stop == "end" %}The list stopped growing after {{ scan.rounds }} scroll{{ scan.rounds|pluralize }}: TikTok showed no more chats.{% elif scan.stop == "limit" %}Stopped at the limit of 1000 chats.{% else %}Stopped after the maximum number of scrolls.{% endif %}</p></details>{% endif %}
+  <div class="chats-main">
       {% if tab == 'all' and chats %}
         <div class="pick-wrap">{% include "inbox/_picker.html" %}</div>
       {% else %}
@@ -82,6 +70,5 @@
       {% endfor %}
         </section>
       {% endif %}
-    </div>
   </div>
 {% endblock %}

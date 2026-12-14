@@ -250,6 +250,308 @@ class AccountSwitchTests(SimpleTestCase):
             self.assertEqual(loaded, 2, refetch)
 
 
+# ---- the instant switch -----------------------------------------------------
+
+LABELS = {1: "One", 2: "Two"}
+
+
+def twin_page(account):
+    """A page of account one or two: the account in use, and the form that switches
+    to the other one (as inbox.html draws it), inside one switch group."""
+    other = 2 if account == 1 else 1
+    return f"""<!doctype html><html><body>
+<nav class="tabs" data-tabs><a href="/inbox/" data-section="inbox">Streaks</a></nav>
+<div id="autoread" hidden data-linked="1" data-account="{account}"
+     data-profile="p{account}"></div>
+<p aria-live="polite" data-run-all-live></p>
+<main id="main" data-section="inbox"><p id="who">Account {LABELS[account]}</p>
+<form method="post" action="/inbox/note/" hx-post="/inbox/note/" hx-swap="none">
+<button type="submit" id="save">Save</button></form>
+<nav class="acct-seg" data-switch-group>
+<button type="button" aria-current="true"
+        aria-disabled="true">{LABELS[account]}</button>
+<form method="post" action="/inbox/accounts/{other}/switch/"
+      hx-post="/inbox/accounts/{other}/switch/" hx-vals='{{"inline": "1"}}'
+      hx-swap="none" data-switch-account="{other}" data-switch-profile="p{other}"
+      data-switch-linked="1" data-switch-label="{LABELS[other]}">
+<button type="submit" id="to{other}">Use {LABELS[other]}</button></form></nav>
+</main></body></html>"""
+
+
+def instant(then, *, post="held", prefetch=True, clock=False):
+    """Open account one with the switch scripts. `post` is the answer of the switch
+    POSTs: "held" (kept until `state["held"]` are fulfilled), "ok" or "fail".
+    `then(page, state)`; state["asked"] lists the ?as= pages fetched, state["posts"]
+    the switch POSTs seen, state["loads"] the full document loads."""
+    from playwright.sync_api import sync_playwright
+
+    state = {"held": [], "asked": [], "posts": [], "loads": [], "saves": []}
+
+    def trigger(url):
+        pk = int(url.rstrip("/").split("/")[-2])
+        return json.dumps(
+            {
+                "nyro:account": {
+                    "account": pk,
+                    "profile": f"p{pk}",
+                    "linked": True,
+                    "label": LABELS[pk],
+                }
+            }
+        )
+
+    def site(route):
+        request = route.request
+        url = request.url
+        if request.method == "POST":
+            if "/switch/" not in url:
+                state["saves"].append(url)
+                route.fulfill(status=200, body="{}")  # some other save
+                return
+            state["posts"].append(url)
+            if post == "held":
+                state["held"].append((route, url))
+            elif post == "fail":
+                route.fulfill(status=500, body="down")
+            else:
+                route.fulfill(status=200, headers={"HX-Trigger": trigger(url)})
+        elif request.headers.get("hx-request"):
+            if "as=" in url:
+                pk = int(url.split("as=")[1][0])
+                state["asked"].append(pk)
+                route.fulfill(content_type="text/html", body=twin_page(pk))
+            else:
+                # The page as the server has it: still the first account.
+                state["plain"] = state.get("plain", 0) + 1
+                route.fulfill(content_type="text/html", body=twin_page(1))
+        else:
+            state["loads"].append(1)
+            route.fulfill(content_type="text/html", body=twin_page(1))
+
+    def release(index=0):
+        route, url = state["held"].pop(index)
+        route.fulfill(status=200, headers={"HX-Trigger": trigger(url)})
+
+    state["release"] = release
+
+    with sync_playwright() as pw:
+        browser = chromium(pw)
+        try:
+            page = browser.new_page()
+            if clock:
+                page.clock.install()
+            page.route("http://site.test/**", site)
+            page.goto("http://site.test/inbox/", wait_until="load")
+            for name in (
+                "htmx.min.js",
+                "nav.js",
+                "account-cache.js",
+                "account-switch.js",
+            ):
+                page.add_script_tag(path=str(JS / name))
+            page.evaluate("() => { window.marker = 1; }")
+            if prefetch:
+                page.evaluate("() => window.dispatchEvent(new Event('load'))")
+                page.wait_for_function("true")
+                for _ in range(40):
+                    if state["asked"]:
+                        break
+                    page.wait_for_timeout(100)
+                page.wait_for_timeout(100)
+            return then(page, state)
+        finally:
+            browser.close()
+
+
+def who(page):
+    return page.evaluate("document.querySelector('#who').textContent")
+
+
+class InstantSwitchTests(SimpleTestCase):
+    def test_a_fetched_page_is_shown_before_the_switch_is_answered(self):
+        def go(page, state):
+            page.click("#to2")
+            page.wait_for_function(
+                "document.querySelector('#who').textContent === 'Account Two'"
+            )
+            shown = page.evaluate(
+                """() => ({...document.getElementById("autoread").dataset})"""
+            )
+            held = len(state["held"])  # the POST has not been answered yet
+            state["release"]()
+            page.wait_for_timeout(400)
+            return shown, held, who(page), state
+
+        shown, held, now, state = instant(go)
+        self.assertEqual(shown["account"], "2")
+        self.assertEqual(shown["profile"], "p2")
+        self.assertEqual(held, 1)
+        self.assertEqual(now, "Account Two")
+        # The answer fetched and swapped nothing more, and nothing reloaded.
+        self.assertEqual(state.get("plain", 0), 0)
+        self.assertEqual(state["loads"], [1])
+        self.assertEqual(state["posts"], ["http://site.test/inbox/accounts/2/switch/"])
+
+    def test_the_address_is_left_alone(self):
+        def go(page, state):
+            page.click("#to2")
+            page.wait_for_function(
+                "document.querySelector('#who').textContent === 'Account Two'"
+            )
+            state["release"]()
+            page.wait_for_timeout(300)
+            return page.evaluate("location.pathname + location.search")
+
+        self.assertEqual(instant(go), "/inbox/")
+
+    def test_focus_moves_to_the_account_in_use_and_it_is_announced(self):
+        def go(page, state):
+            page.click("#to2")
+            page.wait_for_function(
+                "document.activeElement.getAttribute('aria-current') === 'true'"
+            )
+            return page.evaluate(
+                "document.querySelector('[data-run-all-live]').textContent"
+            )
+
+        self.assertEqual(instant(go), "Now using Two")
+
+    def test_rapid_back_and_forth_ends_on_the_last_press_in_order(self):
+        def go(page, state):
+            page.click("#to2")
+            page.wait_for_function(
+                "document.querySelector('#who').textContent === 'Account Two'"
+            )
+            # Account one's page is fetched again once two is settled.
+            for _ in range(40):
+                if state["asked"].count(1):
+                    break
+                page.wait_for_timeout(100)
+            page.wait_for_timeout(100)
+            page.click("#to1")
+            page.wait_for_function(
+                "document.querySelector('#who').textContent === 'Account One'"
+            )
+            # Only the first POST is out: the second waits its turn behind it.
+            posted = list(state["posts"])
+            state["release"]()  # the answer for account two: no longer wanted
+            page.wait_for_timeout(300)
+            mid = who(page)
+            for _ in range(40):
+                if state["held"]:
+                    break
+                page.wait_for_timeout(50)
+            state["release"]()
+            page.wait_for_timeout(300)
+            return posted, mid, who(page), list(state["posts"]), state.get("plain", 0)
+
+        posted, mid, last, posts, plain = instant(go)
+        self.assertEqual(posted, ["http://site.test/inbox/accounts/2/switch/"])
+        self.assertEqual(mid, "Account One")
+        self.assertEqual(last, "Account One")
+        self.assertEqual(
+            posts,
+            [
+                "http://site.test/inbox/accounts/2/switch/",
+                "http://site.test/inbox/accounts/1/switch/",
+            ],
+        )
+        self.assertEqual(plain, 0)  # neither answer fetched the page again
+
+    def test_without_a_fetched_page_the_answer_fetches_it_as_before(self):
+        def go(page, state):
+            page.click("#to2")
+            page.wait_for_timeout(200)
+            before = who(page)  # nothing fetched ahead: nothing changes yet
+            state["release"]()
+            page.wait_for_function(
+                "document.querySelector('#who').textContent === 'Account One'"
+            )  # the fake server still answers account one's page
+            return before, state.get("plain", 0)
+
+        before, plain = instant(go, prefetch=False)
+        self.assertEqual(before, "Account One")
+        self.assertEqual(plain, 1)
+
+    def test_a_failed_switch_reloads_the_page_as_the_server_has_it(self):
+        def go(page, state):
+            with page.expect_navigation():
+                page.click("#to2")
+            return page.evaluate("window.marker"), len(state["loads"]), who(page)
+
+        marker, loads, now = instant(go, post="fail")
+        self.assertIsNone(marker)  # a new document
+        self.assertEqual(loads, 2)
+        self.assertEqual(now, "Account One")  # the server never switched
+
+    def test_a_page_held_before_a_save_is_not_shown(self):
+        def go(page, state):
+            page.evaluate("fetch('/inbox/import/', {method: 'POST', body: '{}'})")
+            page.wait_for_timeout(200)
+            page.click("#to2")
+            page.wait_for_timeout(200)
+            before = who(page)  # the held page was dropped: wait for the answer
+            state["release"]()
+            page.wait_for_timeout(300)
+            return before, state.get("plain", 0)
+
+        before, plain = instant(go)
+        self.assertEqual(before, "Account One")
+        self.assertEqual(plain, 1)  # the answer fetched the page as the server has it
+
+    def test_a_save_in_the_page_waits_until_the_switch_is_answered(self):
+        def go(page, state):
+            page.click("#to2")
+            page.wait_for_function(
+                "document.querySelector('#who').textContent === 'Account Two'"
+            )
+            busy = page.get_attribute("#main", "aria-busy")
+            page.click("#save")
+            page.wait_for_timeout(300)
+            blocked = list(state["saves"])
+            state["release"]()
+            page.wait_for_timeout(300)
+            lifted = page.get_attribute("#main", "aria-busy")
+            page.click("#save")
+            page.wait_for_timeout(300)
+            return busy, blocked, lifted, list(state["saves"])
+
+        busy, blocked, lifted, saves = instant(go)
+        self.assertEqual(busy, "true")
+        self.assertEqual(blocked, [])  # nothing was sent for the wrong account
+        self.assertIsNone(lifted)
+        self.assertEqual(saves, ["http://site.test/inbox/note/"])
+
+    def test_a_tab_click_during_the_switch_is_not_undone_by_the_answer(self):
+        def go(page, state):
+            page.click("#to2")
+            page.wait_for_function(
+                "document.querySelector('#who').textContent === 'Account Two'"
+            )
+            page.click(".tabs a")
+            page.wait_for_timeout(400)
+            before = state.get("plain", 0)
+            state["release"]()
+            page.wait_for_timeout(500)
+            return before, state.get("plain", 0)
+
+        before, plain = instant(go)
+        self.assertEqual(before, 1)  # the tab click fetched its page
+        # The answer did not trust the page shown before the tab click: it fetched
+        # the page again, so the page on screen is the one the server has.
+        self.assertEqual(plain, 2)
+
+    def test_a_switch_that_is_never_answered_reloads_the_page(self):
+        def go(page, state):
+            with page.expect_navigation():
+                page.click("#to2")
+                page.wait_for_timeout(100)
+                page.clock.run_for(10500)
+            return len(state["loads"])
+
+        self.assertEqual(instant(go, prefetch=False, clock=True), 2)
+
+
 # ---- read -------------------------------------------------------------------
 
 READ_PAGE = """

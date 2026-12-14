@@ -65,7 +65,10 @@ class AccountControlsTests(TestCase):
         self.assertNotRegex(body, r'role="(tab|tablist|tabpanel)"')
         # The Streaks page: the same switch buttons, no tab roles.
         page = self.streaks()
-        self.assertIn('<nav class="seg tall acct-seg" aria-label="Accounts">', page)
+        self.assertIn(
+            '<nav class="seg tall acct-seg" aria-label="Accounts" data-switch-group>',
+            page,
+        )
         self.assertIn(f'aria-label="Use {other.label}"', page)
         self.assertEqual(page.count('aria-current="true"'), 1)
         self.assertNotRegex(page, r'role="(tab|tablist|tabpanel)"')

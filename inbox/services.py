@@ -133,6 +133,20 @@ def account_named_in(request, data):
     return current_account(request)
 
 
+def viewed_account(request):
+    """The account a page is drawn for. Normally the active one; a GET `?as=<id>`
+    shows another of the owner's accounts without switching (the browser fetches
+    the other accounts' pages ahead of time so a switch is instant). Read-only:
+    the session is not touched, and an id that is not the owner's is ignored."""
+    raw = request.GET.get("as", "")
+    if raw.isascii() and raw.isdigit() and len(raw) <= 18:
+        pk = int(raw)
+        account = next((a for a in owner_accounts(request) if a.pk == pk), None)
+        if account is not None:
+            return account
+    return current_account(request)
+
+
 def select_account(request, pk):
     """Make one of the owner's accounts the active one. None if it is not theirs."""
     account = TikTokAccount.objects.filter(owner=request.user, pk=pk).first()
