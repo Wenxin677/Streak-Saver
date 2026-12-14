@@ -61,6 +61,8 @@ FAKE = """
   window.announced = []; window.listCalls = [];
   window.script = cfg.script;
   window.hold = null; window.release = null;
+  window.holds = {}; window.releases = {}; window.holdRead = null;
+  window.stopBodies = [];
   window.statusData = cfg.status;
   const next = (kind, pk) => {
     const q = (window.script[kind] || {})[pk];
@@ -68,12 +70,16 @@ FAKE = """
   };
   window.nyroSendFor = (a) => {
     window.sendCalls.push({ account: a.account, profile: a.profile,
-      handles: a.handles, emoji: a.emoji, at: Date.now() });
+      handles: a.handles, emoji: a.emoji, together: a.together, at: Date.now() });
     if (window.hold === a.account) return new Promise((r) => { window.release = r; });
+    if (window.holds[a.account]) {
+      return new Promise((r) => { window.releases[a.account] = r; });
+    }
     return Promise.resolve(next("send", a.account));
   };
   window.nyroReadFor = (a) => {
     window.readCalls.push({ account: a.account, profile: a.profile, at: Date.now() });
+    if (window.holdRead === a.account) return new Promise(() => {});
     return Promise.resolve(next("read", a.account));
   };
   window.fetch = (url, opts) => {
@@ -85,6 +91,7 @@ FAKE = """
       if (path === "/status") data = window.statusData;
       else if (path === "/stop") {
         window.stops.push({ method, auth: (opts.headers || {}).Authorization });
+        window.stopBodies.push(opts.body || null);
         status = 202;
       }
     } else {
@@ -513,6 +520,25 @@ class RunAllBrowserTests(SimpleTestCase):
         order = drive(go, script={"send": {"1": [{"ok": False, "kind": "busy"}]}})
         self.assertEqual(order, [1, 1, 2, 3])
 
+    def test_each_busy_retry_reads_the_list_again(self):
+        busy = {"ok": False, "kind": "busy"}
+
+        def go(page):
+            page.click("[data-send-all-accounts]")
+            settle(page)
+            first = len([u for u in page.evaluate("window.listCalls") if "/1/" in u])
+            tick(page, 10000)
+            second = len([u for u in page.evaluate("window.listCalls") if "/1/" in u])
+            return (
+                first,
+                second,
+                [c["handles"] for c in page.evaluate("window.sendCalls")],
+            )
+
+        first, second, handles = drive(go, script={"send": {"1": [busy]}})
+        self.assertEqual((first, second), (1, 2))
+        self.assertEqual(len(handles), 2)
+
     def test_stop_all_ends_the_list(self):
         def go(page):
             page.evaluate("window.hold = 1")
@@ -922,3 +948,304 @@ class ControlsTests(SimpleTestCase):
         self.assertNotIn("is-on", seen["waiting"] or "")
         self.assertIn("is-on", seen["finished"])
         self.assertIn("is-done", seen["finished"])
+
+
+# ---- two accounts at once ---------------------------------------------------
+
+TOGETHER_STATUS = {
+    **STATUS,
+    "version": 37,
+    "can_send_together": True,
+    "max_together": 2,
+    "runs": [],
+}
+HOLD_ALL = "() => { window.holds = {1: true, 2: true, 3: true}; }"
+
+
+def release(page, pk, result=None):
+    page.evaluate(
+        "([pk, r]) => window.releases[pk](r)",
+        [pk, result or {"ok": True, "kind": "", "sent": 1, "failed": 0}],
+    )
+    settle(page)
+
+
+def start_held(page):
+    page.evaluate(HOLD_ALL)
+    page.click("[data-send-all-accounts]")
+    settle(page)
+
+
+class TogetherTests(SimpleTestCase):
+    def test_send_all_together_starts_two_accounts_with_a_gap(self):
+        def go(page):
+            start_held(page)
+            seen = [sends(page)]
+            tick(page, 4999)
+            seen.append(sends(page))
+            tick(page, 1)
+            seen.append(sends(page))
+            tick(page, 30000)  # both still running: a third never starts
+            seen.append(sends(page))
+            calls = page.evaluate("window.sendCalls")
+            seen.append(calls[1]["at"] - calls[0]["at"])
+            seen.append([c["together"] for c in calls])
+            seen.append([status_of(page, 1), status_of(page, 2), status_of(page, 3)])
+            return seen
+
+        seen = drive(go, status=TOGETHER_STATUS)
+        self.assertEqual(seen[0], [1])
+        self.assertEqual(seen[1], [1])
+        self.assertEqual(seen[2], [1, 2])
+        self.assertEqual(seen[3], [1, 2])
+        self.assertEqual(seen[4], 5000)
+        self.assertEqual(seen[5], [True, True])
+        self.assertEqual(seen[6], ["Sending", "Sending", "Waiting"])
+
+    def test_a_third_account_waits_for_a_free_slot(self):
+        def go(page):
+            start_held(page)
+            tick(page, 5000)
+            release(page, 2)  # the second one ends first: its slot is taken next
+            tick(page, 4999)
+            before = sends(page)
+            tick(page, 1)
+            after = sends(page)
+            release(page, 1)
+            release(page, 3)
+            tick(page, 5000)
+            return before, after, page.inner_text("[data-run-all-status]"), saved(page)
+
+        before, after, text, record = drive(go, status=TOGETHER_STATUS)
+        self.assertEqual(before, [1, 2])
+        self.assertEqual(after, [1, 2, 3])
+        self.assertEqual(text, "All done")
+        self.assertIsNone(record)
+
+    def test_the_off_switch_keeps_one_after_the_other(self):
+        def before(page):
+            page.evaluate("localStorage.setItem('nyroRunTogether', 'off')")
+
+        def go(page):
+            page.evaluate("() => { window.holds = {1: true}; }")
+            page.click("[data-send-all-accounts]")
+            settle(page)
+            tick(page, 30000)
+            held = sends(page)
+            release(page, 1)
+            tick(page, 5000)
+            return (
+                held,
+                sends(page),
+                [c["together"] for c in page.evaluate("window.sendCalls")],
+            )
+
+        held, after, flags = drive(go, status=TOGETHER_STATUS, before=before)
+        self.assertEqual(held, [1])
+        self.assertEqual(after[:2], [1, 2])
+        self.assertEqual(flags, [False] * len(flags))
+
+    def test_a_helper_without_can_send_together_runs_one_after_the_other(self):
+        def go(page):
+            page.evaluate("() => { window.holds = {1: true}; }")
+            page.click("[data-send-all-accounts]")
+            settle(page)
+            tick(page, 30000)
+            held = sends(page)
+            release(page, 1)
+            tick(page, 5000)
+            return (
+                held,
+                sends(page),
+                [c["together"] for c in page.evaluate("window.sendCalls")],
+            )
+
+        older = {
+            **STATUS,
+            "runs": [],
+        }  # has runs, but does not say it can send together
+        held, after, flags = drive(go, status=older)
+        self.assertEqual(held, [1])
+        self.assertEqual(after[:2], [1, 2])
+        self.assertEqual(flags, [False] * len(flags))
+
+    def test_a_pause_lets_the_other_account_finish_then_pauses(self):
+        def go(page):
+            start_held(page)
+            tick(page, 5000)
+            release(page, 1, {"ok": False, "kind": "signin"})
+            tick(page, 10000)
+            mid = {
+                "sends": sends(page),
+                "button": page.inner_text("[data-send-all-accounts]"),
+                "resume": page.is_visible("[data-run-all-resume]"),
+            }
+            release(page, 2)
+            tick(page, 10000)
+            return mid, {
+                "sends": sends(page),
+                "button": page.inner_text("[data-send-all-accounts]"),
+                "resume": page.is_visible("[data-run-all-resume]"),
+                "row1": status_of(page, 1),
+                "row2": status_of(page, 2),
+                "row3": status_of(page, 3),
+                "saved": saved(page),
+                "text": page.inner_text("[data-run-all-status]"),
+            }
+
+        mid, end = drive(go, status=TOGETHER_STATUS)
+        # Nothing new starts, and the list is not paused while Bo still sends.
+        self.assertEqual(mid["sends"], [1, 2])
+        self.assertEqual(mid["button"], "Stop all")
+        self.assertFalse(mid["resume"])
+        self.assertEqual(end["sends"], [1, 2])
+        self.assertEqual(end["button"], "Send all")
+        self.assertTrue(end["resume"])
+        self.assertEqual(end["row1"], "Needs sign-in")
+        self.assertEqual(end["row2"], "Sent")
+        self.assertEqual(end["row3"], "Waiting")
+        self.assertEqual(end["saved"]["index"], 0)
+        self.assertTrue(end["saved"]["paused"])
+        self.assertIn("Ana needs to sign in again", end["text"])
+
+    def test_an_account_whose_list_arrives_after_a_pause_is_left_for_resume(self):
+        def go(page):
+            page.evaluate("() => { window.holds = {1: true, 2: true, 3: true}; }")
+            # Hold Bo's list so it is still on its way when Ana asks for the pause.
+            page.evaluate(
+                """() => {
+                  const f = window.fetch;
+                  window.fetch = (u, o) => {
+                    if (/send-list\\/2\\//.test(u)) {
+                      return new Promise((res) => {
+                        window.openList = () => res(f(u, o));
+                      });
+                    }
+                    return f(u, o);
+                  };
+                }"""
+            )
+            page.click("[data-send-all-accounts]")
+            settle(page)
+            tick(page, 5000)  # Bo is lined up, its list is pending
+            release(page, 1, {"ok": False, "kind": "signin"})
+            page.evaluate("window.openList()")
+            tick(page, 10000)
+            return {
+                "sends": sends(page),
+                "resume": page.is_visible("[data-run-all-resume]"),
+                "row2": status_of(page, 2),
+                "saved": saved(page),
+            }
+
+        out = drive(go, status=TOGETHER_STATUS)
+        self.assertEqual(out["sends"], [1])
+        self.assertTrue(out["resume"])
+        self.assertEqual(out["row2"], "Waiting")
+        self.assertEqual(out["saved"]["index"], 0)
+        self.assertNotIn("2", out["saved"].get("done", {}))
+
+    def test_stop_all_stops_both_with_one_stop(self):
+        def go(page):
+            start_held(page)
+            tick(page, 5000)
+            page.click("[data-send-all-accounts]")  # reads "Stop all"
+            settle(page)
+            out = {
+                "stops": page.evaluate("window.stops"),
+                "bodies": page.evaluate("window.stopBodies"),
+                "button": page.inner_text("[data-send-all-accounts]"),
+                "text": page.inner_text("[data-run-all-status]"),
+            }
+            release(page, 1, {"ok": False, "kind": "stopped"})
+            release(page, 2, {"ok": False, "kind": "stopped"})
+            tick(page, 30000)
+            out["sends"] = sends(page)
+            out["saved"] = saved(page)
+            return out
+
+        out = drive(go, status=TOGETHER_STATUS)
+        self.assertEqual(len(out["stops"]), 1)
+        self.assertEqual(out["stops"][0]["method"], "POST")
+        self.assertEqual(out["bodies"], [None])  # no profile: stops every run
+        self.assertEqual(out["button"], "Send all")
+        self.assertEqual(out["text"], "Stopped")
+        self.assertEqual(out["sends"], [1, 2])
+        self.assertIsNone(out["saved"])
+
+    def test_rows_show_progress_per_account_from_runs(self):
+        def entry(i, profile, progress):
+            return {
+                "id": i,
+                "profile": profile,
+                "kind": "send",
+                "together": True,
+                "state": "running",
+                "progress": progress,
+                "last": None,
+            }
+
+        status = {
+            **TOGETHER_STATUS,
+            "running": True,
+            "busy": {"kind": "send", "profile": ""},
+            "progress": {"done": 1, "total": 2},
+            "runs": [
+                entry(1, "", {"done": 1, "total": 2}),
+                entry(2, "b", {"done": 3, "total": 4}),
+            ],
+        }
+
+        def go(page):
+            return [
+                status_of(page, 1),
+                status_of(page, 2),
+                status_of(page, 3),
+                page.get_attribute('[data-account-row="2"] .acct-ring-bar', "style"),
+            ]
+
+        one, two, three, bar = drive(go, status=status)
+        self.assertEqual(one, "Sending 1 of 2")
+        self.assertEqual(two, "Sending 3 of 4")
+        self.assertEqual(three, "Ready")
+        self.assertIn("25", bar)  # the ring of Bo is three quarters full
+
+    def test_resume_after_an_out_of_order_finish_skips_the_finished_account(self):
+        def before(page):
+            page.evaluate(
+                """() => localStorage.setItem("nyroRunAll", JSON.stringify(
+                {kind: "send", queue: [1, 2, 3], index: 0, paused: true,
+                 savedAt: Date.now() - 60000}))"""
+            )
+
+        def go(page):
+            page.click("[data-run-all-resume]")
+            settle(page)
+            tick(page, 5000)
+            tick(page, 5000)
+            return (
+                sends(page),
+                status_of(page, 2),
+                page.inner_text("[data-run-all-status]"),
+            )
+
+        lists = {**LISTS, "2": {"linked": True, "profile": "b", "handles": []}}
+        order, row2, text = drive(
+            go, status=TOGETHER_STATUS, lists=lists, before=before
+        )
+        # Bo finished before the pause: its list is empty now, so it is skipped.
+        self.assertEqual(order, [1, 3])
+        self.assertEqual(row2, "Nothing to send")
+        self.assertEqual(text, "All done")
+
+    def test_read_all_stays_one_after_the_other(self):
+        def go(page):
+            page.evaluate("() => { window.holdRead = 1; }")
+            page.click("[data-read-all-accounts]")
+            settle(page)
+            tick(page, 30000)
+            return reads(page), sends(page)
+
+        read, sent = drive(go, status=TOGETHER_STATUS)
+        self.assertEqual(read, [1])  # Bo is not read while Ana is
+        self.assertEqual(sent, [])

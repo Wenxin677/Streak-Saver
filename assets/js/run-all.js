@@ -16,6 +16,8 @@
   var MAX_AGE_MS = 12 * 60 * 60 * 1000; // an older saved list is dropped
   var TOKEN_KEY = "laptopHelperToken";
   var STORE_KEY = "nyroRunAll";
+  var TOGETHER_KEY = "nyroRunTogether"; // "off" keeps Send all one account after the other
+  var TOGETHER_MAX = 2; // accounts sending at once
 
   var run = null; // the list in this page: {kind, queue, index, accounts, done, paused, ...}
   var pending = null; // a saved, unfinished list offered as Resume
@@ -158,6 +160,14 @@
       helper.warm.forEach(function (w) { if (w && (w.profile || "") === profile) warm = w; });
     }
     var busy = helper && helper.busy && (helper.busy.profile || "") === profile ? helper.busy : null;
+    var progress = helper && helper.progress;
+    if (helper && Array.isArray(helper.runs)) {
+      // Several sends can go at once: each row reads its own account's entry.
+      var mine = null;
+      helper.runs.forEach(function (x) { if (x && x.state === "running" && (x.profile || "") === profile) mine = x; });
+      if (!(busy && busy.kind === "read")) busy = null;
+      if (mine) { busy = { kind: mine.kind || "send", profile: profile }; progress = mine.progress; }
+    }
     var oldHelper = helper && !("busy" in helper) && (helper.running || helper.scanning);
 
     var finished = false;
@@ -165,7 +175,7 @@
       text = run.pauseKind === "signin" ? "Needs sign-in" : "Paused: " + shortReason(run.pauseKind);
       caution = true;
     } else if (busy && busy.kind === "send") {
-      var p = helper.progress;
+      var p = progress;
       show = true;
       if (p && typeof p.done === "number" && typeof p.total === "number" && p.total > 0) {
         text = "Sending " + Math.min(p.done, p.total) + " of " + p.total;
@@ -177,7 +187,7 @@
       text = "Nyro is busy";
     } else if (run && run.done[pk]) {
       text = run.done[pk]; ringValue = 1; show = true; finished = true;
-    } else if (run && !run.ended && !run.finished && run.current === pk) {
+    } else if (run && !run.ended && !run.finished && (run.current === pk || (run.currents && run.currents[pk]))) {
       text = run.kind === "send" ? "Sending" : "Reading"; spin = true; show = true;
     } else if (run && !run.ended && !run.finished && run.queue.indexOf(pk) >= run.index && run.queue.indexOf(pk) !== -1) {
       text = "Waiting";
@@ -284,7 +294,7 @@
   }
 
   function pause(r, kind, label) {
-    r.paused = true; r.running = false; r.pauseKind = kind; r.current = 0; r.pausedAt = Date.now();
+    r.paused = true; r.running = false; r.pauseKind = kind; r.current = 0; r.currents = {}; r.reserved = {}; r.pausedAt = Date.now();
     persist();
     var why = pauseReason(kind, label);
     announce("Paused: " + why);
@@ -295,23 +305,39 @@
 
   // The folder on the laptop comes from the page's checkbox; the site's answer says what
   // it should be. If the two differ the page is out of date: nothing is sent or read.
+  // What a fresh list says about an account: an answer that ends it, or null to go on.
+  function vet(r, a, list) {
+    if (!list) return { pause: "error" };
+    if (typeof list.profile !== "string" || list.profile !== a.profile) return { pause: "mismatch" };
+    if (!list.linked) return { text: "Not connected", skipped: true };
+    if (r.kind === "send" && !list.handles.length) return { text: "Nothing to send", skipped: true };
+    return null;
+  }
+
   function oneAccount(r, a) {
     return getList(a.pk).then(function (list) {
       if (dead(r)) return { dead: true };
-      if (!list) return { pause: "error" };
-      if (typeof list.profile !== "string" || list.profile !== a.profile) return { pause: "mismatch" };
-      if (!list.linked) return { text: "Not connected", skipped: true };
-      if (r.kind === "send" && !list.handles.length) return { text: "Nothing to send", skipped: true };
+      // A pause was asked for while the list came: this account waits for Resume.
+      if (r.together && r.pauseAt) return { left: true };
+      var out = vet(r, a, list);
+      if (out) return out;
       announce(r.kind === "send" ? "Sending to " + a.label : "Reading " + a.label);
       r.current = a.pk;
+      if (r.together) {
+        // This account really starts now: it holds a slot, and the next one may be lined up.
+        r.currents[a.pk] = true;
+        delete r.reserved[a.pk];
+        r.lastEvent = Date.now();
+      }
       paintRows();
+      if (r.together) setTimeout(function () { pump(r); }, 0);
       return attempt(r, a, list, 0);
     });
   }
 
   function attempt(r, a, info, tries) {
     var act = r.kind === "send"
-      ? function () { return window.nyroSendFor({ account: a.pk, profile: info.profile, handles: info.handles, emoji: !!info.emoji }); }
+      ? function () { return window.nyroSendFor({ account: a.pk, profile: info.profile, handles: info.handles, emoji: !!info.emoji, together: r.together === true }); }
       : function () { return window.nyroReadFor({ account: a.pk, profile: info.profile }); };
     var result;
     try { result = Promise.resolve(act()); } catch (e) { result = Promise.resolve({ ok: false, kind: "error" }); }
@@ -323,7 +349,12 @@
         warn("Nyro is busy. Trying " + a.label + " again in a few seconds.");
         return sleep(BUSY_WAIT_MS).then(function () {
           if (dead(r)) return { dead: true };
-          return attempt(r, a, info, tries + 1);
+          // Look again: a send adopted meanwhile must not be sent twice.
+          return getList(a.pk).then(function (fresh) {
+            if (dead(r)) return { dead: true };
+            if (r.together && r.pauseAt) return { left: true };
+            return vet(r, a, fresh) || attempt(r, a, fresh, tries + 1);
+          });
         });
       }
       if (kind === "signin" || kind === "check") return { pause: kind };
@@ -369,8 +400,80 @@
     });
   }
 
+  // ---- two accounts at once (send only; Read all and an older helper use step) ----
+  function togetherOn() {
+    var off = false;
+    try { off = window.localStorage.getItem(TOGETHER_KEY) === "off"; } catch (e) { /* on */ }
+    return !off && !!helper && helper.can_send_together === true;
+  }
+  function firstOpen(r) {
+    for (var i = r.from; i < r.queue.length; i += 1) if (!(r.queue[i] in r.done)) return i;
+    return r.queue.length;
+  }
+  function count(map) { return Object.keys(map).length; }
+
+  // Starts what can start: up to TOGETHER_MAX accounts, in queue order, ACCOUNT_GAP_MS
+  // apart. After a pause was asked for nothing new starts; when the running ones have
+  // ended the list pauses on the first account (in queue order) that needs it.
+  function pump(r) {
+    if (dead(r) || !r.running) return;
+    if (r.pauseAt) {
+      if (!count(r.currents) && !count(r.reserved)) {
+        var at = r.pauseAt;
+        r.pauseAt = null;
+        r.index = firstOpen(r);
+        pause(r, at.kind, at.label);
+      }
+      return;
+    }
+    if (count(r.reserved)) return; // one account is being lined up at a time
+    var next = 0;
+    for (var i = r.from; i < r.queue.length && !next; i += 1) {
+      var pk = r.queue[i];
+      if (!(pk in r.done) && !r.currents[pk]) next = pk;
+    }
+    if (!next) {
+      if (!count(r.currents)) {
+        r.running = false; r.finished = true; r.current = 0; r.index = r.queue.length;
+        forget();
+        announce("All done");
+        setStatus("All done");
+        paint();
+        schedule();
+      }
+      return;
+    }
+    if (count(r.currents) >= TOGETHER_MAX) return;
+    r.reserved[next] = true;
+    var wait = r.lastEvent + ACCOUNT_GAP_MS - Date.now();
+    (wait > 0 ? sleep(wait) : Promise.resolve()).then(function () {
+      if (dead(r) || r.pauseAt) { delete r.reserved[next]; pump(r); return null; }
+      return oneAccount(r, r.accounts[next]).then(function (out) {
+        if (dead(r) || out.dead) return;
+        var a = r.accounts[next];
+        delete r.reserved[next];
+        delete r.currents[next];
+        r.lastEvent = Date.now();
+        if (out.left) { pump(r); return; }
+        if (out.pause) {
+          var place = r.queue.indexOf(next);
+          if (!r.pauseAt || place < r.queue.indexOf(r.pauseAt.pk)) r.pauseAt = { pk: next, kind: out.pause, label: a.label };
+          pump(r);
+          return;
+        }
+        if (out.stopped) { end(r, "Stopped"); return; }
+        r.done[next] = out.text;
+        r.index = firstOpen(r);
+        persist();
+        if (!out.skipped && r.index < r.queue.length) announce("Finished " + a.label);
+        paintRows();
+        pump(r);
+      });
+    });
+  }
+
   function end(r, text) {
-    r.ended = true; r.running = false; r.current = 0;
+    r.ended = true; r.running = false; r.current = 0; r.currents = {}; r.reserved = {};
     forget();
     announce(text);
     setStatus(text);
@@ -381,12 +484,16 @@
   function drive(r) {
     run = r; pending = null;
     r.running = true; r.paused = false; r.pauseKind = ""; r.ended = false;
+    // Together or one after the other is decided once per start, from what the helper said.
+    r.together = r.kind === "send" && togetherOn();
+    r.currents = {}; r.reserved = {}; r.pauseAt = null; r.lastEvent = 0; r.from = r.index;
     persist();
     setStatus("");
     paint();
     pollOnce();
     schedule();
-    step(r, true);
+    if (r.together) pump(r);
+    else step(r, true);
   }
 
   function begin(kind) {

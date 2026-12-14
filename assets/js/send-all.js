@@ -8,6 +8,8 @@
   "use strict";
   var KEY = "laptopHelperToken"; // the token Connect on Settings saves
   var RUN_KEY = "sendRun"; // the run in this tab, so a page change or reload keeps showing it
+  var TOGETHER_KEY = "sendRunsTogether"; // the runs of Send all together (several accounts at once)
+  var jobs = []; // one per account sending together: {account, profile, id, total, done, known, ...}
   var working = false;
   var run = null; // {account, profile, total, done, known}: what the button and panel show
   var polling = false; // one status loop at a time
@@ -58,6 +60,16 @@
   function changed(state) {
     window.dispatchEvent(new CustomEvent("nyro:run-changed", { detail: { kind: "send", state: state } }));
   }
+  function jobFor(account) {
+    for (var i = 0; i < jobs.length; i += 1) if (jobs[i].account === account) return jobs[i];
+    return null;
+  }
+  function jobWords(job) {
+    return job.known && job.total ? "Sending " + Math.min(job.done, job.total) + " of " + job.total : "Sending\u2026";
+  }
+  function jobPercent(job) {
+    return job.known && job.total ? Math.round((Math.min(job.done, job.total) / job.total) * 100) : 0;
+  }
   function fillPercent() {
     return run && run.known && run.total ? Math.round((Math.min(run.done, run.total) / run.total) * 100) : 0;
   }
@@ -65,17 +77,18 @@
   // A tab change swaps the page body for a fresh "Send now", so this runs again
   // after every swap: the run itself never stopped.
   function paint() {
-    var blocked = working || foreign;
+    var blocked = working || foreign || jobs.length > 0;
     buttons().forEach(function (b) {
-      var mine = working && isOwn(b);
+      var job = jobFor(accountOf(b));
+      var mine = !!job || (working && isOwn(b));
       if (blocked) {
         b.dataset.label = b.dataset.label || b.textContent;
-        var words = !mine ? "Nyro is busy"
+        var words = job ? jobWords(job) : !mine ? "Nyro is busy"
           : run && run.known && run.total ? "Sending " + Math.min(run.done, run.total) + " of " + run.total : "Sending\u2026";
         if (b.textContent !== words) b.textContent = words;
       } else if (b.dataset.label) { b.textContent = b.dataset.label; delete b.dataset.label; }
       b.classList.toggle("is-filling", mine);
-      if (mine) b.style.setProperty("--fill", fillPercent() + "%");
+      if (mine) b.style.setProperty("--fill", (job ? jobPercent(job) : fillPercent()) + "%");
       else b.style.removeProperty("--fill");
       b.disabled = blocked;
     });
@@ -152,7 +165,7 @@
     var tok = load();
     var first = buttons()[0];
     var base = first && first.dataset.helper;
-    if (!tok || !base || working) { setForeign(false); return; }
+    if (!tok || !base || working || jobs.length) { setForeign(false); return; }
     call(base, "GET", "/status", tok).then(function (res) {
       if (working) { setForeign(false); return; }
       setForeign(res.status === 200 && otherBusy(res.data, buttons()[0]));
@@ -191,7 +204,7 @@
   }
 
   function relabel() {
-    if (working || foreign) return;
+    if (working || foreign || jobs.length) return;
     var n = picked().length;
     buttons().forEach(function (b) {
       b.dataset.base = b.dataset.base || b.textContent;
@@ -457,7 +470,8 @@
   // Picks up a run this page did not start: after a full load, or a tab change
   // that brought a fresh page body. The helper says whether one is going.
   function adopt() {
-    if (working || polling) return;
+    adoptTogether();
+    if (working || polling || jobs.length) return;
     var tok = load();
     var box = savedRun();
     var first = buttons()[0];
@@ -497,7 +511,7 @@
   // `quiet`: a 409 (the helper is busy) is answered with kind "busy" and no toast.
   function startRun(p, quiet) {
     return new Promise(function (resolve) {
-      if (working) { resolve({ ok: false, kind: "busy", sent: 0, failed: 0 }); return; }
+      if (working || jobs.length) { resolve({ ok: false, kind: "busy", sent: 0, failed: 0 }); return; }
       onEnd = resolve;
       var box = { base: p.base, sends: p.sends, csrf: p.csrf, account: p.account, count: p.list.length };
       var body = { dry_run: false, handles: p.list };
@@ -528,6 +542,173 @@
           fail("Cannot reach Nyro on this laptop. Open Settings and press Check Nyro.");
         });
       });
+    });
+  }
+
+  // ---- Send all together: several accounts at once, one job each ----
+  // A job never touches the single-run state above (working, run, onEnd). It starts
+  // its send with together: true, finds its own entry in /status "runs" by the id the
+  // helper gave, and posts its own send log. It shows no toast: the account list
+  // announces, and the dashboard shows what was not found from the stored state.
+  function boxOf(job) {
+    return { base: job.base, sends: job.sends, csrf: job.csrf, account: job.account, profile: job.profile, count: job.count, id: job.id };
+  }
+  function saveJobs() {
+    try {
+      // A job being recorded is already out: a reload from here on must not record it twice.
+      // A job still waiting for its id (the post to /run is on its way) is kept with id null.
+      var list = jobs.filter(function (j) { return !j.recording; }).map(boxOf);
+      if (list.length) window.sessionStorage.setItem(TOGETHER_KEY, JSON.stringify(list));
+      else window.sessionStorage.removeItem(TOGETHER_KEY);
+    } catch (e) { /* works without storage */ }
+  }
+  function savedJobs() {
+    try {
+      var list = JSON.parse(window.sessionStorage.getItem(TOGETHER_KEY) || "null");
+      if (!Array.isArray(list)) return [];
+      return list.filter(function (b) {
+        return b && typeof b.base === "string" && typeof b.sends === "string" && (typeof b.id === "number" || b.id === null) &&
+          typeof b.account === "number" && typeof b.count === "number";
+      });
+    } catch (e) { return []; }
+  }
+  function makeJob(box) {
+    return {
+      base: box.base, sends: box.sends, csrf: box.csrf || "", account: box.account, profile: typeof box.profile === "string" ? box.profile : "",
+      count: box.count, id: typeof box.id === "number" ? box.id : null, total: box.count, done: 0, known: false,
+      misses: 0, deadline: 0, stopped: false, recording: false, resolve: null
+    };
+  }
+  // A job that ended without a log (refused, lost or stuck).
+  function dropJob(job, kind) {
+    var at = jobs.indexOf(job);
+    if (at === -1) return;
+    jobs.splice(at, 1);
+    saveJobs();
+    paint();
+    changed("end");
+    if (job.resolve) job.resolve({ ok: false, kind: kind, sent: 0, failed: 0 });
+  }
+  function completeJob(job, last) {
+    var sent = (last.sent_handles || []).length + (last.emoji_handles || []).length;
+    var failed = (last.failed_handles || []).length;
+    var kind = kindOf(last);
+    if (kind === "stopped" && job.stopped) kind = "check"; // our own stop for a stuck run, not the owner's
+    job.recording = true;
+    saveJobs();
+    var recorded = Promise.resolve();
+    if (sent || failed) {
+      recorded = fetch(job.sends, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": job.csrf },
+        body: JSON.stringify({ account: job.account, sent: last.sent_handles || [], emoji: last.emoji_handles || [], failed: last.failed_handles || [], missing: missingHandles(last) })
+      }).then(function (r) { return r.json(); }).catch(function () { /* sent; only the page note is missing */ });
+    }
+    recorded.then(function () {
+      var at = jobs.indexOf(job);
+      if (at !== -1) jobs.splice(at, 1);
+      saveJobs();
+      paint();
+      changed("end");
+      if (job.resolve) job.resolve({ ok: kind === "", kind: kind, sent: sent, failed: failed });
+      if (!jobs.length && (sent || failed)) refresh().catch(function () { /* the page note is missing only */ }).then(paint);
+    });
+  }
+  function lostJob(job, tok) {
+    job.misses += 1;
+    if (job.misses >= 3) dropJob(job, "error");
+    else watchJob(job, tok);
+  }
+  function watchJob(job, tok) {
+    if (!job.deadline) job.deadline = Date.now() + (SECONDS_BASE + SECONDS_PER_CHAT * job.count) * 1000;
+    setTimeout(function () {
+      if (jobs.indexOf(job) === -1) return;
+      if (Date.now() > job.deadline) {
+        if (job.stopped) { dropJob(job, "error"); return; }
+        job.stopped = true;
+        job.deadline = Date.now() + SECONDS_AFTER_STOP * 1000;
+        call(job.base, "POST", "/stop", tok, { profile: job.profile }).catch(function () { /* the next poll reports it */ });
+      }
+      call(job.base, "GET", "/status", tok).then(function (res) {
+        if (jobs.indexOf(job) === -1) return;
+        if (res.status === 403) { save(""); dropJob(job, "error"); return; }
+        var entry = null;
+        if (res.status === 200 && res.data && Array.isArray(res.data.runs)) {
+          res.data.runs.forEach(function (x) { if (x && x.id === job.id) entry = x; });
+        }
+        if (!entry) { lostJob(job, tok); return; }
+        if (entry.state === "running") {
+          job.misses = 0;
+          var p = entry.progress;
+          if (p && typeof p.done === "number" && typeof p.total === "number" && p.total > 0) {
+            job.total = p.total; job.done = p.done; job.known = true;
+          }
+          paint();
+          changed("progress");
+          watchJob(job, tok);
+          return;
+        }
+        if (entry.state === "done" && entry.last && typeof entry.last === "object") { completeJob(job, entry.last); return; }
+        lostJob(job, tok);
+      }, function () { if (jobs.indexOf(job) !== -1) lostJob(job, tok); });
+    }, 2000);
+  }
+  // Takes up the jobs a reload or a new page left behind: each is recorded once.
+  function adoptTogether() {
+    var tok = load();
+    if (!tok) return;
+    var added = false;
+    savedJobs().forEach(function (box) {
+      if (jobs.some(function (j) {
+        return j.base === box.base && (box.id === null ? j.account === box.account : j.id === box.id);
+      })) return;
+      var job = makeJob(box);
+      jobs.push(job);
+      added = true;
+      if (job.id !== null) { watchJob(job, tok); return; }
+      // The page went away before the helper's answer: find the run by its profile.
+      call(job.base, "GET", "/status", tok).then(function (res) {
+        if (jobs.indexOf(job) === -1 || job.id !== null) return;
+        var entry = null;
+        if (res.status === 200 && res.data && Array.isArray(res.data.runs)) {
+          res.data.runs.forEach(function (x) {
+            if (x && typeof x.id === "number" && x.profile === job.profile && (x.state === "running" || x.state === "done")) entry = x;
+          });
+        }
+        if (!entry) { dropJob(job, "error"); return; }
+        job.id = entry.id;
+        saveJobs();
+        watchJob(job, tok);
+      }, function () { if (jobs.indexOf(job) !== -1 && job.id === null) dropJob(job, "error"); });
+    });
+    if (added) { paint(); changed("start"); }
+  }
+  // One account of Send all together. Resolves like startRun, with no toast.
+  function startTogether(p) {
+    return new Promise(function (resolve) {
+      var tok = load();
+      if (!tok) { resolve({ ok: false, kind: "error", sent: 0, failed: 0 }); return; }
+      if (working || jobFor(p.account)) { resolve({ ok: false, kind: "busy", sent: 0, failed: 0 }); return; }
+      var job = makeJob({ base: p.base, sends: p.sends, csrf: p.csrf, account: p.account, profile: p.profile, count: p.list.length });
+      job.resolve = resolve;
+      jobs.push(job);
+      saveJobs(); // before the post: a reload mid-post still finds the job (id null)
+      paint();
+      changed("start");
+      var body = { dry_run: false, handles: p.list, together: true };
+      if (p.profile) body.profile = p.profile;
+      if (p.emoji) body.emoji = true;
+      call(job.base, "POST", "/run", tok, body).then(function (res) {
+        if (res.status === 202 && res.data && typeof res.data.run === "number") {
+          job.id = res.data.run;
+          saveJobs();
+          watchJob(job, tok);
+          return;
+        }
+        if (res.status === 403) save("");
+        dropJob(job, res.status === 409 ? "busy" : "error");
+      }, function () { dropJob(job, "error"); });
     });
   }
 
@@ -563,7 +744,7 @@
     var sends = (root && root.dataset.sends) || (first && first.dataset.sends) || "";
     var csrf = (root && root.dataset.csrf) || (first && first.dataset.csrf) || "";
     if (!account || !list.length || !base || !sends) return Promise.resolve({ ok: false, kind: "error", sent: 0, failed: 0 });
-    return startRun({
+    var spec = {
       base: base,
       sends: sends,
       csrf: csrf,
@@ -571,7 +752,9 @@
       profile: opts && typeof opts.profile === "string" ? opts.profile : "",
       emoji: !!opts && opts.emoji === true,
       list: list
-    }, true);
+    };
+    if (opts && opts.together === true) return startTogether(spec);
+    return startRun(spec, true);
   };
 
   // A full page load (not a tab change) lost the loop above: pick the run up again.

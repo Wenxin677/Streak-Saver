@@ -61,7 +61,7 @@ except ImportError:  # run as `python laptop/helper.py`
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 36
+HELPER_VERSION = 37
 # CREATE_NO_WINDOW. Never add DETACHED_PROCESS (0x8) to it: that cancels this flag
 # and the new helper's child python opens a visible console.
 WINDOWS_NO_WINDOW = 0x08000000
@@ -75,6 +75,10 @@ MAX_SCAN_BODY = 128 * 1024
 # "accounts": [up to 5 keys], "all_on_battery": bool}; /warm/close only
 # {"profile": key}.
 WARM_MAX_BODY = 1024
+# Sends that may go at once, each for its own account (a `together` run), and how
+# many finished sends /status keeps for the page to collect.
+MAX_TOGETHER = 2
+MAX_DONE = 5
 # Which TikTok account's browser folder to use. The site sends a short key per
 # account; no key means the original folder (the first account).
 PROFILE_KEY = re.compile(r"[a-z0-9]{1,16}")
@@ -308,6 +312,30 @@ def clean_times(value):
     }
 
 
+SEND_TIME_KEYS = ("open_ms", "pause_ms", "scroll_ms", "chat_ms", "total_ms")
+MAX_PASSES = 1000
+
+
+def clean_send_times(value):
+    """The send's phase times: only the known keys, each a whole number of
+    milliseconds from 0 to an hour, and `passes` as a whole number. Anything
+    else is dropped."""
+    if not isinstance(value, dict):
+        return {}
+    times = {
+        k: v
+        for k in SEND_TIME_KEYS
+        if isinstance(v := value.get(k), int)
+        and not isinstance(v, bool)
+        and 0 <= v <= MAX_TIME_MS
+    }
+    passes = value.get("passes")
+    if isinstance(passes, int) and not isinstance(passes, bool):
+        if 0 <= passes <= MAX_PASSES:
+            times["passes"] = passes
+    return times
+
+
 def safe_problem(exc):
     """Words for the page. Never the exception text, only what to do."""
     name = type(exc).__name__
@@ -316,6 +344,19 @@ def safe_problem(exc):
     if isinstance(exc, ImportError):
         return "The laptop packages are missing. Run: uv sync --group laptop"
     return "The run stopped on an error. Look at Nyro's terminal window."
+
+
+@dataclass
+class Run:
+    """One send that is going: its id, account, its own stop flag and progress."""
+
+    id: int
+    profile: str
+    kind: str  # "send"
+    together: bool
+    stop: threading.Event = field(default_factory=threading.Event)
+    progress: tuple | None = None  # (total, the live result) for a send by handles
+    thread: threading.Thread | None = None
 
 
 class HelperCore:
@@ -363,14 +404,15 @@ class HelperCore:
             "problem": "",
             "problem_kind": "",
         }
-        self._busy = None  # {"kind": "send" | "read", "profile": key} while running
+        self._busy = None  # {"kind": "read", "profile": key} while a read runs
         self._lock = threading.Lock()
-        self._running = False
-        self._progress = None  # while a send by handles runs: (total, the live result)
-        self._last = None
+        self._runs = {}  # profile -> Run, the sends that are going, in start order
+        self._done = {}  # profile -> finished entry, oldest first, at most MAX_DONE
+        self._run_seq = 0  # the id the next run gets
+        self._last = None  # the last finished send of any profile
         self._thread = None
         self._scan_thread = None
-        self._stop = threading.Event()
+        self._stop = threading.Event()  # the read's; each send has its own
         self.on_quit = on_quit
         # apply_update(site, version) -> dict, or None when this is not an installed
         # copy; on_restart() is called once new files are in place (ADR-0012).
@@ -384,7 +426,11 @@ class HelperCore:
     def busy(self):
         """True while a read, a send or an update runs (the pool opens no window)."""
         with self._lock:
-            return self._running or self._scan["running"] or self._updating
+            return self._send_running() or self._scan["running"] or self._updating
+
+    def _send_running(self):
+        """True while any send goes. Call with the lock held."""
+        return bool(self._runs)
 
     # -- checks
 
@@ -447,7 +493,7 @@ class HelperCore:
             ("POST", "/run"): lambda: self._run(headers, read_body),
             ("GET", "/scan"): lambda: self._scan_state(),
             ("POST", "/scan"): lambda: self._start_scan(headers, read_body),
-            ("POST", "/stop"): lambda: self._stop_run(),
+            ("POST", "/stop"): lambda: self._stop_run(headers, read_body),
             ("POST", "/quit"): lambda: self._quit(),
             ("POST", "/update"): lambda: self._update(),
             ("POST", "/warm"): lambda: self._warm(headers, read_body),
@@ -492,8 +538,17 @@ class HelperCore:
         present = {name: (self.images / name).is_file() for name in streak_bot.NEEDED}
         gui = bool(self.gui_installed())
         with self._lock:
-            running, last, progress = self._running, self._last, self._progress
-            busy = dict(self._busy) if self._busy else None
+            running, last = self._send_running(), self._last
+            first = next(iter(self._runs.values()), None)
+            progress = first.progress if first else None
+            if self._busy:
+                busy = dict(self._busy)
+            elif first:
+                busy = {"kind": "send", "profile": first.profile}
+            else:
+                busy = None
+            runs = [self._run_entry(r) for r in self._runs.values()]
+            runs += [dict(e) for e in self._done.values()]
         return Response(
             200,
             {
@@ -507,12 +562,27 @@ class HelperCore:
                 "can_send": bool(self.send_chats) and bool(self.scan_installed()),
                 "can_update": bool(self.apply_update) and bool(self.on_restart),
                 "can_warm": self._can_warm(),
+                "can_send_together": True,
+                "max_together": MAX_TOGETHER,
+                "runs": runs,
                 "warm": self.warm_pool.state() if self.warm_pool else [],
                 "images": present,
                 "last": last,
                 "progress": self._progress_of(progress) if running else None,
             },
         )
+
+    def _run_entry(self, run):
+        """A running send as /status lists it. Call with the lock held."""
+        return {
+            "id": run.id,
+            "profile": run.profile,
+            "kind": run.kind,
+            "together": run.together,
+            "state": "running",
+            "progress": self._progress_of(run.progress),
+            "last": None,
+        }
 
     @staticmethod
     def _progress_of(progress):
@@ -525,7 +595,7 @@ class HelperCore:
 
     def _result(self):
         with self._lock:
-            running, last = self._running, self._last
+            running, last = self._send_running(), self._last
         if running:
             return Response(409, {"error": "A run is in progress."})
         if last is None:
@@ -551,6 +621,11 @@ class HelperCore:
         profile = clean_profile(data.get("profile"))
         if profile is None:
             return Response(400, {"error": "profile must be a short lowercase word."})
+        together = data.get("together", False)
+        if not isinstance(together, bool):
+            return Response(400, {"error": "together must be true or false."})
+        if together and "handles" not in data:
+            return Response(400, {"error": "together needs a list of chats."})
         if "handles" in data:  # the browser-window way: no pictures needed
             handles = sender.clean_handles(data["handles"])
             if handles is None or not self.send_chats:
@@ -568,25 +643,67 @@ class HelperCore:
             if not self.gui_installed():
                 return Response(422, {"error": "The laptop packages are missing."})
         with self._lock:
-            if self._running or self._scan["running"] or self._updating:
+            if self._scan["running"] or self._updating:
                 return Response(409, {"error": "A run is already in progress."})
-            self._running = True
-            self._busy = {"kind": "send", "profile": profile}
-            self._stop.clear()
-            self._thread = threading.Thread(
+            if together:
+                # only with other together runs, of other accounts, up to the cap
+                if (
+                    any(not r.together for r in self._runs.values())
+                    or profile in self._runs
+                    or len(self._runs) >= MAX_TOGETHER
+                ):
+                    return Response(409, {"error": "A run is already in progress."})
+            elif self._send_running():
+                return Response(409, {"error": "A run is already in progress."})
+            self._run_seq += 1
+            run = Run(self._run_seq, profile, "send", together)
+            self._runs[profile] = run
+            self._done.pop(profile, None)  # the new run replaces its finished entry
+            run.thread = self._thread = threading.Thread(
                 target=self._work,
-                args=(data["dry_run"], handles, emoji_only, profile),
+                args=(run, data["dry_run"], handles, emoji_only),
                 daemon=True,
             )
-            self._thread.start()
-        return Response(202, {"started": True, "dry_run": data["dry_run"]})
+            run.thread.start()
+        return Response(
+            202, {"started": True, "dry_run": data["dry_run"], "run": run.id}
+        )
 
-    def _stop_run(self):
-        """Ask the running bot to end at its next step. Nothing running is fine."""
+    def _stop_run(self, headers=None, read_body=None):
+        """Ask the running bot to end at its next step. Nothing running is fine.
+        An optional small JSON body {"profile": key} stops only that account's
+        send; no body stops every send and the read."""
+        profile = None
+        length = (headers or {}).get("content-length", "")
+        if length not in ("", "0"):
+            if not length.isascii() or not length.isdigit():
+                return Response(400, {"error": "Send a small JSON body."})
+            if int(length) > WARM_MAX_BODY:
+                return Response(413, {"error": "The request is too large."})
+            try:
+                data = json.loads(read_body(int(length)) or b"null")
+            except ValueError, RecursionError:
+                data = None
+            if not isinstance(data, dict):
+                return Response(400, {"error": "Send a JSON body."})
+            if "profile" in data:
+                profile = clean_profile(data["profile"])
+                if profile is None:
+                    return Response(
+                        400, {"error": "profile must be a short lowercase word."}
+                    )
         with self._lock:
-            running = self._running or self._scan["running"]
-            if running:
-                self._stop.set()
+            if profile is None:
+                running = self._send_running() or self._scan["running"]
+                for run in self._runs.values():
+                    run.stop.set()
+                if self._scan["running"]:
+                    self._stop.set()
+            else:
+                run = self._runs.get(profile)
+                running = run is not None
+                if run:
+                    run.stop.set()
         return Response(202 if running else 200, {"stopping": running})
 
     def _can_warm(self):
@@ -689,7 +806,9 @@ class HelperCore:
         if self.on_quit is None:
             return Response(404, {"error": "Not available."})
         with self._lock:
-            if self._running or self._scan["running"]:
+            for run in self._runs.values():
+                run.stop.set()
+            if self._scan["running"]:
                 self._stop.set()
         if self.warm_pool:
             self.warm_pool.close_all(warm.CLOSE_WAIT_S)
@@ -709,7 +828,7 @@ class HelperCore:
         if not self.apply_update or not self.on_restart:
             return Response(404, {"error": "Not available."})
         with self._lock:
-            if self._running or self._scan["running"] or self._updating:
+            if self._send_running() or self._scan["running"] or self._updating:
                 return Response(409, {"error": "Something is already running."})
             self._updating = True
         if self.warm_pool:
@@ -782,7 +901,7 @@ class HelperCore:
                 422, {"error": "The laptop packages are missing.", "setup": True}
             )
         with self._lock:
-            if self._running or self._scan["running"] or self._updating:
+            if self._send_running() or self._scan["running"] or self._updating:
                 return Response(409, {"error": "Something is already running."})
             self._scan = {
                 "running": True,
@@ -926,7 +1045,7 @@ class HelperCore:
         except warm.WarmUnavailable:
             return None
 
-    def _warm_send(self, dry_run, handles, emoji_only, profile, live):
+    def _warm_send(self, run, dry_run, handles, emoji_only, live):
         """The send done in the warm window, or None when there is none."""
         if not self._can_warm():
             return None
@@ -946,16 +1065,16 @@ class HelperCore:
             )
 
         try:
-            return self.warm_pool.run_in(profile, job, self._stop.is_set)
+            return self.warm_pool.run_in(run.profile, job, run.stop.is_set)
         except warm.WarmUnavailable:
             return None
 
-    def _work(self, dry_run, handles=None, emoji_only=False, profile=""):
+    def _work(self, run, dry_run, handles=None, emoji_only=False):
         try:
             if handles is not None:
-                last = self._work_handles(dry_run, handles, emoji_only, profile)
+                last = self._work_handles(run, dry_run, handles, emoji_only)
             else:
-                last = self._work_pictures(dry_run)
+                last = self._work_pictures(run, dry_run)
         except scan.SignInNeeded as exc:
             last = self._failed(dry_run, str(exc), "signin")
         except scan.ChatsNotShown as exc:
@@ -967,9 +1086,19 @@ class HelperCore:
             last = self._failed(dry_run, safe_problem(exc))
         with self._lock:
             self._last = last
-            self._running = False
-            self._busy = None
-            self._progress = None
+            self._runs.pop(run.profile, None)
+            self._done.pop(run.profile, None)
+            self._done[run.profile] = {
+                "id": run.id,
+                "profile": run.profile,
+                "kind": run.kind,
+                "together": run.together,
+                "state": "done",
+                "progress": None,
+                "last": last,
+            }
+            while len(self._done) > MAX_DONE:
+                del self._done[next(iter(self._done))]
 
     @staticmethod
     def _failed(dry_run, problem, kind=""):
@@ -982,7 +1111,8 @@ class HelperCore:
             "problem_kind": kind,
         }
 
-    def _work_handles(self, dry_run, handles, emoji_only=False, profile=""):
+    def _work_handles(self, run, dry_run, handles, emoji_only=False):
+        profile = run.profile
         extra = {}  # only passed when asked for, so older callers still work
         if emoji_only:
             extra["emoji_only"] = True
@@ -990,21 +1120,25 @@ class HelperCore:
             extra["profile"] = profile
         live = {"sent": [], "emoji": [], "failed": [], "missing": [], "problem": ""}
         with self._lock:
-            self._progress = (len(handles), live)
+            run.progress = (len(handles), live)
         extra["out"] = live  # the bot fills it as it goes; /status reads it
         started = time.monotonic()
-        out = self._warm_send(dry_run, handles, emoji_only, profile, live)
+        out = self._warm_send(run, dry_run, handles, emoji_only, live)
         if out is None:
-            out = self.send_chats(dry_run, self._stop.is_set, handles, **extra)
+            out = self.send_chats(dry_run, run.stop.is_set, handles, **extra)
             if self.warm_pool and not out["problem"]:
                 self.warm_pool.clear_problem(profile)
         # Counts only: stdout goes to helper.log, which must not hold names.
         done = len(out["sent"]) + len(out["emoji"])
         seconds = time.monotonic() - started
+        times = clean_send_times(out.get("times"))
+        if times:  # numbers only, like the line below
+            shown = ", ".join(f"{k.removesuffix('_ms')} {v}" for k, v in times.items())
+            print(f"Nyro send times (ms): {shown}", flush=True)
         print(
             f"Nyro sent {done} of {len(handles)} chats in {seconds:.0f} s", flush=True
         )
-        return {
+        result = {
             "dry_run": dry_run,
             "ok": not out["failed"] and not out["problem"],
             "sent": len(out["sent"]) + len(out["emoji"]),
@@ -1016,9 +1150,12 @@ class HelperCore:
             "failed_handles": out["failed"],
             "missing_handles": out.get("missing", []),
         }
+        if times:
+            result["stats"] = {"times": times}
+        return result
 
-    def _work_pictures(self, dry_run):
-        result = self.run_bot(dry_run, self._stop.is_set)
+    def _work_pictures(self, run, dry_run):
+        result = self.run_bot(dry_run, run.stop.is_set)
         return {
             "dry_run": dry_run,
             "ok": result.ok,
@@ -1030,7 +1167,9 @@ class HelperCore:
 
     def wait(self, timeout=None):
         """For tests: wait for the background run to end."""
-        for thread in (self._thread, self._scan_thread):
+        with self._lock:
+            threads = [r.thread for r in self._runs.values()]
+        for thread in (*threads, self._thread, self._scan_thread):
             if thread:
                 thread.join(timeout)
 

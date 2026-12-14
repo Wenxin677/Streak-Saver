@@ -3,7 +3,7 @@ import threading
 import types
 from unittest import mock
 
-from laptop import scan, sender, warm
+from laptop import helper, scan, sender, warm
 from laptop.test_helper import (
     CoreCase,
     FakeBot,
@@ -148,9 +148,9 @@ class ScanTests(CoreCase):
         self.assertEqual(response.body["error"], "Send a JSON body.")
         self.assertFalse(self.fake.started.is_set())
 
-    def test_status_version_is_36(self):
+    def test_status_version_is_37(self):
         self.make_scan()
-        self.assertEqual(self.call("GET", "/status").body["version"], 36)
+        self.assertEqual(self.call("GET", "/status").body["version"], 37)
 
     def read_with_stats(self, stats):
         self.make_scan()
@@ -1129,7 +1129,7 @@ class WarmTests(CoreCase):
         self.core._scan["running"] = True
         self.assertTrue(self.core.busy())
         self.core._scan["running"] = False
-        self.core._running = True
+        self.core._runs[""] = helper.Run(1, "", "send", False)
         self.assertTrue(self.core.busy())
 
     def test_background_read_uses_the_warm_window(self):
@@ -1443,3 +1443,359 @@ class ProfileFolderTests(CoreCase):
         self.assertEqual(helper.clean_profile("ab12cd34"), "ab12cd34")
         for bad in ("..", "a/b", "AB", "a" * 17, 3):
             self.assertIsNone(helper.clean_profile(bad))
+
+
+class HeldSend:
+    """A send_chats that waits for its release, per profile, and records stops."""
+
+    def __init__(self, times=None):
+        self.started = {}
+        self.release = {}
+        self.stops = {}
+        self.fail = set()
+        self.times = times
+        self.lock = threading.Lock()
+
+    def event(self, table, profile):
+        with self.lock:
+            return table.setdefault(profile, threading.Event())
+
+    def __call__(
+        self, dry_run, should_stop, handles, emoji_only=False, profile="", out=None
+    ):
+        self.stops[profile] = should_stop
+        self.event(self.started, profile).set()
+        self.event(self.release, profile).wait(5)
+        if profile in self.fail:
+            raise RuntimeError("boom " + profile)
+        out["sent"].extend(handles)
+        out["problem"] = ""
+        if self.times is not None:
+            out["times"] = self.times
+        return out
+
+    def wait_started(self, profile):
+        return self.event(self.started, profile).wait(5)
+
+    def let_go(self, profile):
+        self.event(self.release, profile).set()
+
+
+A, B, C = "a1b2c3d4", "b1b2c3d4", "c1b2c3d4"
+
+
+class TogetherTests(CoreCase):
+    def setUp(self):
+        self.held = HeldSend()
+        self.make(gui=False, images=make_images(names=()))
+        self.core.send_chats = self.held
+        self.core.scan_installed = lambda: True
+
+    def tearDown(self):
+        for profile in (A, B, C, ""):
+            self.held.let_go(profile)
+        self.core.wait(5)
+
+    def start(self, profile, together=True, handles=("@mia",), **extra):
+        payload = {"dry_run": False, "handles": list(handles), **extra}
+        if profile is not None:
+            payload["profile"] = profile
+        if together is not None:
+            payload["together"] = together
+        body = json.dumps(payload).encode()
+        return self.call("POST", "/run", post_headers(body), body)
+
+    def stop(self, payload=None):
+        body = b"" if payload is None else json.dumps(payload).encode()
+        headers = post_headers(body) if body else good_headers()
+        return self.call("POST", "/stop", headers, body)
+
+    def status(self):
+        return self.call("GET", "/status").body
+
+    def finish(self, *profiles):
+        """Let these sends end and wait until /status lists them as done."""
+        for profile in profiles:
+            self.held.let_go(profile)
+        for _ in range(250):
+            done = {r["profile"] for r in self.status()["runs"] if r["state"] == "done"}
+            if done.issuperset(profiles):
+                return
+            threading.Event().wait(0.02)
+        self.fail("the sends did not finish")
+
+    def test_two_together_sends_for_two_profiles_run_at_once(self):
+        first, second = self.start(A), self.start(B)
+        self.assertEqual((first.status, second.status), (202, 202))
+        self.assertEqual((first.body["run"], second.body["run"]), (1, 2))
+        self.assertTrue(self.held.wait_started(A) and self.held.wait_started(B))
+        status = self.status()
+        self.assertTrue(status["running"])
+        self.assertEqual([r["profile"] for r in status["runs"]], [A, B])
+        self.assertEqual({r["state"] for r in status["runs"]}, {"running"})
+        self.assertTrue(self.core.busy())
+
+    def test_a_together_send_for_the_same_profile_is_409(self):
+        self.assertEqual(self.start(A).status, 202)
+        self.assertEqual(self.start(A).status, 409)
+
+    def test_a_third_together_send_is_409(self):
+        self.assertEqual(self.start(A).status, 202)
+        self.assertEqual(self.start(B).status, 202)
+        self.assertEqual(self.start(C).status, 409)
+
+    def test_a_send_without_together_is_409_while_any_send_runs(self):
+        self.assertEqual(self.start(A).status, 202)
+        self.assertEqual(self.start(B, together=False).status, 409)
+        self.assertEqual(self.start(B, together=None).status, 409)
+
+    def test_a_together_send_is_409_while_an_exclusive_run_goes(self):
+        self.assertEqual(self.start(A, together=False).status, 202)
+        self.assertEqual(self.start(B).status, 409)
+
+    def test_a_read_and_an_update_are_409_while_together_sends_run(self):
+        self.core.scan_chats = FakeScan()
+        self.core.apply_update = lambda site, version: {"updated": False}
+        self.core.on_restart = lambda: None
+        self.assertEqual(self.start(A).status, 202)
+        self.assertEqual(self.start(B).status, 202)
+        self.assertEqual(self.call("POST", "/scan").status, 409)
+        self.assertEqual(self.call("POST", "/update").status, 409)
+
+    def test_a_together_send_is_409_while_a_read_runs(self):
+        self.core._scan["running"] = True
+        self.assertEqual(self.start(A).status, 409)
+        self.core._scan["running"] = False
+
+    def test_together_must_be_a_bool_and_needs_handles(self):
+        for bad in ("yes", 1, None, [True]):
+            with self.subTest(bad=bad):
+                body = json.dumps(
+                    {"dry_run": False, "handles": ["@mia"], "together": bad}
+                ).encode()
+                response = self.call("POST", "/run", post_headers(body), body)
+                self.assertEqual(response.status, 400)
+        body = json.dumps({"dry_run": True, "together": True}).encode()
+        response = self.call("POST", "/run", post_headers(body), body)
+        self.assertEqual(response.status, 400)
+        self.assertEqual(response.body, {"error": "together needs a list of chats."})
+        body = json.dumps(
+            {"dry_run": False, "handles": ["@mia"], "together": 1}
+        ).encode()
+        response = self.call("POST", "/run", post_headers(body), body)
+        self.assertEqual(response.body, {"error": "together must be true or false."})
+        self.assertEqual(self.held.started, {})
+
+    def test_stop_with_a_profile_stops_only_that_run(self):
+        self.start(A)
+        self.start(B)
+        self.held.wait_started(A)
+        self.held.wait_started(B)
+        response = self.stop({"profile": A})
+        self.assertEqual((response.status, response.body), (202, {"stopping": True}))
+        self.assertTrue(self.held.stops[A]())
+        self.assertFalse(self.held.stops[B]())
+
+    def test_stop_with_the_default_profile_stops_only_that_run(self):
+        self.start("")
+        self.start(B)
+        self.held.wait_started("")
+        self.held.wait_started(B)
+        response = self.stop({"profile": ""})
+        self.assertEqual((response.status, response.body), (202, {"stopping": True}))
+        self.assertTrue(self.held.stops[""]())
+        self.assertFalse(self.held.stops[B]())
+
+    def test_stop_for_a_profile_with_no_run_is_harmless(self):
+        self.start(A)
+        response = self.stop({"profile": B})
+        self.assertEqual((response.status, response.body), (200, {"stopping": False}))
+        self.held.wait_started(A)
+        self.assertFalse(self.held.stops[A]())
+
+    def test_stop_without_a_body_stops_every_run(self):
+        self.start(A)
+        self.start(B)
+        self.held.wait_started(A)
+        self.held.wait_started(B)
+        self.assertEqual(self.stop().status, 202)
+        self.assertTrue(self.held.stops[A]() and self.held.stops[B]())
+
+    def test_stop_with_a_bad_profile_is_400(self):
+        self.start(A)
+        for bad in ("../x", "A", "a" * 17, 5):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.stop({"profile": bad}).status, 400)
+        self.assertEqual(self.stop(["x"]).status, 400)
+        self.held.wait_started(A)
+        self.assertFalse(self.held.stops[A]())
+
+    def test_stop_body_is_capped(self):
+        body = b"x" * (helper.WARM_MAX_BODY + 1)
+        response = self.call("POST", "/stop", post_headers(body), body)
+        self.assertEqual(response.status, 413)
+
+    def test_each_result_lands_in_runs_under_its_own_id_and_profile(self):
+        self.start(A, handles=["@mia"])
+        self.start(B, handles=["@sam", "@kit"])
+        self.held.wait_started(B)
+        self.finish(A)
+        runs = {r["profile"]: r for r in self.status()["runs"]}
+        self.assertEqual(runs[A]["state"], "done")
+        self.assertEqual(runs[A]["id"], 1)
+        self.assertEqual(runs[A]["last"]["sent_handles"], ["@mia"])
+        self.assertEqual(runs[B]["state"], "running")
+        self.finish(B)
+        runs = {r["profile"]: r for r in self.status()["runs"]}
+        self.assertEqual(runs[B]["id"], 2)
+        self.assertEqual(runs[B]["last"]["sent_handles"], ["@sam", "@kit"])
+        self.assertEqual(
+            self.call("GET", "/result").body["sent_handles"], ["@sam", "@kit"]
+        )
+        self.assertEqual(self.status()["last"]["sent_handles"], ["@sam", "@kit"])
+
+    def test_one_exclusive_run_keeps_the_old_status_shape(self):
+        self.start(A, together=None, handles=["@mia", "@sam"])
+        self.held.wait_started(A)
+        status = self.status()
+        self.assertTrue(status["running"])
+        self.assertEqual(status["busy"], {"kind": "send", "profile": A})
+        self.assertIsNone(status["progress"] and None)
+        self.assertEqual(status["progress"], {"done": 0, "total": 2})
+        self.assertIsNone(status["last"])
+        self.assertTrue(status["can_send_together"])
+        self.assertEqual(status["max_together"], 2)
+        self.finish(A)
+        status = self.status()
+        self.assertFalse(status["running"])
+        self.assertIsNone(status["busy"])
+        self.assertIsNone(status["progress"])
+        self.assertEqual(status["last"]["sent"], 2)
+
+    def test_a_new_run_replaces_its_profiles_done_entry_and_done_entries_are_capped(
+        self,
+    ):
+        self.held.let_go("")
+        for n in range(helper.MAX_DONE + 2):
+            profile = f"p{n}"
+            self.held.let_go(profile)
+            self.assertEqual(self.start(profile, together=None).status, 202)
+            self.core.wait(5)
+        runs = self.status()["runs"]
+        self.assertEqual(len(runs), helper.MAX_DONE)
+        self.assertEqual(runs[-1]["profile"], f"p{helper.MAX_DONE + 1}")
+        self.assertNotIn("p0", [r["profile"] for r in runs])
+        self.assertEqual(self.start("p6", together=None).status, 202)
+        self.core.wait(5)
+        runs = self.status()["runs"]
+        self.assertEqual([r["profile"] for r in runs].count("p6"), 1)
+        self.assertEqual(runs[-1]["id"], helper.MAX_DONE + 3)
+
+    def test_a_crash_in_one_run_leaves_the_other_running(self):
+        self.held.fail.add(A)
+        self.start(A)
+        self.start(B)
+        self.held.wait_started(B)
+        self.finish(A)
+        runs = {r["profile"]: r for r in self.status()["runs"]}
+        self.assertEqual(runs[A]["state"], "done")
+        self.assertFalse(runs[A]["last"]["ok"])
+        self.assertNotIn("boom", json.dumps(runs[A]["last"]))
+        self.assertEqual(runs[B]["state"], "running")
+        self.assertTrue(self.status()["running"])
+
+    def test_together_sends_each_use_their_own_warm_window(self):
+        inside = {}
+        both = threading.Barrier(2, timeout=5)
+
+        class Pool(FakePool):
+            def run_in(pool, profile, job, should_stop):
+                inside[profile] = threading.current_thread().name
+                both.wait()  # only passes when both profiles are in run_in at once
+                return {
+                    "sent": ["@mia"],
+                    "emoji": [],
+                    "failed": [],
+                    "problem": "",
+                }
+
+        self.core.warm_pool = Pool()
+        self.assertEqual(self.start(A).status, 202)
+        self.assertEqual(self.start(B).status, 202)
+        self.core.wait(5)
+        self.assertEqual(set(inside), {A, B})
+        self.assertNotEqual(inside[A], inside[B])
+        self.assertEqual(self.held.started, {})  # no cold launch
+
+    def test_no_warm_window_opens_while_together_sends_run(self):
+        seen = []
+        self.core.warm_pool = FakePool()
+        self.core.warm_pool.busy = None
+        self.start(A)
+        self.start(B)
+        seen.append(self.core.busy())
+        self.assertEqual(seen, [True])
+
+    def test_no_profile_key_or_handle_is_logged_by_together_runs(self):
+        with mock.patch("builtins.print") as printed:
+            self.start(A, handles=["@mia"])
+            self.start(B, handles=["@sam"])
+            self.finish(A, B)
+        text = " ".join(str(a) for c in printed.call_args_list for a in c.args)
+        for secret in (A, B, "@mia", "@sam"):
+            self.assertNotIn(secret, text)
+
+    def test_status_version_is_37(self):
+        self.assertEqual(self.status()["version"], 37)
+
+
+class SendTimesTests(CoreCase):
+    TIMES = {
+        "open_ms": 1200,
+        "pause_ms": 30000,
+        "scroll_ms": 500,
+        "chat_ms": 2000,
+        "total_ms": 60000,
+        "passes": 2,
+    }
+
+    def run_with(self, times, **missing):
+        held = HeldSend(times)
+        held.let_go("")
+        self.make(gui=False, images=make_images(names=()))
+        self.core.send_chats = held
+        self.core.scan_installed = lambda: True
+        body = json.dumps({"dry_run": False, "handles": ["@mia"]}).encode()
+        with mock.patch("builtins.print") as printed:
+            self.call("POST", "/run", post_headers(body), body)
+            self.core.wait(5)
+        return self.call("GET", "/result").body, printed
+
+    def test_send_times_pass_through_and_bad_values_are_dropped(self):
+        bad = {
+            **self.TIMES,
+            "open_ms": True,
+            "pause_ms": -1,
+            "scroll_ms": 1.5,
+            "chat_ms": "9",
+            "total_ms": helper.MAX_TIME_MS + 1,
+            "passes": True,
+            "extra": 7,
+        }
+        self.assertEqual(helper.clean_send_times(self.TIMES), self.TIMES)
+        self.assertEqual(helper.clean_send_times(bad), {})
+        self.assertEqual(helper.clean_send_times({"passes": 3, "x": 1}), {"passes": 3})
+        for value in (None, "x", [1], 5):
+            self.assertEqual(helper.clean_send_times(value), {})
+
+    def test_times_reach_the_result_and_the_log_as_numbers(self):
+        last, printed = self.run_with(self.TIMES)
+        self.assertEqual(last["stats"], {"times": self.TIMES})
+        lines = [c.args[0] for c in printed.call_args_list]
+        self.assertRegex(lines[-1], r"^Nyro sent 1 of 1 chats in \d+ s$")
+        self.assertRegex(lines[0], r"^Nyro send times \(ms\): (\w+ \d+(, )?)+$")
+
+    def test_a_send_without_times_has_no_stats(self):
+        last, printed = self.run_with(None)
+        self.assertNotIn("stats", last)
+        self.assertEqual(len(printed.call_args_list), 1)
