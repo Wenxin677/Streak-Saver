@@ -8,8 +8,8 @@
   "use strict";
   var TOKEN = "laptopHelperToken";
   var SWITCH = "nyroWarm";
-  var TEXT_ON = "Nyro keeps a hidden TikTok window ready so reads and sends start fast.";
-  var TEXT_OFF = "Background activity is stopped. Reads and sends open TikTok when you press them.";
+  var TEXT_ON = "Hidden TikTok window ready";
+  var TEXT_OFF = "Background activity stopped";
   var LABEL_ON = "Stop background activity";
   var LABEL_OFF = "Start background activity";
   var TOAST = "Background window closed. Nyro will not open it again until you press Start background activity.";
@@ -31,6 +31,8 @@
         box.hidden = !paired;
         var text = box.querySelector("[data-bg-text]");
         var button = box.querySelector("[data-bg-toggle]");
+        var row = box.querySelector(".bg-row");
+        if (row) row.classList.toggle("off", off);
         var want = off ? TEXT_OFF : TEXT_ON;
         if (text && text.textContent !== want) text.textContent = want;
         if (button) {

@@ -59,6 +59,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-19-dashboard-button-cleanup.md](changes/2026/2026-12-19-dashboard-button-cleanup.md): dashboard buttons cleaned up: "See your streaks" is a text link in the sentence, "Send to" chips on one row, Send all filled, equal button grid, short Read all hint, slim Background row.
 - [changes/2026/2026-12-19-stop-background-activity.md](changes/2026/2026-12-19-stop-background-activity.md): a "Background" box on the dashboard with Stop/Start background activity, sharing the Settings `nyroWarm` switch and `nyro:warm` event.
 - [changes/2026/2026-12-13-dashboard-bigger-nyro-scene.md](changes/2026/2026-12-13-dashboard-bigger-nyro-scene.md): the footer under Nyro is one slim row, Send all and Read all move to a "Both accounts" box in the right column, and the dashboard drops its bottom send progress bar.
 - [changes/2026/2026-12-13-all-accounts-send-read.md](changes/2026/2026-12-13-all-accounts-send-read.md): Send all and Read all for several accounts one after the other from the dashboard, an Accounts box with live rows and rings, account tabs on Streaks, an inline account switch, `GET /streaks/send-list/<pk>/`, helper `busy` and `problem_kind` (helper version 36).

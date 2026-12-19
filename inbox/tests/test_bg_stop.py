@@ -14,8 +14,12 @@ PAGE = """
 <div id="autoread" hidden data-linked="1" data-account="1" data-profile="acct1"
      data-url="http://127.0.0.1:18765"></div>
 <section data-bg-box hidden>
-  <p data-bg-text role="status" aria-live="polite"></p>
-  <button type="button" data-bg-toggle>Stop background activity</button>
+  <div class="bg-row">
+    <span role="status" aria-live="polite">
+      <i class="bg-dot"></i><span data-bg-text></span>
+    </span>
+    <button type="button" data-bg-toggle>Stop background activity</button>
+  </div>
 </section>
 """
 
@@ -93,12 +97,16 @@ class BgStopTests(SimpleTestCase):
     def test_box_shows_with_a_token_in_the_on_state(self):
         def check(page):
             hidden = page.evaluate("document.querySelector('[data-bg-box]').hidden")
-            return hidden, label(page), page.inner_text("[data-bg-text]")
+            off = page.evaluate(
+                "document.querySelector('.bg-row').classList.contains('off')"
+            )
+            return hidden, label(page), page.inner_text("[data-bg-text]"), off
 
-        hidden, text_label, text = run(then=check)
+        hidden, text_label, text, off = run(then=check)
+        self.assertFalse(off)
         self.assertFalse(hidden)
         self.assertEqual(text_label, "Stop background activity")
-        self.assertIn("keeps a hidden TikTok window ready", text)
+        self.assertEqual(text, "Hidden TikTok window ready")
 
     def test_stop_closes_once_and_flips_the_button(self):
         def check(page):
@@ -139,8 +147,15 @@ class BgStopTests(SimpleTestCase):
 
     def test_state_is_read_from_storage_on_load(self):
         def check(page):
-            return label(page), page.inner_text("[data-bg-text]")
+            return (
+                label(page),
+                page.inner_text("[data-bg-text]"),
+                page.evaluate(
+                    "document.querySelector('.bg-row').classList.contains('off')"
+                ),
+            )
 
-        text_label, text = run(storage={"nyroWarm": "off"}, then=check)
+        text_label, text, off = run(storage={"nyroWarm": "off"}, then=check)
+        self.assertTrue(off)
         self.assertEqual(text_label, "Start background activity")
-        self.assertIn("Background activity is stopped", text)
+        self.assertEqual(text, "Background activity stopped")

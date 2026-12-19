@@ -777,10 +777,14 @@ button.acct-chip:disabled { opacity: .5; }
 .bg-box { display: grid; gap: 8px; align-content: start; }
 .bg-box[hidden] { display: none; }
 .bg-box .btn { min-height: 44px; }
+.bg-row { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; justify-content: space-between; }
+.bg-state { flex: 1 1 150px; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.bg-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); flex: none; }
+.bg-row.off .bg-dot { background: var(--ink-3); }
 @media (max-width: 560px) { .bg-box .btn { width: 100%; } }
 .run-all { min-width: 0; display: grid; gap: 10px; }
 .run-all:not(:has(.run-pick-item + .run-pick-item)) { display: none; }
-.run-pick { display: flex; flex-wrap: wrap; gap: 4px 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.run-pick { display: flex; flex-wrap: nowrap; gap: 4px 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .run-pick legend { float: left; display: flex; align-items: center; min-height: 44px; padding: 0 8px 0 0; font-size: 13.5px; font-weight: 650; color: var(--ink-2); }
 .run-pick-item { position: relative; display: inline-flex; min-width: 0; max-width: 100%; }
 .run-pick-item input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
@@ -793,9 +797,13 @@ button.acct-chip:disabled { opacity: .5; }
 .run-pick-item input:checked + label::after { opacity: 1; }
 .run-pick-item input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
 .run-pick-item input:disabled + label { opacity: .6; cursor: default; }
-.run-all-btns { display: flex; flex-wrap: wrap; gap: 8px; }
-.run-all-btns .btn { min-height: 44px; min-width: 44px; }
-.run-all-status, .run-all-help { margin: 0; }
+.run-all-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.run-all-btns:has([data-run-all-resume]:not([hidden])) { grid-template-columns: 1fr 1fr 1fr; }
+.run-all-btns [hidden] { display: none; }
+.run-all-btns .btn { min-height: 44px; min-width: 0; }
+.run-all-status { margin: 0; }
+.run-all-hint { margin: 0; font-size: 12.5px; color: var(--ink-3); }
+.stage-foot .lead .link { font-size: inherit; white-space: nowrap; }
 .run-all-signin { font-weight: 650; color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
 
 /* The Accounts box (dashboard, right column): sits on the page like "Next up", not on a card. */
@@ -841,7 +849,7 @@ button.acct-seg-item:hover { color: var(--ink); }
   .pet-cta { flex-basis: 100%; }
   .pet-cta > .btn, .send-split { flex: 1 1 auto; }
   .send-split > .btn:first-child { flex: 1 1 auto; }
-  .run-all-btns .btn { flex: 1 1 auto; }
+  .run-pick { flex-wrap: wrap; }
   .acct-seg { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
