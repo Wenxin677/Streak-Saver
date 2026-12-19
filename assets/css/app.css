@@ -774,6 +774,10 @@ button.acct-chip:disabled { opacity: .5; }
 /* The list controls under the dashboard buttons. */
 .run-box { display: grid; gap: 8px; align-content: start; }
 .run-box:not(:has(.run-all:not([hidden]))) { display: none; }
+.bg-box { display: grid; gap: 8px; align-content: start; }
+.bg-box[hidden] { display: none; }
+.bg-box .btn { min-height: 44px; }
+@media (max-width: 560px) { .bg-box .btn { width: 100%; } }
 .run-all { min-width: 0; display: grid; gap: 10px; }
 .run-all:not(:has(.run-pick-item + .run-pick-item)) { display: none; }
 .run-pick { display: flex; flex-wrap: wrap; gap: 4px 8px; min-width: 0; margin: 0; padding: 0; border: 0; }

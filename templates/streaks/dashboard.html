@@ -61,6 +61,13 @@
         </div>
       </section>
       {% endif %}
+      {% if account.linked %}
+      <section class="bg-box rise" data-bg-box hidden aria-labelledby="bg-h">
+        <h2 id="bg-h" class="sec">Background</h2>
+        <p class="help" data-bg-text aria-live="polite" role="status"></p>
+        <button type="button" class="btn line" data-bg-toggle>Stop background activity</button>
+      </section>
+      {% endif %}
       {% if account.linked %}<div class="read-progress" data-read-progress data-known="{{ chat_count }}" hidden role="status" aria-live="polite"><p class="read-progress-line"><span data-read-progress-text>Nyro is reading your chats&hellip;</span><b data-read-progress-count></b></p><progress max="100" aria-label="Nyro is reading your chats" data-read-progress-bar></progress></div>{% endif %}
       <section class="today rise" aria-labelledby="today-h">
         <h2 id="today-h">Today <span class="today-date">{{ today|date:"D j M" }}{% if tiktok_account_count > 1 %} &middot; {{ account.label }}{% endif %}</span></h2>
