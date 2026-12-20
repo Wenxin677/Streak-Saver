@@ -59,6 +59,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-20-dashboard-minimal-week-first.md](changes/2026/2026-12-20-dashboard-minimal-week-first.md): the dashboard drops Next up, Top streaks and the Nyro box; the Today box with the weekly tracker leads the right column.
 - [changes/2026/2026-12-19-dashboard-button-cleanup.md](changes/2026/2026-12-19-dashboard-button-cleanup.md): dashboard buttons cleaned up: "See your streaks" is a text link in the sentence, "Send to" chips on one row, Send all filled, equal button grid, short Read all hint, slim Background row.
 - [changes/2026/2026-12-19-stop-background-activity.md](changes/2026/2026-12-19-stop-background-activity.md): a "Background" box on the dashboard with Stop/Start background activity, sharing the Settings `nyroWarm` switch and `nyro:warm` event.
 - [changes/2026/2026-12-13-dashboard-bigger-nyro-scene.md](changes/2026/2026-12-13-dashboard-bigger-nyro-scene.md): the footer under Nyro is one slim row, Send all and Read all move to a "Both accounts" box in the right column, and the dashboard drops its bottom send progress bar.

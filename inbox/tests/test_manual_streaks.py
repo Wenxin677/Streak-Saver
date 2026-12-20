@@ -215,7 +215,6 @@ class ShowsStateTests(TestCase):
     def test_group_chat_is_tagged(self):
         self.make(is_group=True)
         self.assertContains(self.client.get(reverse("inbox:inbox")), "Group")
-        self.assertContains(self.client.get(reverse("home")), "Group")
 
 
 class SettingsPageTests(TestCase):

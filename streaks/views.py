@@ -97,13 +97,11 @@ def home(request):
             "not_found_chats": not_found_chats[:NOTICES],
             "not_found_more": max(len(not_found_chats) - NOTICES, 0),
             "chat_count": account.conversations.count(),
-            "next_up": needs[0] if needs else None,
             "paused_waiting": states.count("paused"),
             "pet_mood": mood,
             "pet_heat": f"{heat:.2f}",
             "pet_level": services.pet_level(best),
             "week": services.week_tracker(chats, today),
-            "top_chats": sorted(chats, key=lambda c: -c.streak_days)[:3],
         },
     )
 
