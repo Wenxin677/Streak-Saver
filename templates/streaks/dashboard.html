@@ -45,6 +45,27 @@
     </section>
 
     <div class="dash-side">
+      <section class="today rise" aria-labelledby="today-h">
+        <h2 id="today-h">Today <span class="today-date">{{ today|date:"D j M" }}{% if tiktok_account_count > 1 %} &middot; {{ account.label }}{% endif %}</span></h2>
+        {% if total %}
+          <p class="today-main"><b>{{ replied }}</b><span>of {{ total }} sent</span></p>
+          <p class="today-left">{% if waiting %}<b>{{ waiting }} left</b>{% elif replied %}<svg class="ic tick" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tick"/></svg>All sent{% else %}Nothing to send{% endif %}{% if paused_waiting %}, {{ paused_waiting }} paused{% endif %}</p>
+          <ol class="week" role="list" aria-label="Each day of this week">
+            {% for day in week %}<li class="day{% if day.today %} now{% endif %}{% if day.count %} lit{% endif %}{% if day.future %} later{% endif %}">
+              <span class="day-dot" aria-hidden="true">{% if day.count %}<svg class="ic ic-flame" viewBox="0 0 24 24"><use href="#i-flame"/></svg>{% endif %}</span>
+              <span class="day-name" aria-hidden="true">{{ day.letter }}</span>
+              <span class="sr-only">{{ day.name }}{% if day.today %}, today{% endif %}: {% if day.count %}sent to {{ day.count }} chat{{ day.count|pluralize }}{% elif day.future %}not yet{% else %}nothing sent{% endif %}</span>
+            </li>{% endfor %}
+          </ol>
+        {% elif account.linked %}
+          <p class="today-empty"><b>No streaks yet</b><span>Pick which chats have one.</span></p>
+          <a href="{% url 'inbox:inbox' %}?tab=all" class="btn line">Pick chats</a>
+        {% else %}
+          <p class="today-empty"><b>Connect TikTok</b><span>to find your streaks.</span></p>
+          <a href="{% url 'inbox:connection' %}" class="btn line">Connect</a>
+        {% endif %}
+      </section>
+
       {% include "streaks/_accounts.html" %}
       {% if accounts|length >= 2 %}
       <section class="run-box rise" aria-labelledby="run-box-h">
@@ -71,27 +92,6 @@
       </section>
       {% endif %}
       {% if account.linked %}<div class="read-progress" data-read-progress data-known="{{ chat_count }}" hidden role="status" aria-live="polite"><p class="read-progress-line"><span data-read-progress-text>Nyro is reading your chats&hellip;</span><b data-read-progress-count></b></p><progress max="100" aria-label="Nyro is reading your chats" data-read-progress-bar></progress></div>{% endif %}
-      <section class="today rise" aria-labelledby="today-h">
-        <h2 id="today-h">Today <span class="today-date">{{ today|date:"D j M" }}{% if tiktok_account_count > 1 %} &middot; {{ account.label }}{% endif %}</span></h2>
-        {% if total %}
-          <p class="today-main"><b>{{ replied }}</b><span>of {{ total }} sent</span></p>
-          <p class="today-left">{% if waiting %}<b>{{ waiting }} left</b>{% elif replied %}<svg class="ic tick" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tick"/></svg>All sent{% else %}Nothing to send{% endif %}{% if paused_waiting %}, {{ paused_waiting }} paused{% endif %}</p>
-          <ol class="week" role="list" aria-label="Each day of this week">
-            {% for day in week %}<li class="day{% if day.today %} now{% endif %}{% if day.count %} lit{% endif %}{% if day.future %} later{% endif %}">
-              <span class="day-dot" aria-hidden="true">{% if day.count %}<svg class="ic ic-flame" viewBox="0 0 24 24"><use href="#i-flame"/></svg>{% endif %}</span>
-              <span class="day-name" aria-hidden="true">{{ day.letter }}</span>
-              <span class="sr-only">{{ day.name }}{% if day.today %}, today{% endif %}: {% if day.count %}sent to {{ day.count }} chat{{ day.count|pluralize }}{% elif day.future %}not yet{% else %}nothing sent{% endif %}</span>
-            </li>{% endfor %}
-          </ol>
-        {% elif account.linked %}
-          <p class="today-empty"><b>No streaks yet</b><span>Pick which chats have one.</span></p>
-          <a href="{% url 'inbox:inbox' %}?tab=all" class="btn line">Pick chats</a>
-        {% else %}
-          <p class="today-empty"><b>Connect TikTok</b><span>to find your streaks.</span></p>
-          <a href="{% url 'inbox:connection' %}" class="btn line">Connect</a>
-        {% endif %}
-      </section>
-
       {% if account.linked and renames %}
         {% with pair=renames.0 %}{% with old=pair.0 new=pair.1 %}
         <section class="next rename rise" aria-labelledby="rename-h">
@@ -111,18 +111,6 @@
           {% if rename_more %}<a class="more" href="{% url 'inbox:inbox' %}">{{ rename_more }} more to check</a>{% endif %}
         </section>
         {% endwith %}{% endwith %}
-      {% elif account.linked and next_up %}
-        <section class="next rise" aria-labelledby="next-h">
-          <h2 id="next-h" class="sec">Next up</h2>
-          <a class="next-card" href="{% url 'inbox:inbox' %}">
-            <span class="avatar" aria-hidden="true">{{ next_up.name|slice:":1" }}{% if next_up.avatar_url %}<img src="{{ next_up.avatar_url }}" alt="" width="56" height="56" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
-            <span class="next-text">
-              <span class="next-name">{{ next_up.name }}</span>
-              <span class="next-state"><i class="dot wait" aria-hidden="true"></i><span>{% if next_up.awaiting_reply %}Owes you a reply{% else %}Not sent today{% endif %}{% if next_up.is_group %}, Group{% endif %}</span></span>
-            </span>
-          </a>
-          {% if waiting > 1 %}<a class="more" href="{% url 'inbox:inbox' %}">{{ waiting|add:"-1" }} more waiting</a>{% endif %}
-        </section>
       {% endif %}
 
       {% if account.linked and not_found_chats %}
@@ -180,27 +168,6 @@
         </section>
       {% endif %}
 
-      <section class="top rise" aria-labelledby="top-h">
-        <h2 id="top-h" class="sec">Top streaks {% if total %}<a class="more" href="{% url 'inbox:inbox' %}">All {{ total }}</a>{% endif %}</h2>
-        <ol class="rows">
-          {% for chat in top_chats %}
-            <li><a class="row" href="{% url 'inbox:inbox' %}">
-              <span class="avatar sm" aria-hidden="true">{{ chat.name|slice:":1" }}{% if chat.avatar_url %}<img src="{{ chat.avatar_url }}" alt="" width="32" height="32" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
-              <span class="row-text">
-                <span class="row-name">{{ chat.name }}</span>
-                <span class="row-state"><i class="dot{% if chat.today != 'sent' %} {{ chat.today }}{% endif %}" aria-hidden="true"></i>{% if chat.today == "sent" %}Sent today{% elif chat.today == "paused" %}Paused{% elif chat.awaiting_reply %}Owes you a reply{% else %}Not sent today{% endif %}{% if chat.is_group %}<span class="row-group">, Group</span>{% endif %}</span>
-              </span>
-            </a></li>
-          {% empty %}
-            <li class="empty"><b>Nothing to save</b><p>{% if account.checked_at %}The last check found no chat with a streak.{% else %}Your chats haven't been read yet. <a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p></li>
-          {% endfor %}
-        </ol>
-      </section>
-
-      <section class="nyro rise" aria-labelledby="nyro-h">
-        <h2 id="nyro-h" class="sec">Nyro</h2>
-        <p class="nyro-line">Level {{ pet_level.index|add:1 }}, {{ pet_level.name }}.</p>
-      </section>
     </div>
   </div>
 {% endblock %}
