@@ -31,6 +31,23 @@
     if (!m) return;
     try { window.sessionStorage.setItem(CARD_KEY, JSON.stringify({ account: m[1], html: html, at: Date.now() })); } catch (e) { /* the card is fetched after the reload */ }
   }
+  // The stashed text is not trusted: it is only parsed (a template runs nothing), and
+  // it must be exactly one profile card for this account, with no script (the card's
+  // own JSON data block aside), frame, or inline handler. Anything else is dropped.
+  function isCard(html, account) {
+    var tpl = document.createElement("template");
+    tpl.innerHTML = html;
+    var root = tpl.content.firstElementChild;
+    if (!root || tpl.content.childElementCount !== 1 || root.tagName !== "DIV" || !root.classList.contains("profile-card")) return false;
+    if (root.getAttribute("data-card-account") !== String(account)) return false;
+    var nodes = [root].concat(Array.prototype.slice.call(root.querySelectorAll("*")));
+    return nodes.every(function (el) {
+      var tag = el.tagName;
+      if (tag === "SCRIPT") return el.getAttribute("type") === "application/json";
+      if (/^(IFRAME|OBJECT|EMBED|STYLE|LINK|META|BASE|FRAME|FRAMESET|APPLET)$/.test(tag)) return false;
+      return Array.prototype.every.call(el.attributes, function (a) { return !/^on/i.test(a.name); });
+    });
+  }
   function takeCard() {
     try {
       var raw = window.sessionStorage.getItem(CARD_KEY);
@@ -39,7 +56,7 @@
       var page = document.getElementById("autoread");
       if (!saved || typeof saved.html !== "string" || Date.now() - saved.at > 30000) return "";
       if (!page || String(saved.account) !== (page.dataset.account || "")) return "";
-      return saved.html;
+      return isCard(saved.html, saved.account) ? saved.html : "";
     } catch (e) { return ""; }
   }
 
