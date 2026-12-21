@@ -425,6 +425,7 @@ def _download(request, body, content_type, filename):
 
 @require_GET
 @login_required
+@never_cache
 def laptop_setup(request, system):
     """The one-click installer for this laptop's system (Mac zip or Windows .bat)."""
     if system not in ("mac", "windows"):
@@ -445,6 +446,7 @@ def laptop_setup(request, system):
 
 
 @require_GET
+@never_cache
 def laptop_bundle(request):
     """The helper's code. Public on purpose: the installer fetches it with no login."""
     return _download(
@@ -456,6 +458,7 @@ def laptop_bundle(request):
 
 
 @require_GET
+@never_cache
 def laptop_install_sh(request):
     """The Mac script as text, for `curl ... | bash`. Public, like the zip."""
     try:
