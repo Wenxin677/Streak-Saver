@@ -100,3 +100,11 @@ class SavedRunTests(SimpleTestCase):
 
     def test_an_absolute_sends_is_dropped(self):
         self.assert_dropped(box(sends="http://evil.test/inbox/sends/"))
+
+    def test_a_path_with_a_tab_or_newline_is_dropped(self):
+        # URL parsing drops tabs and newlines, so "/\t/evil.test/x" means //evil.test/x
+        self.assert_dropped(box(sends="/\t/evil.test/inbox/sends/"))
+        self.assert_dropped(box(sends="/\n/evil.test/inbox/sends/"))
+
+    def test_another_path_on_this_site_is_dropped(self):
+        self.assert_dropped(box(sends="/inbox/remove/1/"))

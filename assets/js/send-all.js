@@ -42,8 +42,10 @@
       var root = document.getElementById("autoread");
       var first = buttons()[0];
       var page = (root && root.dataset.url) || (first && first.dataset.helper) || "";
-      if (box && typeof box.base === "string" && box.base === page && typeof box.sends === "string" &&
-          box.sends.charAt(0) === "/" && box.sends.charAt(1) !== "/" && box.sends.charAt(1) !== "\\") return box;
+      var sends = (root && root.dataset.sends) || (first && first.dataset.sends) || "";
+      // Both must equal what this page names exactly (no look at the characters: URL
+      // parsing drops tabs and newlines, so a path that "looks" local can leave the site).
+      if (box && page && sends && box.base === page && box.sends === sends) return box;
       if (box) saveRun(null);
     } catch (e) { /* none */ }
     return null;
