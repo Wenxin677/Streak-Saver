@@ -37,7 +37,14 @@
   function savedRun() {
     try {
       var box = JSON.parse(window.sessionStorage.getItem(RUN_KEY) || "null");
-      if (box && typeof box.base === "string" && typeof box.sends === "string") return box;
+      // Session storage is not trusted: the token only goes to the helper address this
+      // page names, and the log only to a path on this site.
+      var root = document.getElementById("autoread");
+      var first = buttons()[0];
+      var page = (root && root.dataset.url) || (first && first.dataset.helper) || "";
+      if (box && typeof box.base === "string" && box.base === page && typeof box.sends === "string" &&
+          box.sends.charAt(0) === "/" && box.sends.charAt(1) !== "/" && box.sends.charAt(1) !== "\\") return box;
+      if (box) saveRun(null);
     } catch (e) { /* none */ }
     return null;
   }
