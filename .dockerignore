@@ -12,3 +12,6 @@ __pycache__
 *.pyc
 snapshot.html
 snapshot.png
+*.sqlite3
+security
+docs
