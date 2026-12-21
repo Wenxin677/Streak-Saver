@@ -14,6 +14,7 @@ Rules (each is covered by a test):
 import datetime
 import zoneinfo
 
+from django.db import transaction
 from django.utils import timezone
 
 from inbox.adapters.base import EMOJI
@@ -128,14 +129,19 @@ def week_tracker(chats, today):
     return days
 
 
+@transaction.atomic
 def record_laptop_sends(account, day, sent, emoji, failed):
     """Log what the laptop sent: lists of handles. Only the account's own streak
-    chats count; any other handle is ignored. Returns the number logged."""
+    chats count; any other handle is ignored. Returns the number logged.
+
+    All the writes are one transaction, and the chats are locked first
+    (`select_for_update`; effective on PostgreSQL, a no-op on SQLite), so two
+    reports of the same chat cannot both be "the first good send of the day"."""
     chats = {
         c.handle: c
-        for c in Conversation.objects.filter(
-            account=account, handle__in=[*sent, *emoji, *failed]
-        )
+        for c in Conversation.objects.select_for_update()
+        .filter(account=account, handle__in=[*sent, *emoji, *failed])
+        .order_by("pk")
     }
     made = 0
     for handles, status, error in (

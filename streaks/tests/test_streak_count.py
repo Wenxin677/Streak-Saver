@@ -1,12 +1,14 @@
 """A good send raises the chat's streak by one, once per day."""
 
 from datetime import date, timedelta
+from unittest import mock
 
 from django.test import TestCase
 
 from inbox import services as inbox_services
 from inbox.tests.helpers import make_account
 from streaks import services
+from streaks.models import Send
 
 
 def setup_chats(account):
@@ -47,6 +49,31 @@ class StreakCountTests(TestCase):
         services.record_laptop_sends(self.account, self.day, ["@a"], [], [])
         services.record_laptop_sends(self.account, self.day, [], ["@a"], [])
         self.assertEqual(self.days("@a"), 6)
+
+    def test_duplicate_reports_count_one_step(self):
+        services.record_laptop_sends(self.account, self.day, ["@a", "@a"], [], [])
+        services.record_laptop_sends(self.account, self.day, ["@a"], [], [])
+        sends = Send.objects.filter(conversation__handle="@a", day=self.day)
+        self.assertEqual(sends.exclude(status=Send.Status.FAILED).count(), 2)
+        self.assertEqual(self.days("@a"), 6)
+
+    def test_a_failure_midway_leaves_nothing_partial(self):
+        real = Send.objects.create
+        calls = []
+
+        def flaky(**kwargs):
+            calls.append(kwargs)
+            if len(calls) == 2:
+                raise RuntimeError("boom")
+            return real(**kwargs)
+
+        with mock.patch.object(Send.objects, "create", side_effect=flaky):
+            with self.assertRaises(RuntimeError):
+                services.record_laptop_sends(
+                    self.account, self.day, ["@a", "@c"], [], []
+                )
+        self.assertEqual(Send.objects.count(), 0)
+        self.assertEqual(self.days("@a"), 5)
 
     def test_a_failure_then_a_success_counts_once(self):
         services.record_laptop_sends(self.account, self.day, [], [], ["@a"])
