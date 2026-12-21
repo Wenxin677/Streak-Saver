@@ -73,6 +73,12 @@ class ImportChatsTests(TestCase):
             self.assertEqual(services.import_chats(self.account, CHATS), 2)
         self.assertEqual(self.account.conversations.count(), 5)
 
+    def test_hidden_chats_do_not_count_toward_the_cap(self):
+        with mock.patch.object(services, "MAX_CHATS_PER_ACCOUNT", 5):
+            self.fill(self.account, 5)
+            self.account.conversations.update(removed=True)
+            self.assertEqual(services.import_chats(self.account, CHATS), 2)
+
     def test_another_accounts_chats_are_not_counted_toward_the_cap(self):
         other = make_account("bo", connected=False)
         with mock.patch.object(services, "MAX_CHATS_PER_ACCOUNT", 5):
