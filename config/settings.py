@@ -18,14 +18,6 @@ if (env_file := BASE_DIR / ".env").exists():
             os.environ.setdefault(key.strip(), value.strip())
 
 
-# Playwright's sync API runs an event loop inside the thread that uses it, so
-# Django would refuse every database and cache call there with
-# SynchronousOnlyOperation: a failed check could not save its error or release
-# its lock. The app is served by WSGI (gunicorn) and has no async views, so the
-# guard has nothing to protect; the browser work runs in its own threads.
-os.environ.setdefault("DJANGO_ALLOW_ASYNC_UNSAFE", "true")
-
-
 def env_bool(name, default):
     value = os.environ.get(name)
     if value is None:
@@ -73,6 +65,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # Outermost, so it also covers static files WhiteNoise answers directly.
+    "config.middleware.browser_feature_limits",
     "django.middleware.security.SecurityMiddleware",
     # Compresses HTML (a Streaks page is 245 KB raw, about 10 KB gzipped). The
     # only secret in a page is the CSRF token, which Django masks with a fresh
@@ -108,6 +102,11 @@ SECURE_CSP = {
         "https://*.tiktokcdn-eu.com",
     ],
     "frame-ancestors": [CSP.NONE],
+    # Not covered by default-src: stop injected <base> tags, form posts to other
+    # sites, and plugin content.
+    "base-uri": [CSP.SELF],
+    "form-action": [CSP.SELF],
+    "object-src": [CSP.NONE],
 }
 
 ROOT_URLCONF = "config.urls"
