@@ -42,9 +42,9 @@
     if (root.getAttribute("data-card-account") !== String(account)) return false;
     var nodes = [root].concat(Array.prototype.slice.call(root.querySelectorAll("*")));
     return nodes.every(function (el) {
-      var tag = el.tagName;
-      if (tag === "SCRIPT") return el.getAttribute("type") === "application/json";
-      if (/^(IFRAME|OBJECT|EMBED|STYLE|LINK|META|BASE|FRAME|FRAMESET|APPLET)$/.test(tag)) return false;
+      var tag = el.localName.toLowerCase(); // svg elements keep a lower-case tagName
+      if (tag === "script") return el.getAttribute("type") === "application/json";
+      if (/^(iframe|object|embed|style|link|meta|base|frame|frameset|applet)$/.test(tag)) return false;
       return Array.prototype.every.call(el.attributes, function (a) { return !/^on/i.test(a.name); });
     });
   }

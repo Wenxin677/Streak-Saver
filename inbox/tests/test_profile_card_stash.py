@@ -92,6 +92,11 @@ class ProfileCardStashTests(SimpleTestCase):
             CARD.replace("<p>ok</p>", "<script>window.__pwned=1</script>")
         )
 
+    def test_a_script_inside_svg_is_dropped(self):
+        self.assert_dropped(
+            CARD.replace("<p>ok</p>", "<svg><script>window.__pwned=1</script></svg>")
+        )
+
     def test_an_image_with_a_handler_is_dropped(self):
         bad = CARD.replace("<p>ok</p>", '<img src="x" onerror="window.__pwned=1">')
         self.assert_dropped(bad)
