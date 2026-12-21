@@ -647,6 +647,7 @@ def sync_label(account, raw, raw_chats):
 
 
 MAX_IMPORT = 1000
+MAX_CHATS_PER_ACCOUNT = 5000  # rows an account can hold, however many reads
 
 
 def import_chats(account, raw, changes=None, partial=False, quick_check=None):
@@ -700,6 +701,12 @@ def import_chats(account, raw, changes=None, partial=False, quick_check=None):
     if quick_check is not None:
         # past the end of the list: nothing is below it
         quick_check["from"] = len(chats) if kept_from is None else kept_from
+    known = set(
+        Conversation.objects.filter(account=account).values_list("handle", flat=True)
+    )
+    new = {c.handle for c in chats} - known
+    if len(known) + len(new) > MAX_CHATS_PER_ACCOUNT:
+        raise ValueError("This account has too many chats.")
     count = _store(account, chats, changes, partial, quick_check)
     account.connected_at = timezone.now()
     account.save(update_fields=["connected_at"])

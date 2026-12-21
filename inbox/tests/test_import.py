@@ -3,6 +3,7 @@ from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from inbox import services
 from inbox.models import Conversation
@@ -48,6 +49,35 @@ class ImportChatsTests(TestCase):
             with self.subTest(item=item), self.assertRaises(ValueError):
                 services.import_chats(self.account, [item])
         self.assertEqual(self.account.conversations.count(), 0)
+
+    def fill(self, account, count):
+        Conversation.objects.bulk_create(
+            Conversation(
+                account=account, handle=f"@f{i}", name="x", seen_at=timezone.now()
+            )
+            for i in range(count)
+        )
+
+    def test_an_import_past_the_account_cap_is_refused_and_stores_nothing(self):
+        with mock.patch.object(services, "MAX_CHATS_PER_ACCOUNT", 5):
+            self.fill(self.account, 4)
+            with self.assertRaises(ValueError):
+                services.import_chats(self.account, CHATS)
+        self.assertEqual(self.account.conversations.count(), 4)
+        self.assertFalse(self.account.conversations.filter(handle="@mia").exists())
+
+    def test_an_import_up_to_the_cap_works_and_known_chats_do_not_count_new(self):
+        with mock.patch.object(services, "MAX_CHATS_PER_ACCOUNT", 5):
+            self.fill(self.account, 3)
+            self.assertEqual(services.import_chats(self.account, CHATS), 2)
+            self.assertEqual(services.import_chats(self.account, CHATS), 2)
+        self.assertEqual(self.account.conversations.count(), 5)
+
+    def test_another_accounts_chats_are_not_counted_toward_the_cap(self):
+        other = make_account("bo", connected=False)
+        with mock.patch.object(services, "MAX_CHATS_PER_ACCOUNT", 5):
+            self.fill(other, 5)
+            self.assertEqual(services.import_chats(self.account, CHATS), 2)
 
     def test_long_fields_are_cut(self):
         long = {"handle": "@" + "a" * 500, "name": "n" * 500, "preview": "p" * 500}
