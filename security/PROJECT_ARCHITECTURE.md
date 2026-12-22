@@ -1,7 +1,11 @@
 # Project architecture (security view)
 
+> **Status after remediation (2026-12-22):** updated to commit `bfd583d` for the facts
+> the fixes changed. Finding status:
+> [SECURITY_AUDIT_REPORT.md](SECURITY_AUDIT_REPORT.md).
+
 Snapshot of how Nyro / Streak Saver is built, written for the pre-launch security
-audit. Every fact was read from the code on the audited commit; anything not
+audit. Every fact was read from the code; anything not
 verifiable from the repository is marked UNVERIFIED. No secret values appear here
 (environment variables are listed by name and purpose only).
 
@@ -13,13 +17,13 @@ Related living docs: `docs/architecture/overview.md`, `docs/security/threat-mode
 | Layer | Technology | Version / source |
 |---|---|---|
 | Language | Python | `requires-python >=3.14`, `.python-version` = 3.14 (`pyproject.toml`) |
-| Web framework | Django (server-rendered monolith, WSGI) | 6.1.2 (`uv.lock`; `pyproject.toml` pins `~=6.1`) |
+| Web framework | Django (server-rendered monolith, WSGI) | 6.1.4 (`uv.lock`; `pyproject.toml` pins `~=6.1`) |
 | App server | gunicorn, 1 worker x 4 threads, timeout 120 s | 26.2.0 (`Dockerfile` CMD) |
 | Static files | whitenoise (`CompressedManifestStaticFilesStorage` when not DEBUG) | 6.12.0 |
 | DB driver / config | psycopg (binary), dj-database-url | 3.3.6 / 3.1.2 |
 | Database | PostgreSQL on Neon (production); SQLite `db.sqlite3` locally | Postgres version UNVERIFIED |
-| Cache / locks | Django `DatabaseCache`, table `cache_entries`, `MAX_ENTRIES` 10,000 (`config/settings.py:163`) | - |
-| Sessions | Django DB sessions (default engine), 24 h sliding | `SESSION_COOKIE_AGE`, `SESSION_SAVE_EVERY_REQUEST` (`settings.py:207-208`) |
+| Cache / locks | Django `DatabaseCache`, table `cache_entries`, `MAX_ENTRIES` 10,000 (`config/settings.py:162`) | - |
+| Sessions | Django DB sessions (default engine), 24 h sliding | `SESSION_COOKIE_AGE`, `SESSION_SAVE_EVERY_REQUEST` (`settings.py:206-207`) |
 | Front end | Django templates, plain JS in `assets/js/`, vendored htmx | htmx 2.0.11 (`assets/js/htmx.min.js`); `streak-pet.js` is the 3D companion |
 | Unused-looking deps | `cryptography` (no import found in any `.py`), `playwright` (used by tests and the laptop helper only) | 50.0.2 / 1.64.1 |
 | Container | `mcr.microsoft.com/playwright/python:v1.64.1-noble` base, `uv` 0.11.32 copied from `ghcr.io/astral-sh/uv` | `Dockerfile`; no `USER` line, so root |
@@ -74,7 +78,7 @@ flowchart LR
 ```
 
 Request path: browser -> Render TLS proxy -> gunicorn -> Django middleware
-(SecurityMiddleware, GZip, `request_size_limit` 2 MB, whitenoise, Session, Common, CSRF,
+(`browser_feature_limits`, SecurityMiddleware, GZip, `request_size_limit` 2 MB, whitenoise, Session, Common, CSRF,
 Auth, `private_pages` never-cache, Messages, X-Frame-Options, CSP) -> view -> ORM.
 
 Data flow of a streak day: the Settings page asks the helper to read the chat list ->
@@ -84,12 +88,15 @@ asks the helper to send to the listed handles -> page POSTs the result to
 
 Security-relevant settings (`config/settings.py`): CSP `default-src/script-src/style-src
 'self'`, `connect-src 'self' http://127.0.0.1:<port>`, `img-src 'self' data:
-https://*.tiktokcdn{,-us,-eu}.com`, `frame-ancestors 'none'` (no `base-uri`, `form-action`,
-`object-src`); when `DEBUG` is off: `SECURE_SSL_REDIRECT`, secure session/CSRF cookies,
+https://*.tiktokcdn{,-us,-eu}.com`, `frame-ancestors 'none'`, `base-uri 'self'`,
+`form-action 'self'`, `object-src 'none'`. Every response, static files included, also
+gets `Permissions-Policy` (camera, microphone, geolocation, payment, usb off) and
+`Cross-Origin-Resource-Policy: same-origin` (`config/middleware.py`,
+`browser_feature_limits`). When `DEBUG` is off: `SECURE_SSL_REDIRECT`, secure session/CSRF cookies,
 HSTS 31536000 s with `includeSubDomains` (no preload), `SECURE_PROXY_SSL_HEADER =
 X-Forwarded-Proto`. `SECRET_KEY` is required when DEBUG is off. `security.W021`
-(HSTS preload) is silenced. `DJANGO_ALLOW_ASYNC_UNSAFE` is set to `true` at import
-(`settings.py:26`).
+(HSTS preload) is silenced. Django's async-safety guard is on (the earlier
+`DJANGO_ALLOW_ASYNC_UNSAFE` override was removed).
 
 ## 3. Authentication flow
 
@@ -100,7 +107,8 @@ X-Forwarded-Proto`. `SECRET_KEY` is required when DEBUG is off. `security.W021`
   (`accounts/views.py:23-34`). Closed returns 404. No throttle on sign-up.
 - Log-in `/login/` (`accounts.views.LoginView`) and `/admin/login/` both call
   `authenticate()`, which uses `accounts.throttle.ThrottledModelBackend`: 10 failures per
-  normalized username in 15 minutes lock that username; a browser holding the signed
+  normalized username in 15 minutes lock that username (the cache key holds a keyed
+  hash of it, not the typed text); a browser holding the signed
   `known_login` cookie (90 days, HttpOnly, SameSite Lax, secure when not DEBUG) is counted
   in a separate bucket. Counters live in the DB cache; the increment is read-then-write
   (`core/limits.py:28-37`).
@@ -132,7 +140,9 @@ Relations (all cascade-delete downward):
 | `cache_entries` | login failure counters, alert dedupe keys, locks | culled over 10,000 rows |
 
 Isolation is application-level only (every query filters by the owner's accounts); there
-is no Postgres row-level security. Migrations run at every container start over
+is no Postgres row-level security. A send report is recorded in one transaction with
+the chat rows locked (`streaks/services.py`; the lock is a no-op on SQLite). An account
+can hold at most 5000 visible chats (`inbox/services.py`, `MAX_CHATS_PER_ACCOUNT`). Migrations run at every container start over
 `DATABASE_URL_UNPOOLED` (`Dockerfile` CMD). Neon role privileges, backup and retention
 settings: UNVERIFIED (not in the repository).
 
@@ -142,14 +152,14 @@ All state-changing routes are POST and covered by Django CSRF middleware (no
 `csrf_exempt` anywhere in non-test code); the page JS sends `X-CSRFToken`. Anonymous
 requests to `@login_required` routes get a redirect to `/login/`. "Scoped" means the
 object is looked up through the signed-in owner's account(s), so another user's pk gives
-404/ignored (read from the code; not yet exercised at runtime).
+404/ignored (exercised by `core/tests/test_security_access.py`, on SQLite).
 
 | URL | Methods | Auth | Object scoping / notes |
 |---|---|---|---|
 | `/admin/` | GET, POST | staff session | Django admin, default path, throttled log-in, no 2FA |
 | `/manifest.json`, `/sw.js`, `/offline/` | GET | public | static PWA content (`config/pwa.py`) |
 | `/login/` | GET, POST | public | throttled; CSRF |
-| `/logout/` | POST | session | Django `LogoutView` (POST-only per Django 5+ behaviour; not run) |
+| `/logout/` | POST | session | Django `LogoutView` (GET returns 405) |
 | `/signup/` | GET, POST | public, 404 when closed | first account only unless `SIGNUP_OPEN` |
 | `/` | GET | login | dashboard for the selected account |
 | `/inbox/` | GET | login | `?tab=all\|other`; selected account's chats |
@@ -157,7 +167,7 @@ object is looked up through the signed-in owner's account(s), so another user's 
 | `/inbox/accounts/add/` | POST | login | creates account for `request.user`, max 5 |
 | `/inbox/accounts/<pk>/switch/` | POST | login | pk must be in the user's accounts, else 404 |
 | `/inbox/accounts/<pk>/remove/` | POST | login | same; deletes chats and sends; last account refused |
-| `/inbox/laptop/setup/<system>/` | GET | login | `mac` or `windows` installer download, else 404 |
+| `/inbox/laptop/setup/<system>/` | GET | login | `mac` or `windows` installer download, else 404; never cached (also the next two rows) |
 | `/inbox/laptop/bundle.zip` | GET | **public** | helper source zip (`laptop_install.bundle_zip`), unsigned |
 | `/inbox/laptop/install.sh` | GET | **public** | Mac script with Host-derived site address, validated by regex |
 | `/inbox/profile/` | GET | login | selected account numbers (htmx card) |
@@ -166,9 +176,9 @@ object is looked up through the signed-in owner's account(s), so another user's 
 | `/inbox/streak/<pk>/` | POST | login | scoped to selected account |
 | `/inbox/rename/<pk>/merge/`, `/dismiss/` | POST | login | scoped |
 | `/inbox/change/<pk>/dismiss/`, `/inbox/notfound/<pk>/dismiss/` | POST | login | scoped |
-| `/inbox/import/` | POST | login | JSON chat list, 2 MB cap, max 1000 chats; `account` id in body must be the owner's, else falls back to active account |
+| `/inbox/import/` | POST | login | JSON chat list, 2 MB cap, max 1000 chats and 5000 visible per account; NUL characters are dropped; `account` id in body must be the owner's, else falls back to active account |
 | `/inbox/read-plan/` | GET | login | `?account=` must be the owner's, else active account |
-| `/inbox/sends/` | POST | login | JSON handle lists, 2 MB cap; only handles of the owner's account are logged |
+| `/inbox/sends/` | POST | login | JSON handle lists, 2 MB cap; NUL or surrogates refused; one transaction; only handles of the owner's account are logged |
 | `/streaks/send-settings/` | POST | login | form on the selected account's `Schedule` |
 | `/streaks/send-list/<pk>/` | GET | login | pk must be in the user's accounts, else 404 |
 | `/streaks/chats/<pk>/pause/` | POST | login | `get_object_or_404(Conversation, pk, account=account)` |
@@ -232,8 +242,9 @@ DEBUG), `DEBUG`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `RENDER_EXTERNAL_HOSTN
 (supplied by Render, appended to allowed hosts and trusted origins), `DATABASE_URL`,
 `DATABASE_URL_UNPOOLED`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SIGNUP_OPEN`,
 `LAPTOP_HELPER_PORT`, `PORT`. CI also sets `TIKTOK_ADAPTER=fake` (use in code
-UNVERIFIED). `.dockerignore` excludes `.venv`, `.git`, `.env`, `db.sqlite3`,
-`staticfiles`, `tiktok-session*.json` only. Production values of `DEBUG`,
+UNVERIFIED). `.dockerignore` excludes the virtualenv, git data, env files and variants,
+SQLite files, `staticfiles`, `tiktok-session*.json`, `node_modules`, tooling folders,
+caches, snapshots, `security` and `docs` (image not built to confirm). Production values of `DEBUG`,
 `ALLOWED_HOSTS` and `SIGNUP_OPEN` are UNVERIFIED (owner question).
 
 ## 10. Trust boundaries

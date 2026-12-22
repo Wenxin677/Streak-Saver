@@ -14,6 +14,11 @@ Read this first, then open only the files relevant to the task. Directory layout
 
 These rules were carried over from the Computer Science A project, with its agent-communication branch left out (this repo has none).
 
+## Security audit (`../security/`)
+
+- [../security/SECURITY_AUDIT_REPORT.md](../security/SECURITY_AUDIT_REPORT.md): findings and their status; the other audit documents sit beside it.
+- [../security/PRODUCTION_SECURITY_CHECKLIST.md](../security/PRODUCTION_SECURITY_CHECKLIST.md): readiness verdict and owner actions before deploy.
+
 ## Architecture (`architecture/`)
 
 - [architecture/overview.md](architecture/overview.md): what the app does, stack, apps, layout, the one daily flow.

@@ -1,5 +1,11 @@
 # Security assessment plan
 
+> **Status after remediation (2026-12-22):** this is the pre-fix snapshot and is kept as
+> written. Current finding status:
+> [SECURITY_AUDIT_REPORT.md](SECURITY_AUDIT_REPORT.md); fixes:
+> [REMEDIATION_LOG.md](REMEDIATION_LOG.md); verdict: CONDITIONALLY READY
+> ([checklist](PRODUCTION_SECURITY_CHECKLIST.md)).
+
 Status: PRELIMINARY. Findings below come from read-only discovery (code reading, `pip-audit`,
 `manage.py check --deploy` in a scratch environment, a regex scan of git history). **None
 has been reproduced or tested at runtime.** Django could not be run in the discovery
