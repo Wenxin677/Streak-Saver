@@ -5,6 +5,7 @@ __pycache__/
 .env.*
 !.env.example
 db.sqlite3
+*.sqlite3
 staticfiles/
 # A saved TikTok session is as powerful as the password: never commit it.
 tiktok-session*.json

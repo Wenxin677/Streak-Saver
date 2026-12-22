@@ -3,6 +3,7 @@ from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from inbox import services
 from inbox.models import Conversation
@@ -48,6 +49,41 @@ class ImportChatsTests(TestCase):
             with self.subTest(item=item), self.assertRaises(ValueError):
                 services.import_chats(self.account, [item])
         self.assertEqual(self.account.conversations.count(), 0)
+
+    def fill(self, account, count):
+        Conversation.objects.bulk_create(
+            Conversation(
+                account=account, handle=f"@f{i}", name="x", seen_at=timezone.now()
+            )
+            for i in range(count)
+        )
+
+    def test_an_import_past_the_account_cap_is_refused_and_stores_nothing(self):
+        with mock.patch.object(services, "MAX_CHATS_PER_ACCOUNT", 5):
+            self.fill(self.account, 4)
+            with self.assertRaises(ValueError):
+                services.import_chats(self.account, CHATS)
+        self.assertEqual(self.account.conversations.count(), 4)
+        self.assertFalse(self.account.conversations.filter(handle="@mia").exists())
+
+    def test_an_import_up_to_the_cap_works_and_known_chats_do_not_count_new(self):
+        with mock.patch.object(services, "MAX_CHATS_PER_ACCOUNT", 5):
+            self.fill(self.account, 3)
+            self.assertEqual(services.import_chats(self.account, CHATS), 2)
+            self.assertEqual(services.import_chats(self.account, CHATS), 2)
+        self.assertEqual(self.account.conversations.count(), 5)
+
+    def test_hidden_chats_do_not_count_toward_the_cap(self):
+        with mock.patch.object(services, "MAX_CHATS_PER_ACCOUNT", 5):
+            self.fill(self.account, 5)
+            self.account.conversations.update(removed=True)
+            self.assertEqual(services.import_chats(self.account, CHATS), 2)
+
+    def test_another_accounts_chats_are_not_counted_toward_the_cap(self):
+        other = make_account("bo", connected=False)
+        with mock.patch.object(services, "MAX_CHATS_PER_ACCOUNT", 5):
+            self.fill(other, 5)
+            self.assertEqual(services.import_chats(self.account, CHATS), 2)
 
     def test_long_fields_are_cut(self):
         long = {"handle": "@" + "a" * 500, "name": "n" * 500, "preview": "p" * 500}
@@ -148,6 +184,14 @@ class ImportViewTests(TestCase):
         self.assertEqual(bad.status_code, 400)
         huge = self.post({"chats": CHATS}, CONTENT_LENGTH="999999999")
         self.assertEqual(huge.status_code, 413)
+        self.assertEqual(self.account.conversations.count(), 0)
+
+    def test_unstorable_text_is_refused_without_codec_details(self):
+        self.client.login(username="ana", password=PASSWORD)
+        avatar = "https://p16.tiktokcdn.com/\ud800"
+        response = self.post({"chats": [CHATS[0] | {"avatar": avatar}]})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json(), {"error": "Bad request."})
         self.assertEqual(self.account.conversations.count(), 0)
 
     def test_needs_the_csrf_token(self):
@@ -339,6 +383,15 @@ class RecordLaptopSendsTests(TestCase):
             response.json(), {"count": 2, "failed_names": ["Mia"], "missing": []}
         )
 
+    def test_a_failure_part_way_saves_nothing(self):
+        with mock.patch.object(
+            services, "not_found_candidates", side_effect=RuntimeError
+        ):
+            with self.assertRaises(RuntimeError):
+                self.post({"sent": ["@mia"]})
+        self.assertEqual(self.Send.objects.count(), 0)
+        self.assertEqual(Conversation.objects.get(handle="@mia").streak_days, 4)
+
     def test_needs_login_and_post(self):
         self.client.logout()
         self.assertEqual(self.post({"sent": []}).status_code, 302)
@@ -420,3 +473,36 @@ class ReadReplyTests(TestCase):
         other.refresh_from_db()
         self.assertEqual(other.label, "Main")
         self.assertEqual(self.label(), "@ana_tt")
+
+
+class NulCharacterTests(TestCase):
+    """PostgreSQL refuses NUL in text, so none may reach a query."""
+
+    def setUp(self):
+        self.account = make_account("nia")
+        self.client.force_login(self.account.owner)
+
+    def test_nul_is_dropped_from_imported_text_and_avatar_links(self):
+        bad = {
+            "handle": "@m\0ia",
+            "name": "Mi\0a",
+            "preview": "h\0i",
+            "avatar": "https://p16.tiktokcdn.com/a\0.jpg",
+        }
+        services.import_chats(self.account, [bad])
+        chat = self.account.conversations.get()
+        self.assertEqual(
+            (chat.handle, chat.name, chat.preview, chat.avatar_url),
+            ("@mia", "Mia", "hi", ""),
+        )
+
+    def test_a_sends_report_with_nul_is_refused(self):
+        reply = self.client.post(
+            "/inbox/sends/", {"sent": ["@m\0ia"]}, content_type="application/json"
+        )
+        self.assertEqual(reply.status_code, 400)
+
+    def test_an_account_name_loses_nul(self):
+        self.assertEqual(
+            services.add_account(self.account.owner, "Sh\0op").label, "Shop"
+        )

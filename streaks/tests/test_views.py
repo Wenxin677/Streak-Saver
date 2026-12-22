@@ -28,7 +28,6 @@ class StreakViewTests(TestCase):
         self.assertEqual(response.context["total"], 1)
         self.assertEqual(response.context["replied"], 0)
         self.assertEqual(response.context["waiting"], 1)
-        self.assertEqual([c.name for c in response.context["top_chats"]], ["Mia"])
 
     def test_dashboard_has_no_configuration_or_auto_reply(self):
         self.client.login(username="ana", password=PASSWORD)
@@ -37,7 +36,8 @@ class StreakViewTests(TestCase):
         self.assertNotIn("What to send", body)
         self.assertNotIn("Auto-reply", body)
         self.assertNotIn("Sends this week", body)
-        self.assertIn("Top streaks", body)
+        self.assertNotIn("Top streaks", body)
+        self.assertNotIn("Next up", body)
         # One Send now button (the laptop sends), no panel at the bottom.
         self.assertNotIn('id="send-panel"', body)
         self.assertEqual(body.count("data-send-all"), 1)
@@ -66,7 +66,6 @@ class StreakViewTests(TestCase):
         self.client.login(username="ana", password=PASSWORD)
         response = self.client.get(reverse("home"))
         self.assertEqual(response.context["pet_mood"], "happy")
-        self.assertEqual(response.context["top_chats"][0].today, "sent")
         self.assertIn('data-pet data-heat="1.00"', response.content.decode())
 
 
@@ -129,56 +128,30 @@ class DashboardNeedsTests(TestCase):
             conversation=chat_obj, day=self.day, status=Send.Status.SENT
         )
 
-    def test_next_up_is_the_reply_owed_chat_with_the_longest_streak(self):
-        chats = self.seed_chats([(1, 50), (2, 5), (3, 9), (4, 70), (5, 30), (6, 8)])
-        chats.filter(handle="@c2").update(awaiting_reply=True)
-        chats.filter(handle="@c3").update(awaiting_reply=True)
-        self.send(chats.get(handle="@c4"))
-        chats.filter(handle="@c5").update(send_paused=True)
-        response = self.client.get(reverse("home"))
-        self.assertEqual(response.context["next_up"].name, "C3")
-        self.assertIn("3 more waiting", response.content.decode())
-
-    def test_next_up_is_the_longest_waiting_when_no_reply_is_owed(self):
-        chats = self.seed_chats([(1, 50), (2, 5), (3, 90), (4, 70)])
-        self.send(chats.get(handle="@c3"))
-        chats.filter(handle="@c4").update(send_paused=True)
-        response = self.client.get(reverse("home"))
-        self.assertEqual(response.context["next_up"].name, "C1")
-        body = response.content.decode()
-        self.assertIn("Not sent today", body)
-        self.assertIn("1 more waiting", body)
-
-    def test_a_single_waiting_chat_has_no_more_link(self):
-        self.seed_chats([(1, 50)])
-        response = self.client.get(reverse("home"))
-        self.assertEqual(response.context["next_up"].name, "C1")
-        self.assertNotIn("more waiting", response.content.decode())
-
-    def test_twelve_waiting_chats_show_one_next_up_and_a_more_link(self):
+    def test_dashboard_has_no_chat_lists(self):
         self.seed_chats([(n, n) for n in range(1, 13)])
-        response = self.client.get(reverse("home"))
-        body = response.content.decode()
-        self.assertIn("11 more waiting", body)
+        body = self.client.get(reverse("home")).content.decode()
+        self.assertNotIn("Top streaks", body)
+        self.assertNotIn("Next up", body)
+        self.assertNotIn("11 more waiting", body)
         self.assertNotIn("style=", body)
 
-    def test_all_sent_has_no_next_up(self):
+    def test_the_week_comes_before_the_other_boxes(self):
+        self.seed_chats([(1, 3)])
+        body = self.client.get(reverse("home")).content.decode()
+        self.assertLess(body.index('id="today-h"'), body.index("data-bg-box"))
+
+    def test_all_sent_says_so(self):
         chats = self.seed_chats([(1, 3), (2, 4)])
         for c in chats.all():
             self.send(c)
-        response = self.client.get(reverse("home"))
-        self.assertIsNone(response.context["next_up"])
-        body = response.content.decode()
-        self.assertNotIn('id="next-h"', body)
-        self.assertIn("All sent", body)
+        self.assertIn("All sent", self.client.get(reverse("home")).content.decode())
 
     def test_paused_only_has_nothing_to_send(self):
         chats = self.seed_chats([(1, 3), (2, 4)])
         chats.update(send_paused=True)
         response = self.client.get(reverse("home"))
-        self.assertIsNone(response.context["next_up"])
         body = response.content.decode()
-        self.assertNotIn('id="next-h"', body)
         self.assertIn("Nothing to send", body)
         self.assertIn("paused", body)
 
@@ -186,7 +159,6 @@ class DashboardNeedsTests(TestCase):
         seed(self.account, [chat("@sam")])
         response = self.client.get(reverse("home"))
         self.assertEqual(response.status_code, 200)
-        self.assertIsNone(response.context["next_up"])
         self.assertIn("No streaks yet", response.content.decode())
 
     def test_not_linked_renders(self):
@@ -198,7 +170,6 @@ class DashboardNeedsTests(TestCase):
         body = response.content.decode()
         self.assertEqual(response.context["account"], other)
         self.assertIn("to find your streaks.", body)
-        self.assertNotIn('id="next-h"', body)
 
 
 class PetMoodTests(TestCase):
@@ -361,12 +332,11 @@ class RenameCardTests(TestCase):
         self.new.rename_of = self.old
         self.new.save()
 
-    def test_the_dashboard_shows_the_rename_card_instead_of_next_up(self):
+    def test_the_dashboard_shows_the_rename_card(self):
         page = self.client.get(reverse("home"))
         self.assertContains(page, "Same person?")
         self.assertContains(page, "Is Mia R the same person as Mia?")
         self.assertContains(page, "Their streak moves over")
-        self.assertNotContains(page, 'id="next-h"')
 
     def test_the_rename_card_posts_back_home(self):
         body = self.client.get(reverse("home")).content.decode()
@@ -381,21 +351,20 @@ class RenameCardTests(TestCase):
         kept = self.account.conversations.get(pk=self.old.pk)
         self.assertEqual((kept.handle, kept.streak_days), ("@mia2", 9))
 
-    def test_no_dismisses_and_shows_next_up_again(self):
+    def test_no_dismisses_the_suggestion(self):
         resp = self.client.post(
             reverse("inbox:dismiss_rename", args=[self.new.pk]), {"back": "home"}
         )
         self.assertRedirects(resp, reverse("home"), fetch_redirect_response=False)
         page = self.client.get(reverse("home"))
         self.assertNotContains(page, "Same person?")
-        self.assertContains(page, 'id="next-h"')
 
-    def test_next_up_is_unchanged_without_suggestions(self):
+    def test_no_rename_card_without_suggestions(self):
         self.new.rename_of = None
         self.new.save()
         page = self.client.get(reverse("home"))
         self.assertEqual(page.context["renames"], [])
-        self.assertContains(page, 'id="next-h"')
+        self.assertNotContains(page, "Same person?")
 
     def test_the_read_progress_bar_is_on_a_linked_dashboard_only(self):
         self.assertContains(self.client.get(reverse("home")), "data-read-progress ")

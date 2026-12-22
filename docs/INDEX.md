@@ -14,6 +14,11 @@ Read this first, then open only the files relevant to the task. Directory layout
 
 These rules were carried over from the Computer Science A project, with its agent-communication branch left out (this repo has none).
 
+## Security audit (`../security/`)
+
+- [../security/SECURITY_AUDIT_REPORT.md](../security/SECURITY_AUDIT_REPORT.md): findings and their status; the other audit documents sit beside it.
+- [../security/PRODUCTION_SECURITY_CHECKLIST.md](../security/PRODUCTION_SECURITY_CHECKLIST.md): readiness verdict and owner actions before deploy.
+
 ## Architecture (`architecture/`)
 
 - [architecture/overview.md](architecture/overview.md): what the app does, stack, apps, layout, the one daily flow.
@@ -60,6 +65,9 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-20-dashboard-minimal-week-first.md](changes/2026/2026-12-20-dashboard-minimal-week-first.md): the dashboard drops Next up, Top streaks and the Nyro box; the Today box with the weekly tracker leads the right column.
+- [changes/2026/2026-12-19-dashboard-button-cleanup.md](changes/2026/2026-12-19-dashboard-button-cleanup.md): dashboard buttons cleaned up: "See your streaks" is a text link in the sentence, "Send to" chips on one row, Send all filled, equal button grid, short Read all hint, slim Background row.
+- [changes/2026/2026-12-19-stop-background-activity.md](changes/2026/2026-12-19-stop-background-activity.md): a "Background" box on the dashboard with Stop/Start background activity, sharing the Settings `nyroWarm` switch and `nyro:warm` event.
 - [changes/2026/2026-12-14-send-two-accounts-together.md](changes/2026/2026-12-14-send-two-accounts-together.md): Send all sends two accounts at once (helper version 37: `together`, `/stop` profile body, `runs[]`, send times in `stats.times`; page `startTogether` and `run-all.js` pump); off switch `nyroRunTogether`; real TikTok behaviour unverified.
 - [changes/2026/2026-12-13-dashboard-bigger-nyro-scene.md](changes/2026/2026-12-13-dashboard-bigger-nyro-scene.md): the footer under Nyro is one slim row, Send all and Read all move to a "Both accounts" box in the right column, and the dashboard drops its bottom send progress bar.
 - [changes/2026/2026-12-13-all-accounts-send-read.md](changes/2026/2026-12-13-all-accounts-send-read.md): Send all and Read all for several accounts one after the other from the dashboard, an Accounts box with live rows and rings, account tabs on Streaks, an inline account switch, `GET /streaks/send-list/<pk>/`, helper `busy` and `problem_kind` (helper version 36).

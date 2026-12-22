@@ -143,6 +143,7 @@
     var wait = helperBusy();
     all("[data-send-all-accounts]").forEach(function (b) {
       setText(b, running ? "Stop all" : "Send all");
+      b.classList.toggle("line", running);
       setOff(b, !running && (!any || wait));
     });
     all("[data-read-all-accounts]").forEach(function (b) { setOff(b, running || wait); });

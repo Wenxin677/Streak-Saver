@@ -30,38 +30,21 @@
             {% if not account.linked %}
               <a href="{% url 'inbox:connection' %}">Connect TikTok</a> to find your streaks.
             {% elif not total %}
-              No chat has a streak yet. <a href="{% url 'inbox:inbox' %}?tab=all">Pick which chats have one</a>.
+              No chat has a streak yet. <a href="{% url 'inbox:inbox' %}?tab=all">Pick which chats have one</a>. <a class="link" href="{% url 'inbox:inbox' %}">See your streaks &rarr;</a>
             {% else %}
               <b>{{ replied }} of {{ total }}</b> streak{{ total|pluralize }} sent today.
               {% if waiting %}Press <b>Send now</b> to send a {% if emoji_only %}&#128293;{% else %}sticker{% endif %} to the {{ waiting }} still waiting.{% else %}Nothing left to send.{% endif %}
+              <a class="link" href="{% url 'inbox:inbox' %}">See your streaks &rarr;</a>
             {% endif %}
           </p>
         </div>
         <div class="pet-cta">
           {% if account.linked %}{% include "streaks/_send_all.html" with split=True %}<button type="button" class="btn lg line" data-read-now>Read now</button>{% else %}<a href="{% url 'inbox:connection' %}" class="btn lg">Connect TikTok</a>{% endif %}
-          <a href="{% url 'inbox:inbox' %}" class="btn lg line">See your streaks</a>
         </div>
       </div>
     </section>
 
     <div class="dash-side">
-      {% include "streaks/_accounts.html" %}
-      {% if accounts|length >= 2 %}
-      <section class="run-box rise" aria-labelledby="run-box-h">
-        <h2 id="run-box-h" class="sec">Both accounts</h2>
-        <div class="run-all" data-run-all>
-          <fieldset class="run-pick" aria-describedby="run-all-help"><legend>Send all to</legend>{% for a in accounts %}{% if a.linked %}<span class="run-pick-item" title="{{ a.label }}"><input type="checkbox" id="run-pick-{{ a.pk }}" data-run-all-pick value="{{ a.pk }}" data-profile="{{ a.profile }}" checked><label for="run-pick-{{ a.pk }}">{{ a.label }}</label></span>{% endif %}{% endfor %}</fieldset>
-          <div class="run-all-btns">
-            <button type="button" class="btn lg line" data-send-all-accounts>Send all</button>
-            <button type="button" class="btn lg line" data-read-all-accounts>Read all</button>
-            <button type="button" class="btn lg" data-run-all-resume hidden>Resume</button>
-          </div>
-          <p class="help run-all-status" data-run-all-status hidden><span data-run-all-status-text></span> <a href="{% url 'inbox:connection' %}" class="run-all-signin" data-run-all-signin hidden>Sign in</a></p>
-          <p class="help run-all-help" id="run-all-help">Send all sends to the ticked accounts. Read all reads every linked account, ticked or not.</p>
-        </div>
-      </section>
-      {% endif %}
-      {% if account.linked %}<div class="read-progress" data-read-progress data-known="{{ chat_count }}" hidden role="status" aria-live="polite"><p class="read-progress-line"><span data-read-progress-text>Nyro is reading your chats&hellip;</span><b data-read-progress-count></b></p><progress max="100" aria-label="Nyro is reading your chats" data-read-progress-bar></progress></div>{% endif %}
       <section class="today rise" aria-labelledby="today-h">
         <h2 id="today-h">Today <span class="today-date">{{ today|date:"D j M" }}{% if tiktok_account_count > 1 %} &middot; {{ account.label }}{% endif %}</span></h2>
         {% if total %}
@@ -83,6 +66,32 @@
         {% endif %}
       </section>
 
+      {% include "streaks/_accounts.html" %}
+      {% if accounts|length >= 2 %}
+      <section class="run-box rise" aria-labelledby="run-box-h">
+        <h2 id="run-box-h" class="sec">Both accounts</h2>
+        <div class="run-all" data-run-all>
+          <fieldset class="run-pick" aria-describedby="run-all-help"><legend>Send to</legend>{% for a in accounts %}{% if a.linked %}<span class="run-pick-item" title="{{ a.label }}"><input type="checkbox" id="run-pick-{{ a.pk }}" data-run-all-pick value="{{ a.pk }}" data-profile="{{ a.profile }}" checked><label for="run-pick-{{ a.pk }}">{{ a.label }}</label></span>{% endif %}{% endfor %}</fieldset>
+          <div class="run-all-btns">
+            <button type="button" class="btn lg" data-send-all-accounts>Send all</button>
+            <button type="button" class="btn lg line" data-read-all-accounts>Read all</button>
+            <button type="button" class="btn lg" data-run-all-resume hidden>Resume</button>
+          </div>
+          <p class="help run-all-status" data-run-all-status hidden><span data-run-all-status-text></span> <a href="{% url 'inbox:connection' %}" class="run-all-signin" data-run-all-signin hidden>Sign in</a></p>
+          <p class="run-all-hint" id="run-all-help">Read all reads every account, ticked or not.</p>
+        </div>
+      </section>
+      {% endif %}
+      {% if account.linked %}
+      <section class="bg-box rise" data-bg-box hidden aria-labelledby="bg-h">
+        <h2 id="bg-h" class="sec">Background</h2>
+        <div class="bg-row">
+          <span class="bg-state" role="status" aria-live="polite"><i class="bg-dot" aria-hidden="true"></i><span data-bg-text></span></span>
+          <button type="button" class="btn line" data-bg-toggle>Stop background activity</button>
+        </div>
+      </section>
+      {% endif %}
+      {% if account.linked %}<div class="read-progress" data-read-progress data-known="{{ chat_count }}" hidden role="status" aria-live="polite"><p class="read-progress-line"><span data-read-progress-text>Nyro is reading your chats&hellip;</span><b data-read-progress-count></b></p><progress max="100" aria-label="Nyro is reading your chats" data-read-progress-bar></progress></div>{% endif %}
       {% if account.linked and renames %}
         {% with pair=renames.0 %}{% with old=pair.0 new=pair.1 %}
         <section class="next rename rise" aria-labelledby="rename-h">
@@ -102,18 +111,6 @@
           {% if rename_more %}<a class="more" href="{% url 'inbox:inbox' %}">{{ rename_more }} more to check</a>{% endif %}
         </section>
         {% endwith %}{% endwith %}
-      {% elif account.linked and next_up %}
-        <section class="next rise" aria-labelledby="next-h">
-          <h2 id="next-h" class="sec">Next up</h2>
-          <a class="next-card" href="{% url 'inbox:inbox' %}">
-            <span class="avatar" aria-hidden="true">{{ next_up.name|slice:":1" }}{% if next_up.avatar_url %}<img src="{{ next_up.avatar_url }}" alt="" width="56" height="56" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
-            <span class="next-text">
-              <span class="next-name">{{ next_up.name }}</span>
-              <span class="next-state"><i class="dot wait" aria-hidden="true"></i><span>{% if next_up.awaiting_reply %}Owes you a reply{% else %}Not sent today{% endif %}{% if next_up.is_group %}, Group{% endif %}</span></span>
-            </span>
-          </a>
-          {% if waiting > 1 %}<a class="more" href="{% url 'inbox:inbox' %}">{{ waiting|add:"-1" }} more waiting</a>{% endif %}
-        </section>
       {% endif %}
 
       {% if account.linked and not_found_chats %}
@@ -171,27 +168,6 @@
         </section>
       {% endif %}
 
-      <section class="top rise" aria-labelledby="top-h">
-        <h2 id="top-h" class="sec">Top streaks {% if total %}<a class="more" href="{% url 'inbox:inbox' %}">All {{ total }}</a>{% endif %}</h2>
-        <ol class="rows">
-          {% for chat in top_chats %}
-            <li><a class="row" href="{% url 'inbox:inbox' %}">
-              <span class="avatar sm" aria-hidden="true">{{ chat.name|slice:":1" }}{% if chat.avatar_url %}<img src="{{ chat.avatar_url }}" alt="" width="32" height="32" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
-              <span class="row-text">
-                <span class="row-name">{{ chat.name }}</span>
-                <span class="row-state"><i class="dot{% if chat.today != 'sent' %} {{ chat.today }}{% endif %}" aria-hidden="true"></i>{% if chat.today == "sent" %}Sent today{% elif chat.today == "paused" %}Paused{% elif chat.awaiting_reply %}Owes you a reply{% else %}Not sent today{% endif %}{% if chat.is_group %}<span class="row-group">, Group</span>{% endif %}</span>
-              </span>
-            </a></li>
-          {% empty %}
-            <li class="empty"><b>Nothing to save</b><p>{% if account.checked_at %}The last check found no chat with a streak.{% else %}Your chats haven't been read yet. <a href="{% url 'inbox:connection' %}">Connect TikTok</a> first.{% endif %}</p></li>
-          {% endfor %}
-        </ol>
-      </section>
-
-      <section class="nyro rise" aria-labelledby="nyro-h">
-        <h2 id="nyro-h" class="sec">Nyro</h2>
-        <p class="nyro-line">Level {{ pet_level.index|add:1 }}, {{ pet_level.name }}.</p>
-      </section>
     </div>
   </div>
 {% endblock %}
