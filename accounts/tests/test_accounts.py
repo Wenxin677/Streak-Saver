@@ -94,3 +94,17 @@ class NyroAccountsTests(TestCase):
         self.assertNotIn("</script><script>", body)
         self.assertIn('id="nyro-accounts"', body)
         self.assertIn("\\u003C/script\\u003E", body)
+
+
+class ThrottleKeyTests(TestCase):
+    """The cache key never carries the typed text."""
+
+    def test_the_key_holds_no_typed_text(self):
+        key = throttle._key(None, "hunter2 typed\0here")
+        for part in ("hunter2", "typed", "\0", " "):
+            self.assertNotIn(part, key)
+        self.assertEqual(throttle._key(None, "Ana "), throttle._key(None, "ana"))
+
+    def test_a_nul_username_does_not_reach_a_query_key(self):
+        reply = self.client.post("/login/", {"username": "a\0b", "password": "x"})
+        self.assertEqual(reply.status_code, 200)

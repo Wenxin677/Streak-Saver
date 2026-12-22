@@ -4,3 +4,14 @@
 db.sqlite3
 staticfiles
 tiktok-session*.json
+.env.*
+node_modules
+.claude
+.github
+__pycache__
+*.pyc
+snapshot.html
+snapshot.png
+*.sqlite3
+security
+docs

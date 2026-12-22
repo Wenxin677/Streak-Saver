@@ -55,7 +55,9 @@ def _known_device(request, username):
 
 def _key(request, username):
     bucket = "known" if _known_device(request, username) else "any"
-    return f"login-failures:{bucket}:{_normal(username)}"
+    # Hashed: the typed text can hold a password or a NUL (which PostgreSQL
+    # refuses), and cache warnings print keys.
+    return f"login-failures:{bucket}:{_fingerprint(username)}"
 
 
 def is_locked(request, username):

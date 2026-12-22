@@ -28,3 +28,19 @@ def private_pages(get_response):
         return response
 
     return middleware
+
+
+PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+
+
+def browser_feature_limits(get_response):
+    """Turn off browser features the app never uses, and keep every response
+    from being loaded by other sites."""
+
+    def middleware(request):
+        response = get_response(request)
+        response["Permissions-Policy"] = PERMISSIONS_POLICY
+        response["Cross-Origin-Resource-Policy"] = "same-origin"
+        return response
+
+    return middleware

@@ -109,6 +109,22 @@ class ViewTests(TestCase):
         self.assertEqual(script.status_code, 200)
         self.assertIn(b"http://testserver", script.content)
 
+    def test_downloads_that_embed_the_host_are_not_cached(self):
+        public = (
+            reverse("inbox:laptop_bundle"),
+            reverse("inbox:laptop_install_sh"),
+        )
+        for url in public:  # signed out: no middleware default hides a gap
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("no-store", response["Cache-Control"])
+        self.assertIn("attachment", self.client.get(public[0])["Content-Disposition"])
+        self.client.force_login(make_account("kim", connected=False).owner)
+        for system in ("mac", "windows"):
+            response = self.client.get(reverse("inbox:laptop_setup", args=[system]))
+            self.assertIn("no-store", response["Cache-Control"])
+
     @override_settings(LAPTOP_HELPER_PORT=9000)
     def test_the_settings_port_reaches_the_installer(self):
         script = self.client.get(reverse("inbox:laptop_install_sh"))
