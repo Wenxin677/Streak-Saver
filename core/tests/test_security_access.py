@@ -710,8 +710,6 @@ class MalformedInputTests(TestCase):
         item = {"handle": "@z", "name": "\ud800", "preview": ""}
         self.assertRefused("/inbox/import/", [json.dumps({"chats": [item]})])
 
-    # The tests below fail at the time of writing: the server answers 500.
-
     def test_import_deeply_nested_json_gives_400(self):
         self.assertRefused("/inbox/import/", ["[" * 200_000])
 
