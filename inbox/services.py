@@ -21,7 +21,12 @@ MAX_AVATAR = 1000
 
 def clean_avatar(value):
     """The picture link if it is a short https link on a TikTok image host, else ""."""
-    if not isinstance(value, str) or not value or len(value) > MAX_AVATAR:
+    if (
+        not isinstance(value, str)
+        or not value
+        or "\0" in value
+        or len(value) > MAX_AVATAR
+    ):
         return ""
     try:
         parts = urlsplit(value)
@@ -159,7 +164,7 @@ def add_account(user, label):
     """Add another TikTok account with its own browser folder on the laptop.
     A blank name becomes "Account N". Raises ValueError (text safe to show) for a
     name that is too long, one already in use, or too many accounts."""
-    label = " ".join(str(label or "").split())
+    label = " ".join(str(label or "").replace("\0", "").split())
     if len(label) > MAX_LABEL:
         raise ValueError(f"Give the account a name of 1 to {MAX_LABEL} characters.")
     existing = TikTokAccount.objects.filter(owner=user)
@@ -661,6 +666,7 @@ def sync_label(account, raw, raw_chats):
 
 
 MAX_IMPORT = 1000
+MAX_CHATS_PER_ACCOUNT = 5000  # rows an account can hold, however many reads
 
 
 def import_chats(account, raw, changes=None, partial=False, quick_check=None):
@@ -695,6 +701,8 @@ def import_chats(account, raw, changes=None, partial=False, quick_check=None):
         )
         if not all(isinstance(v, str) for v in (handle, name, preview)):
             raise ValueError("The chat list was not understood.")
+        # PostgreSQL text cannot hold NUL; drop it so one odd name cannot fail a read
+        handle, name, preview = (v.replace("\0", "") for v in (handle, name, preview))
         handle = handle.strip()[:200]
         if not handle:
             raise ValueError("The chat list was not understood.")
@@ -714,6 +722,16 @@ def import_chats(account, raw, changes=None, partial=False, quick_check=None):
     if quick_check is not None:
         # past the end of the list: nothing is below it
         quick_check["from"] = len(chats) if kept_from is None else kept_from
+    # Hidden (removed) rows are not counted: they are never purged, and counting
+    # them would lock an old account out of every later import.
+    live = set(
+        Conversation.objects.filter(account=account, removed=False).values_list(
+            "handle", flat=True
+        )
+    )
+    new = {c.handle for c in chats} - live
+    if len(live) + len(new) > MAX_CHATS_PER_ACCOUNT:
+        raise ValueError("This account has too many chats.")
     count = _store(account, chats, changes, partial, quick_check)
     account.connected_at = timezone.now()
     account.save(update_fields=["connected_at"])

@@ -46,7 +46,7 @@ class AccountControlsTests(TestCase):
     def test_account_rows_and_checkboxes_have_labels_and_44px_targets(self):
         other = second_account(self.first)
         body = self.dashboard()
-        self.assertIn("<legend>Send all to</legend>", body)
+        self.assertIn("<legend>Send to</legend>", body)
         boxes = re.findall(r'<input type="checkbox" id="(run-pick-\d+)"', body)
         self.assertEqual(len(boxes), 2)
         for box_id in boxes:
@@ -110,8 +110,8 @@ class AccountControlsTests(TestCase):
         self.assertRegex(
             body, r'<a href="/inbox/tiktok/"[^>]*data-run-all-signin hidden>Sign in</a>'
         )
-        # Read all reads every linked account: the help says so, the fieldset has it.
-        self.assertIn("Read all reads every linked account", body)
+        # Read all reads every account: the hint says so, the fieldset has it.
+        self.assertIn("Read all reads every account, ticked or not.", body)
         self.assertIn('aria-describedby="run-all-help"', body)
 
     def test_long_account_names_have_a_title_for_the_cut_text(self):
@@ -170,7 +170,7 @@ class AccountControlsTests(TestCase):
                 "data-read-all-accounts",
                 "data-run-all-resume",
                 'aria-label="Accounts"',
-                "Send all to",
+                "<legend>Send to</legend>",
             ):
                 self.assertNotIn(hook, page)
             # The page frame's live region is not a control: it is always there, once.

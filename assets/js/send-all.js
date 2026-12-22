@@ -37,7 +37,16 @@
   function savedRun() {
     try {
       var box = JSON.parse(window.sessionStorage.getItem(RUN_KEY) || "null");
-      if (box && typeof box.base === "string" && typeof box.sends === "string") return box;
+      // Session storage is not trusted: the token only goes to the helper address this
+      // page names, and the log only to a path on this site.
+      var root = document.getElementById("autoread");
+      var first = buttons()[0];
+      var page = (root && root.dataset.url) || (first && first.dataset.helper) || "";
+      var sends = (root && root.dataset.sends) || (first && first.dataset.sends) || "";
+      // Both must equal what this page names exactly (no look at the characters: URL
+      // parsing drops tabs and newlines, so a path that "looks" local can leave the site).
+      if (box && page && sends && box.base === page && box.sends === sends) return box;
+      if (box) saveRun(null);
     } catch (e) { /* none */ }
     return null;
   }
