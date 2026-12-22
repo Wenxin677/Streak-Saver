@@ -657,6 +657,53 @@ class PassDownTests(unittest.TestCase):
         self.assertEqual(clicked, ["kai", "lou"])
         self.assertEqual((sorted(out["sent"]), out["failed"]), (["Kai", "Lou"], []))
 
+    def test_a_send_reports_its_times_as_whole_numbers(self):
+        out, log, _ = self.run_loop(["@user3", "@user5"])
+        self.assertEqual(len(log), 2)
+        times = out["times"]
+        self.assertEqual(set(times), set(sender.TIME_KEYS) - {"open_ms", "total_ms"})
+        for key, value in times.items():
+            with self.subTest(key=key):
+                self.assertIs(type(value), int)
+                self.assertGreaterEqual(value, 0)
+        self.assertGreaterEqual(times["passes"], 1)
+
+    def test_times_hold_no_names(self):
+        out, _, _ = self.run_loop(["@user3", "@user5"])
+        self.assertTrue(all(key in sender.TIME_KEYS for key in out["times"]))
+        text = repr(out["times"])
+        for name in ("user3", "user5", "@", "U3"):
+            self.assertNotIn(name, text)
+
+    def test_a_stopped_send_still_reports_times(self):
+        out, log, _ = self.run_loop(["@user3", "@user5"], stop_after=1)
+        self.assertTrue(out["problem"])
+        self.assertEqual(len(log), 1)
+        self.assertEqual(
+            set(out["times"]), set(sender.TIME_KEYS) - {"open_ms", "total_ms"}
+        )
+        self.assertTrue(all(type(v) is int for v in out["times"].values()))
+
+    def test_send_on_page_adds_open_and_total_times_even_when_it_raises(self):
+        page = mock.MagicMock()
+        out = fresh_out()
+        with (
+            mock.patch.object(sender, "send_loop", side_effect=scan.ScanError("x")),
+            mock.patch.object(scan, "wait_for_chats"),
+            self.assertRaises(scan.ScanError),
+        ):
+            sender.send_on_page(
+                page,
+                mock.MagicMock(),
+                mock.MagicMock(),
+                ["a"],
+                False,
+                lambda: False,
+                out=out,
+            )
+        self.assertEqual(set(out["times"]), set(sender.TIME_KEYS))
+        self.assertTrue(all(type(v) is int for v in out["times"].values()))
+
 
 def ann_page(pictures):
     def img(name):
@@ -911,6 +958,7 @@ class PartialResultTests(unittest.TestCase):
             out["sent"].extend(handles)
 
         out = self.send(loop, background=True)
+        self.assertEqual(set(out.pop("times")), set(sender.TIME_KEYS))
         self.assertEqual(
             out,
             {"sent": ["a"], "emoji": [], "failed": [], "missing": [], "problem": ""},
