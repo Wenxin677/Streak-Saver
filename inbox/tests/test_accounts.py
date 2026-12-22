@@ -57,6 +57,10 @@ class AccountTests(TestCase):
         self.add()  # the second account is now the active one
         second = self.second()
         seed(second, [chat("@zed", 3)])
+        # Home names a waiting chat only for a signed-in account.
+        TikTokAccount.objects.filter(pk=second.pk).update(
+            connected_at="2026-12-01T00:00Z"
+        )
         for url in (reverse("inbox:inbox"), reverse("home")):
             shown = page_text(self.client.get(url, {"as": self.first.pk}))
             self.assertIn("Mia", shown)
