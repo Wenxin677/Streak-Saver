@@ -22,7 +22,7 @@ from streaks.models import Send
 @login_required
 def inbox(request):
     """The Streaks page: chats with a streak, the chats without one, or all."""
-    account = services.current_account(request)
+    account = services.viewed_account(request)
     services.hide_non_chats(account)
     all_chats = account.conversations.filter(removed=False)
     tab = request.GET.get("tab")

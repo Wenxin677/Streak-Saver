@@ -46,7 +46,7 @@ def _server_notices(account):
 @login_required
 def home(request):
     """The dashboard: the streak pet, today's count, the top streaks and Send now."""
-    account = inbox_services.current_account(request)
+    account = inbox_services.viewed_account(request)
     schedule = services.schedule_for(account)
     today = services.local_now(schedule).date()
     chats = list(account.conversations.filter(streak_days__gt=0, removed=False))

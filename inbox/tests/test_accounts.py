@@ -53,6 +53,31 @@ class AccountTests(TestCase):
         self.client.post(url)
         self.assertIn("Mia", self.streak_names())
 
+    def test_as_shows_another_account_without_switching(self):
+        self.add()  # the second account is now the active one
+        second = self.second()
+        seed(second, [chat("@zed", 3)])
+        # Home names a waiting chat only for a signed-in account.
+        TikTokAccount.objects.filter(pk=second.pk).update(
+            connected_at="2026-12-01T00:00Z"
+        )
+        for url in (reverse("inbox:inbox"), reverse("home")):
+            shown = page_text(self.client.get(url, {"as": self.first.pk}))
+            self.assertIn("Mia", shown)
+            self.assertNotIn("Zed", shown)
+            self.assertEqual(self.client.session[services.SESSION_KEY], second.pk)
+            self.assertIn("Zed", page_text(self.client.get(url)))
+
+    def test_as_for_an_account_that_is_not_the_owners_is_ignored(self):
+        other = make_account("bob")
+        seed(other, [chat("@eve", 9)])
+        self.add()
+        for raw in (str(other.pk), "abc", "-1", "1" * 30, ""):
+            response = self.client.get(reverse("inbox:inbox"), {"as": raw})
+            self.assertNotIn("Eve", page_text(response))
+            self.assertNotIn("Mia", page_text(response))  # the active (empty) one
+        self.assertEqual(self.client.session[services.SESSION_KEY], self.second().pk)
+
     def test_each_account_gets_its_own_send_settings(self):
         self.add()
         self.client.get(reverse("inbox:connection"))

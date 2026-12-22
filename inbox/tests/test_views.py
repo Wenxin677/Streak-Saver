@@ -56,10 +56,13 @@ class InboxViewTests(TestCase):
         self.assertNotIn("chat-card", everything)
         self.assertIn("pick-tile", everything)
 
-    def test_the_side_column_has_a_send_panel_and_tips_for_a_linked_account(self):
+    def test_the_toolbar_has_send_and_read_buttons_for_a_linked_account(self):
         self.client.login(username="ana", password=PASSWORD)
         body = self.client.get(reverse("inbox:inbox")).content.decode()
-        self.assertIn("Send with Nyro", body)
+        self.assertIn('class="toolbar"', body)
+        self.assertIn("data-send-all", body)
+        self.assertIn("data-read-now", body)
+        self.assertIn("data-read-progress", body)
         self.assertIn("?tab=all", body)
         self.assertNotIn("scan-more", body)
 
