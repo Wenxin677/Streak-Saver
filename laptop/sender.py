@@ -10,6 +10,7 @@ not lost. A dry run opens each chat and looks for the message box and the
 sticker button, and sends nothing.
 """
 
+import time
 import traceback
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -53,6 +54,24 @@ STICKER_GIVE_UP = 2
 # No single browser step may wait longer than this, so a stuck page fails the
 # chat instead of hanging the run.
 STEP_TIMEOUT_MS = 15_000
+
+
+TIME_KEYS = ("open_ms", "pause_ms", "scroll_ms", "chat_ms", "total_ms", "passes")
+
+
+def now_ms():
+    return int(time.monotonic() * 1000)
+
+
+def times_of(out):
+    """out["times"]: whole milliseconds and counts only, no names."""
+    return out.setdefault("times", {})
+
+
+def add_ms(out, key, since):
+    """Add the time since `since` (a now_ms() reading) to times[key]."""
+    times = times_of(out)
+    times[key] = times.get(key, 0) + max(0, now_ms() - since)
 
 
 def hunt_steps(tried):
@@ -341,13 +360,19 @@ def sweep(
     again after the next pause, while its row is still on screen."""
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
 
+    times = times_of(out)
+    times["passes"] = times.get("passes", 0) + 1
+    times.setdefault("pause_ms", 0)
+    times.setdefault("scroll_ms", 0)
     scroll_to_top(page, sel)
     state["ended"] = False
     limit = FIND_ROUNDS if max_steps is None else min(FIND_ROUNDS, max_steps)
     last, same, scrolls = None, 0, 0
     while wanted and not out["problem"]:
         if state["pause"]:
+            began = now_ms()
             page.wait_for_timeout(PAUSE_MS)
+            add_ms(out, "pause_ms", began)
             state["pause"] = False
         if should_stop():
             out["problem"] = "Stopped from the Settings page."
@@ -359,6 +384,7 @@ def sweep(
             state["met"].add(key)
             state["tried"] += 1
             state["pause"] = True
+            began = now_ms()
             try:
                 page.locator(sel.CHAT_ROW).nth(index).click()
                 kind = send_in_open_chat(page, sel, dry_run, emoji_only, state)
@@ -375,13 +401,16 @@ def sweep(
                         "The chats not tried are still to send."
                     )
             else:
+                state["chat_ms"].append(max(0, now_ms() - began))
                 state["in_a_row"] = 0
                 out["sent" if kind == "sent" else "emoji"].append(key)
             last, same = None, 0
             continue  # read again from here: a sent chat may have moved up
         if scrolls >= limit:
             return
+        began = now_ms()
         step = scroll_step(page, sel)
+        add_ms(out, "scroll_ms", began)
         at_end = not isinstance(step, dict) or bool(step.get("end", True))
         scrolls += 1
         shown = last_row_text(page, sel)
@@ -393,8 +422,10 @@ def sweep(
             return
 
 
-def new_state():
+def new_state(chats=None):
+    """`chats` (optional) is the list that collects each sent chat's time in ms."""
     return {
+        "chat_ms": [] if chats is None else chats,
         "in_a_row": 0,
         "tried": 0,
         "patient": True,
@@ -412,6 +443,28 @@ def new_state():
 def send_loop(
     page, sel, handles, dry_run, should_stop, emoji_only, out, *, reload=None
 ):
+    """Send to every handle (see `pass_down`) and record out["times"]["chat_ms"],
+    the median time from a chat's click to its send being confirmed (0 if none),
+    also when the run stops early or ends with a problem."""
+    chats = []
+    try:
+        pass_down(
+            page, sel, handles, dry_run, should_stop, emoji_only, out, chats, reload
+        )
+    finally:
+        ordered = sorted(chats)
+        mid = len(ordered) // 2
+        median = 0
+        if ordered:
+            median = (
+                ordered[mid]
+                if len(ordered) % 2
+                else (ordered[mid - 1] + ordered[mid]) // 2
+            )
+        times_of(out)["chat_ms"] = int(median)
+
+
+def pass_down(page, sel, handles, dry_run, should_stop, emoji_only, out, chats, reload):
     """Send to every handle in one pass down the inbox, filling `out`.
 
     The chats are not looked up one by one: the inbox is read from the top and a
@@ -429,7 +482,7 @@ def send_loop(
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
 
     wanted = set(handles)
-    state = new_state()
+    state = new_state(chats)
     lost = set()  # not met in sweeps that reached the real end of the list
     for _ in range(MAX_PASSES):
         tried = state["tried"]
@@ -484,7 +537,7 @@ def send_loop(
             except PlaywrightError, scan.ScanError:
                 ready = False  # the page would not reload: keep what we know
         if ready:
-            again = new_state()
+            again = new_state(chats)
             looking = set(gone)
             sweep(page, sel, looking, dry_run, should_stop, emoji_only, out, again)
             state["met"] |= again["met"]
@@ -530,6 +583,8 @@ def send_on_page(
     owns the window and closes it. Raises scan.ScanError (text safe to show)."""
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
 
+    started = now_ms()
+
     def say(phase):
         # Chats slow to show is not a sign-out; only a missing login is.
         if background and phase == "login" and not scan._signed_in(context, sel):
@@ -537,11 +592,13 @@ def send_on_page(
 
     try:
         page.set_default_timeout(STEP_TIMEOUT_MS)
+        opened = now_ms()
         if navigate:
             page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000)
             scan.wait_for_chats(page, context, sel, should_stop, say)
         else:
             scroll_to_top(page, sel)
+        add_ms(out, "open_ms", opened)
 
         def reload():
             page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000)
@@ -564,6 +621,11 @@ def send_on_page(
         if not (out["sent"] or out["emoji"] or out["failed"]):
             raise
         out["problem"] = "The send stopped on an unexpected error."
+    finally:
+        times = times_of(out)
+        times["total_ms"] = max(0, now_ms() - started)
+        for key in TIME_KEYS:
+            times.setdefault(key, 0)
     return out
 
 

@@ -1,5 +1,5 @@
 # ADR-0018: Send and read all accounts from the page, one at a time
-- Status: accepted
+- Status: accepted; the "One after the other only" rule is superseded for sends by [ADR-0019](ADR-0019-send-two-accounts-together.md) (Read all stays one after the other)
 - Date: 2026-12-13
 - Relates to: [ADR-0017](ADR-0017-warm-window-owner-thread.md), [ADR-0005](ADR-0005-local-laptop-helper.md); plan [T09](../plans/chat-read-speed/T09-all-accounts-send-read.md)
 
@@ -10,7 +10,7 @@ The owner can link up to five TikTok accounts but had to switch to each one and 
 
 ## Decision
 - **The page drives the list, one helper call at a time.** `assets/js/run-all.js` takes the ticked accounts and, for each, calls `window.nyroSendFor` (`send-all.js`) or `window.nyroReadFor` (`autoread.js`), waits `ACCOUNT_GAP_MS` = 5000, and goes on. Why: the helper keeps "one run, one account" and its tested 409 rule; it holds no list that could be lost on a restart or an update; only the page can post the send log and the import (CSRF, `account` in the body), so a page must be there between accounts anyway. Cost: closing the tab stops the list after the current account.
-- **One after the other only.** No "run together" switch exists. Owner decision: it stays out until the owner has tested it with accounts they can afford to lose (see [backlog](../backlog.md)). Order: the order the page shows, which is by `pk`.
+- **One after the other only.** (Superseded for sends by [ADR-0019](ADR-0019-send-two-accounts-together.md), 2026-12-14.) When written, no "run together" switch existed; the owner left it out until tested with accounts they can afford to lose. Order: the order the page shows, which is by `pk`.
 - **Pause on `signin` or `check`; resume by hand only.** A run that ends with kind `signin` or `check` pauses the list: nothing more starts, the row says why, and Resume restarts from that account. Any other error pauses too (row text "did not finish"). Nothing ever resumes by itself, so no send happens as a surprise. A "Stop all" calls `POST /stop` and ends the list.
 - **A busy helper is retried, then pauses.** A 409 gives kind `busy`; `run-all.js` waits `BUSY_WAIT_MS` = 10 s and tries the same account again, at most `BUSY_RETRIES` = 3 times, then pauses.
 - **The list is saved in `localStorage` key `nyroRunAll` for 12 hours** (`{kind, queue, index, paused, savedAt}`). After a reload an unfinished record shows a Resume button and a "Not finished" line; it never starts. A record older than 12 hours, or one that does not pass the shape check, is dropped.
@@ -22,7 +22,7 @@ The owner can link up to five TikTok accounts but had to switch to each one and 
 
 ## Alternatives considered
 - **A queue in the helper.** Rejected: list state lost on restart or update, a second place for the 409 and stop rules, and the page is needed for the send log anyway.
-- **A "run together" switch.** Left out on purpose (owner decision); TikTok's reaction to several accounts at once is unknown.
+- **A "run together" switch.** Left out on purpose at the time (owner decision); built for sends on 2026-12-14, see [ADR-0019](ADR-0019-send-two-accounts-together.md).
 - **Resume by itself after a pause or reload.** Rejected: a surprise send, and a sign-in or captcha needs the owner.
 - **Reload on every switch (the profile card's way).** Kept only as the fallback; it flashes the page and drops script state.
 - **Fresh send list from the page at load.** Rejected: stale by the time the account's turn comes.

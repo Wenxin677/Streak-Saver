@@ -63,10 +63,24 @@ class ChangeToastTests(StaticLiveServerTestCase):
         page = context.new_page()
         self.errors = []
         page.on("pageerror", lambda exc: self.errors.append(str(exc)))
+        self.dismissals = []
+        page.on(
+            "response",
+            lambda r: self.dismissals.append(r) if "/dismiss/" in r.url else None,
+        )
         # Back as soon as the page script has run: the pop-up's 4 s timer starts
         # then, and a slow runner waiting for the full load would outlast it.
         page.goto(self.home, wait_until="domcontentloaded")
         return page
+
+    def _wait_for_dismissal(self, page):
+        # A pop-up that leaves does not wait for its Dismiss request, so wait for
+        # the answer before the browser closes and the database is read.
+        for _ in range(150):
+            if self.dismissals:
+                return
+            page.wait_for_timeout(100)
+        self.fail("The pop-up's Dismiss request was never answered")
 
     def _run(self, check):
         try:
@@ -92,6 +106,7 @@ class ChangeToastTests(StaticLiveServerTestCase):
             toast = page.locator(".change-toast")
             toast.wait_for(state="attached")
             toast.wait_for(state="detached", timeout=15000)
+            self._wait_for_dismissal(page)
             self.assertEqual(self.errors, [])
 
         self._run(check)
@@ -128,6 +143,7 @@ class ChangeToastTests(StaticLiveServerTestCase):
             self.assertFalse(toast.evaluate("t => t.classList.contains('leaving')"))
             toast.evaluate("t => t.dispatchEvent(new PointerEvent('pointerleave'))")
             toast.wait_for(state="detached", timeout=15000)
+            self._wait_for_dismissal(page)
 
         self._run(check)
         self.assertEqual(self._changed_left(), 0)
@@ -142,6 +158,7 @@ class ChangeToastTests(StaticLiveServerTestCase):
             page.wait_for_timeout(2000)
             self.assertTrue(toast.is_visible())
             toast.wait_for(state="detached", timeout=15000)
+            self._wait_for_dismissal(page)
 
         self._run(check)
         self.assertEqual(self._changed_left(), 0)

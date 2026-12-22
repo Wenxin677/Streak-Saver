@@ -1180,3 +1180,313 @@ class SendForTests(SimpleTestCase):
         # The page's Send now button is account 1's.
         self.assertEqual(button_words(1), "Sending 1 of 4")
         self.assertEqual(button_words(2), "Nyro is busy")
+
+
+# ---- send together ----------------------------------------------------------
+
+# POST /run answers 202 with a run id; /status lists window.runs (set by the test).
+TOGETHER_FAKE = """
+(cfg) => {
+  window.calls = [];
+  window.toasts = [];
+  window.results = [];
+  window.runs = [];
+  window.nextId = 7;
+  window.showToast = (text) => window.toasts.push(text);
+  window.fetch = (url, opts) => {
+    opts = opts || {};
+    const method = opts.method || "GET";
+    window.calls.push({ method, url, body: opts.body || null });
+    let status = 200, data = {};
+    if (url.startsWith("http://127.0.0.1")) {
+      const path = url.replace("http://127.0.0.1:18765", "");
+      if (path === "/run") { status = 202; data = { ok: true, run: window.nextId++ }; }
+      else if (path === "/status") {
+        data = { version: 37, can_send_together: true, max_together: 2,
+                 running: window.runs.some((r) => r.state === "running"),
+                 runs: window.runs };
+      }
+    } else {
+      data = { count: 1, failed_names: [], missing: [] };
+    }
+    return Promise.resolve({
+      status, ok: status < 400,
+      text: () => Promise.resolve(JSON.stringify(data)),
+      json: () => Promise.resolve(data),
+    });
+  };
+  localStorage.setItem("laptopHelperToken", "tok");
+}
+"""
+
+
+def together_entry(run_id, profile, state="running", last=None, progress=None):
+    return {
+        "id": run_id,
+        "profile": profile,
+        "kind": "send",
+        "together": True,
+        "state": state,
+        "progress": progress,
+        "last": last,
+    }
+
+
+def start_together(page, account, profile, handles=("a", "b")):
+    page.evaluate(
+        "(o) => { window.nyroSendFor(o).then((r) => window.results.push(r)); }",
+        {
+            "account": account,
+            "profile": profile,
+            "handles": list(handles),
+            "together": True,
+        },
+    )
+
+
+def set_runs(page, runs):
+    page.evaluate("(r) => { window.runs = r; }", runs)
+
+
+def together_button(page):
+    return page.evaluate(
+        """() => {
+          const b = document.querySelector("[data-send-all]");
+          return {text: b.textContent, disabled: b.disabled,
+                  fill: b.style.getPropertyValue("--fill")};
+        }"""
+    )
+
+
+class TogetherSendForTests(SimpleTestCase):
+    def test_together_send_logs_each_account_with_its_own_id(self):
+        from playwright.sync_api import sync_playwright
+
+        def go(page):
+            page.add_script_tag(path=str(JS / "send-all.js"))
+            start_together(page, 2, "p2")
+            start_together(page, 3, "p3", ("x",))
+            tick(page, 1)
+            # Account 3 (run 8) ends first, with its own chats.
+            set_runs(
+                page,
+                [
+                    together_entry(7, "p2", progress={"done": 1, "total": 2}),
+                    together_entry(
+                        8,
+                        "p3",
+                        "done",
+                        {**OK_LAST, "sent_handles": ["x"], "failed_handles": []},
+                    ),
+                ],
+            )
+            tick(page, 1)
+            mid = posts(page, "/inbox/sends/")
+            set_runs(
+                page,
+                [
+                    together_entry(
+                        7,
+                        "p2",
+                        "done",
+                        {**OK_LAST, "sent_handles": ["a", "b"], "failed_handles": []},
+                    ),
+                    together_entry(8, "p3", "done", OK_LAST),
+                ],
+            )
+            tick(page, 1)
+            return {
+                "runs": posts(page, "/run"),
+                "mid": mid,
+                "sends": posts(page, "/inbox/sends/"),
+                "results": page.evaluate("window.results"),
+            }
+
+        with sync_playwright() as pw:
+            got = started(pw, TOGETHER_FAKE, SEND_PAGE, {}, go)
+        self.assertTrue(all(r["together"] is True for r in got["runs"]))
+        self.assertEqual([r["profile"] for r in got["runs"]], ["p2", "p3"])
+        self.assertEqual([(s["account"], s["sent"]) for s in got["mid"]], [(3, ["x"])])
+        by_account = {s["account"]: s["sent"] for s in got["sends"]}
+        self.assertEqual(by_account, {3: ["x"], 2: ["a", "b"]})
+        self.assertEqual(len(got["sends"]), 2)  # each is recorded once
+        self.assertEqual(sorted(r["sent"] for r in got["results"]), [1, 2])
+
+    def test_a_done_entry_with_another_id_is_not_recorded(self):
+        from playwright.sync_api import sync_playwright
+
+        def go(page):
+            page.add_script_tag(path=str(JS / "send-all.js"))
+            start_together(page, 2, "p2")
+            tick(page, 1)
+            set_runs(
+                page,
+                [
+                    together_entry(99, "p2", "done", OK_LAST),
+                    together_entry(7, "p2", progress={"done": 1, "total": 2}),
+                ],
+            )
+            tick(page, 1)
+            return posts(page, "/inbox/sends/"), page.evaluate("window.results")
+
+        with sync_playwright() as pw:
+            sends, results = started(pw, TOGETHER_FAKE, SEND_PAGE, {}, go)
+        self.assertEqual(sends, [])
+        self.assertEqual(results, [])
+
+    def test_a_reload_during_a_together_send_records_it_once(self):
+        from playwright.sync_api import sync_playwright
+
+        def go(page):
+            page.add_script_tag(path=str(JS / "send-all.js"))
+            start_together(page, 2, "p2")
+            tick(page, 1)
+            stored = page.evaluate("sessionStorage.getItem('sendRunsTogether')")
+            page.reload(wait_until="load")
+            page.evaluate(TOGETHER_FAKE, {})
+            set_runs(page, [together_entry(7, "p2", "done", OK_LAST)])
+            page.add_script_tag(path=str(JS / "send-all.js"))
+            tick(page, 2)
+            first = posts(page, "/inbox/sends/")
+            left = page.evaluate("sessionStorage.getItem('sendRunsTogether')")
+            page.reload(wait_until="load")
+            page.evaluate(TOGETHER_FAKE, {})
+            set_runs(page, [together_entry(7, "p2", "done", OK_LAST)])
+            page.add_script_tag(path=str(JS / "send-all.js"))
+            tick(page, 2)
+            return stored, first, left, posts(page, "/inbox/sends/")
+
+        with sync_playwright() as pw:
+            stored, first, left, again = started(pw, TOGETHER_FAKE, SEND_PAGE, {}, go)
+        saved_jobs = json.loads(stored)
+        self.assertEqual(len(saved_jobs), 1)
+        self.assertEqual(saved_jobs[0]["id"], 7)
+        self.assertEqual(saved_jobs[0]["account"], 2)
+        self.assertEqual([s["account"] for s in first], [2])
+        self.assertIsNone(left)
+        self.assertEqual(again, [])  # not recorded a second time
+
+    def test_a_reload_before_the_run_answer_finds_the_run_by_its_profile(self):
+        from playwright.sync_api import sync_playwright
+
+        hang = """() => {
+          const f = window.fetch;
+          window.fetch = (u, o) =>
+            u.endsWith("/run") ? new Promise(() => {}) : f(u, o);
+        }"""
+
+        def go(page):
+            page.add_script_tag(path=str(JS / "send-all.js"))
+            page.evaluate(hang)
+            start_together(page, 2, "p2")
+            tick(page, 1)
+            stored = page.evaluate("sessionStorage.getItem('sendRunsTogether')")
+            page.reload(wait_until="load")
+            page.evaluate(TOGETHER_FAKE, {})
+            set_runs(page, [together_entry(7, "p2", "done", OK_LAST)])
+            page.add_script_tag(path=str(JS / "send-all.js"))
+            tick(page, 2)
+            return stored, posts(page, "/inbox/sends/")
+
+        with sync_playwright() as pw:
+            stored, sends = started(pw, TOGETHER_FAKE, SEND_PAGE, {}, go)
+        saved_jobs = json.loads(stored)
+        self.assertEqual([(j["account"], j["id"]) for j in saved_jobs], [(2, None)])
+        self.assertEqual([s["account"] for s in sends], [2])
+
+    def test_an_id_less_job_with_no_run_for_its_profile_is_dropped(self):
+        from playwright.sync_api import sync_playwright
+
+        hang = """() => {
+          const f = window.fetch;
+          window.fetch = (u, o) =>
+            u.endsWith("/run") ? new Promise(() => {}) : f(u, o);
+        }"""
+
+        def go(page):
+            page.add_script_tag(path=str(JS / "send-all.js"))
+            page.evaluate(hang)
+            start_together(page, 2, "p2")
+            tick(page, 1)
+            page.reload(wait_until="load")
+            page.evaluate(TOGETHER_FAKE, {})
+            set_runs(page, [together_entry(9, "p3", "done", OK_LAST)])
+            page.add_script_tag(path=str(JS / "send-all.js"))
+            tick(page, 2)
+            return (
+                posts(page, "/inbox/sends/"),
+                page.evaluate("sessionStorage.getItem('sendRunsTogether')"),
+            )
+
+        with sync_playwright() as pw:
+            sends, left = started(pw, TOGETHER_FAKE, SEND_PAGE, {}, go)
+        self.assertEqual(sends, [])
+        self.assertIsNone(left)
+
+    def test_together_sends_show_no_toast_per_account(self):
+        from playwright.sync_api import sync_playwright
+
+        problem = {
+            **OK_LAST,
+            "ok": False,
+            "problem": "Something went wrong.",
+            "problem_kind": "check",
+        }
+
+        def go(page):
+            page.add_script_tag(path=str(JS / "send-all.js"))
+            start_together(page, 2, "p2")
+            start_together(page, 3, "p3")
+            tick(page, 1)
+            set_runs(
+                page,
+                [
+                    together_entry(7, "p2", "done", OK_LAST),
+                    together_entry(8, "p3", "done", problem),
+                ],
+            )
+            tick(page, 1)
+            return page.evaluate("window.toasts"), page.evaluate("window.results")
+
+        with sync_playwright() as pw:
+            toasts, results = started(pw, TOGETHER_FAKE, SEND_PAGE, {}, go)
+        self.assertEqual(toasts, [])
+        self.assertEqual(sorted(r["kind"] for r in results), ["", "check"])
+
+    def test_send_now_is_busy_while_a_together_job_runs(self):
+        from playwright.sync_api import sync_playwright
+
+        def check(account, profile):
+            def go(page):
+                page.add_script_tag(path=str(JS / "send-all.js"))
+                start_together(page, account, profile, ("a",) * 4)
+                tick(page, 1)
+                set_runs(
+                    page,
+                    [together_entry(7, profile, progress={"done": 1, "total": 4})],
+                )
+                tick(page, 1)
+                before = len(posts(page, "/run"))
+                page.evaluate("document.querySelector('[data-send-all]').click()")
+                tick(page, 1)
+                return {
+                    "button": together_button(page),
+                    "extra_runs": len(posts(page, "/run")) - before,
+                    "panel_hidden": page.evaluate(
+                        "document.querySelector('[data-send-progress]').hidden"
+                    ),
+                }
+
+            with sync_playwright() as pw:
+                return started(pw, TOGETHER_FAKE, SEND_PAGE, {}, go)
+
+        own = check(1, "p1")  # the page's Send now belongs to account 1
+        self.assertEqual(own["button"]["text"], "Sending 1 of 4")
+        self.assertEqual(own["button"]["fill"], "25%")
+        self.assertTrue(own["button"]["disabled"])
+        self.assertEqual(own["extra_runs"], 0)
+        other = check(2, "p2")
+        self.assertEqual(other["button"]["text"], "Nyro is busy")
+        self.assertTrue(other["button"]["disabled"])
+        self.assertEqual(other["extra_runs"], 0)
+        self.assertTrue(other["panel_hidden"])
