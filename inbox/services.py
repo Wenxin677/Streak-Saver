@@ -21,7 +21,12 @@ MAX_AVATAR = 1000
 
 def clean_avatar(value):
     """The picture link if it is a short https link on a TikTok image host, else ""."""
-    if not isinstance(value, str) or not value or len(value) > MAX_AVATAR:
+    if (
+        not isinstance(value, str)
+        or not value
+        or "\0" in value
+        or len(value) > MAX_AVATAR
+    ):
         return ""
     try:
         parts = urlsplit(value)
@@ -145,7 +150,7 @@ def add_account(user, label):
     """Add another TikTok account with its own browser folder on the laptop.
     A blank name becomes "Account N". Raises ValueError (text safe to show) for a
     name that is too long, one already in use, or too many accounts."""
-    label = " ".join(str(label or "").split())
+    label = " ".join(str(label or "").replace("\0", "").split())
     if len(label) > MAX_LABEL:
         raise ValueError(f"Give the account a name of 1 to {MAX_LABEL} characters.")
     existing = TikTokAccount.objects.filter(owner=user)
@@ -682,6 +687,8 @@ def import_chats(account, raw, changes=None, partial=False, quick_check=None):
         )
         if not all(isinstance(v, str) for v in (handle, name, preview)):
             raise ValueError("The chat list was not understood.")
+        # PostgreSQL text cannot hold NUL; drop it so one odd name cannot fail a read
+        handle, name, preview = (v.replace("\0", "") for v in (handle, name, preview))
         handle = handle.strip()[:200]
         if not handle:
             raise ValueError("The chat list was not understood.")

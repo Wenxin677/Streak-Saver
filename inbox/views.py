@@ -1,8 +1,10 @@
 import json
+import re
 
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import transaction
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -105,7 +107,7 @@ def import_chat_list(request):
         return JsonResponse({"error": "The chat list is too large."}, status=413)
     try:
         data = json.loads(request.body or b"null")
-    except ValueError:
+    except ValueError, RecursionError:  # RecursionError: nested too deeply
         return JsonResponse({"error": "Bad request."}, status=400)
     partial = data.get("partial", False) if isinstance(data, dict) else False
     if not isinstance(partial, bool):
@@ -126,6 +128,8 @@ def import_chat_list(request):
         count = services.import_chats(
             account, chats, changed, partial=partial, quick_check=quick_check
         )
+    except UnicodeError:  # a ValueError whose text is not meant for the page
+        return JsonResponse({"error": "Bad request."}, status=400)
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
     services.sync_label(account, data.get("me"), chats)
@@ -222,13 +226,19 @@ def dismiss_not_found(request, pk):
     return _back_to_list(request)
 
 
+# A NUL or half a surrogate pair: JSON allows both, the database cannot take them.
+UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
+
+
 def _string_list(value):
     ok = isinstance(value, list) and len(value) <= services.MAX_IMPORT
-    return value if ok and all(isinstance(v, str) for v in value) else None
+    ok = ok and all(isinstance(v, str) and not UNSTORABLE.search(v) for v in value)
+    return value if ok else None
 
 
 @require_POST
 @login_required
+@transaction.atomic
 def record_laptop_sends(request):
     """The page reports what the laptop sent, so the Streaks page can say so."""
     length = request.headers.get("content-length", "0")
@@ -236,7 +246,7 @@ def record_laptop_sends(request):
         return JsonResponse({"error": "Too large."}, status=413)
     try:
         data = json.loads(request.body or b"null")
-    except ValueError:
+    except ValueError, RecursionError:
         data = None
     account = services.account_named_in(request, data)
     lists = (
