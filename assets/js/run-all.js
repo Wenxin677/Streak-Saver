@@ -294,10 +294,13 @@
       .then(function (data) { return data && Array.isArray(data.handles) ? data : null; }, function () { return null; });
   }
 
-  function pause(r, kind, label) {
+  function pause(r, kind, label, detail) {
     r.paused = true; r.running = false; r.pauseKind = kind; r.current = 0; r.currents = {}; r.reserved = {}; r.pausedAt = Date.now();
     persist();
     var why = pauseReason(kind, label);
+    // What Nyro said went wrong, so the owner is not left with only "did not finish".
+    var said = (detail || "").trim().replace(/\.+$/, "");
+    if (said) why += ": " + said;
     announce("Paused: " + why);
     setStatus("Paused: " + why + ". Press Resume to carry on from there.");
     paint();
@@ -358,9 +361,10 @@
           });
         });
       }
-      if (kind === "signin" || kind === "check") return { pause: kind };
+      if (kind === "signin") return { pause: kind };
+      if (kind === "check") return { pause: kind, why: res && typeof res.why === "string" ? res.why : "" };
       if (kind === "stopped") return { stopped: true };
-      if (kind !== "") return { pause: "error" };
+      if (kind !== "") return { pause: "error", why: res && typeof res.why === "string" ? res.why : "" };
       if (r.kind === "send") {
         var failed = res && typeof res.failed === "number" ? res.failed : 0;
         return { text: failed ? "Sent, " + failed + " not sent" : "Sent" };
@@ -387,7 +391,7 @@
       return oneAccount(r, r.accounts[pk]).then(function (out) {
         if (dead(r) || out.dead) return;
         var a = r.accounts[pk];
-        if (out.pause) { pause(r, out.pause, a.label); return; }
+        if (out.pause) { pause(r, out.pause, a.label, out.why); return; }
         if (out.stopped) { end(r, "Stopped"); return; }
         r.done[pk] = out.text;
         r.current = 0;
@@ -423,7 +427,7 @@
         var at = r.pauseAt;
         r.pauseAt = null;
         r.index = firstOpen(r);
-        pause(r, at.kind, at.label);
+        pause(r, at.kind, at.label, at.why);
       }
       return;
     }
@@ -458,7 +462,7 @@
         if (out.left) { pump(r); return; }
         if (out.pause) {
           var place = r.queue.indexOf(next);
-          if (!r.pauseAt || place < r.queue.indexOf(r.pauseAt.pk)) r.pauseAt = { pk: next, kind: out.pause, label: a.label };
+          if (!r.pauseAt || place < r.queue.indexOf(r.pauseAt.pk)) r.pauseAt = { pk: next, kind: out.pause, label: a.label, why: out.why };
           pump(r);
           return;
         }

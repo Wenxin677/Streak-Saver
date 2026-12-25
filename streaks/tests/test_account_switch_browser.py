@@ -1312,6 +1312,22 @@ class TogetherSendForTests(SimpleTestCase):
         self.assertEqual(len(got["sends"]), 2)  # each is recorded once
         self.assertEqual(sorted(r["sent"] for r in got["results"]), [1, 2])
 
+    def test_a_together_send_reports_what_nyro_said_went_wrong(self):
+        from playwright.sync_api import sync_playwright
+
+        def go(page):
+            page.add_script_tag(path=str(JS / "send-all.js"))
+            start_together(page, 2, "p2")
+            tick(page, 1)
+            last = {"problem": "No browser", "problem_kind": ""}
+            set_runs(page, [together_entry(7, "p2", "done", last)])
+            tick(page, 1)
+            return page.evaluate("window.results")
+
+        with sync_playwright() as pw:
+            results = started(pw, TOGETHER_FAKE, SEND_PAGE, {}, go)
+        self.assertEqual([r["why"] for r in results], ["No browser"])
+
     def test_a_done_entry_with_another_id_is_not_recorded(self):
         from playwright.sync_api import sync_playwright
 
