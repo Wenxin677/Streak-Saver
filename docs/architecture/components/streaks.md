@@ -31,7 +31,7 @@ The time zone, kind, emoji and fallback are saved from the **What to send** sect
 
 ## Why an emoji fallback
 
-A streak survives any message from both sides in a day; the goal is not to lose it. A sticker needs the sticker panel, the most fragile part of TikTok's page, so a failed sticker sends the emoji and the log says so, instead of silently losing the streak.
+A streak survives any message from both sides in a day; the goal is not to lose it. A sticker needs the sticker panel, the most fragile part of TikTok's page, so a failed sticker sends the emoji and the log says so, instead of silently losing the streak. Once the sticker may have been clicked, no emoji follows, even if the send cannot be confirmed ([ADR-0020](../../decisions/ADR-0020-never-send-a-chat-twice.md)).
 
 ## Send only to the waiting chats (2026-12-02)
 

@@ -25,12 +25,16 @@ PAGE = """
     img.setAttribute('data-e2e', 'sticker-item');
     img.alt = 's'; img.width = 20; img.height = 20;
     img.onclick = () => { if (!window.broken) add('sticker'); };
+    if (window.noSticker) return;
     document.body.appendChild(img);
   };
   const box = document.getElementById('box');
   box.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
-      e.preventDefault(); add(box.textContent); box.textContent = '';
+      e.preventDefault();
+      if (window.stuck) return;
+      if (!window.silent) add(box.textContent);
+      box.textContent = '';
     }
   });
 </script>
@@ -38,7 +42,7 @@ PAGE = """
 
 
 class SenderPageTests(unittest.TestCase):
-    def run_page(self, action, broken=False):
+    def run_page(self, action, broken=False, flags=()):
         from playwright.sync_api import sync_playwright
 
         sel = scan.load_selectors()
@@ -52,8 +56,8 @@ class SenderPageTests(unittest.TestCase):
                     )
                 page = browser.new_page()
                 page.set_content(PAGE)
-                if broken:
-                    page.evaluate("window.broken = true")
+                for flag in ("broken",) if broken else flags:
+                    page.evaluate(f"window.{flag} = true")
                 try:
                     with mock.patch.object(sender, "STEP_WAIT_MS", 1_000):
                         return action(page, sel), page.locator(
@@ -74,11 +78,39 @@ class SenderPageTests(unittest.TestCase):
                 )
                 self.assertEqual((kind, messages), ("sent", ["sticker"]))
 
-    def test_an_unconfirmed_sticker_falls_back_to_the_emoji(self):
+    def test_an_unconfirmed_sticker_is_counted_sent_with_no_emoji_after_it(self):
+        with mock.patch("builtins.print") as printed:
+            kind, messages = self.run_page(
+                lambda p, s: sender.handle_chat(p, s, "@mia", False), broken=True
+            )
+        self.assertEqual((kind, messages), ("sent", []))
+        printed.assert_called_once_with(
+            "Nyro could not confirm a send; counted as sent.", flush=True
+        )
+
+    def test_a_sticker_that_cannot_be_clicked_falls_back_to_the_emoji(self):
         kind, messages = self.run_page(
-            lambda p, s: sender.handle_chat(p, s, "@mia", False), broken=True
+            lambda p, s: sender.handle_chat(p, s, "@mia", False), flags=("noSticker",)
         )
         self.assertEqual((kind, messages), ("emoji", [sender.EMOJI_TEXT]))
+
+    def test_an_emoji_that_leaves_the_box_is_sent_even_if_no_message_shows(self):
+        kind, messages = self.run_page(
+            lambda p, s: sender.handle_chat(p, s, "@mia", False, emoji_only=True),
+            flags=("silent",),
+        )
+        self.assertEqual((kind, messages), ("sent", []))
+
+    def test_a_retry_does_not_type_a_second_flame_after_a_leftover_one(self):
+        def action(page, sel):
+            page.evaluate("window.stuck = true")
+            with self.assertRaises(sender.SendError):
+                sender.handle_chat(page, sel, "@mia", False, emoji_only=True)
+            page.evaluate("window.stuck = false")
+            return sender.handle_chat(page, sel, "@mia", False, emoji_only=True)
+
+        kind, messages = self.run_page(action)
+        self.assertEqual((kind, messages), ("sent", [sender.EMOJI_TEXT]))
 
     def test_a_dry_run_sends_nothing(self):
         kind, messages = self.run_page(
@@ -135,7 +167,7 @@ class SenderPageTests(unittest.TestCase):
         state = {"sticker_fails": 0}
         kind, _ = self.run_page(
             lambda p, s: sender.send_in_open_chat(p, s, False, False, state),
-            broken=True,
+            flags=("noSticker",),
         )
         self.assertEqual((kind, state["sticker_fails"]), ("emoji", 1))
         kind, _ = self.run_page(
@@ -1071,6 +1103,241 @@ class PartialResultTests(unittest.TestCase):
 
         with self.assertRaises(scan.ScanError):
             self.send(loop)
+
+
+class WhyATryFailedTests(unittest.TestCase):
+    """A failed try says why in fixed words. No browser needed."""
+
+    BOX_FAILED = "Could not type the message in the message box."
+    STAYED = "The message stayed in the box."
+
+    def emoji_error(self, *, grew=True, left="", click=None):
+        box = mock.MagicMock()
+        box.inner_text.return_value = left
+        box.click.side_effect = click
+        with (
+            mock.patch.object(sender, "settled_count", return_value=0),
+            mock.patch.object(sender, "count_grew", return_value=grew),
+            self.assertRaises(sender.SendError) as caught,
+        ):
+            sender.send_emoji(mock.MagicMock(), mock.MagicMock(), box)
+        return str(caught.exception)
+
+    def test_text_left_in_the_box_says_so(self):
+        for grew in (True, False):
+            with self.subTest(grew=grew):
+                self.assertEqual(
+                    self.emoji_error(grew=grew, left=sender.EMOJI_TEXT), self.STAYED
+                )
+
+    def test_a_box_that_cannot_be_clicked_is_not_reported_as_not_opening(self):
+        from playwright.sync_api import Error, TimeoutError
+
+        for error in (TimeoutError("secret"), Error("secret")):
+            with self.subTest(error=type(error).__name__):
+                self.assertEqual(self.emoji_error(click=error), self.BOX_FAILED)
+
+    def test_a_box_that_never_shows_did_not_open(self):
+        from playwright.sync_api import TimeoutError
+
+        page = mock.MagicMock()
+        page.wait_for_selector.side_effect = TimeoutError("secret")
+        with self.assertRaises(sender.SendError) as caught:
+            sender.send_in_open_chat(page, mock.MagicMock(), False, True)
+        self.assertEqual(str(caught.exception), "The message box did not open.")
+
+    def run_sweep(self, *, click=None, send=None, tries=None):
+        """Sweep over one chat that fails; returns (out, printed lines)."""
+        page = mock.MagicMock()
+        page.locator.return_value.nth.return_value.click.side_effect = click
+        out = fresh_out()
+        state = sender.new_state()
+        state["in_a_row"] = sender.MAX_FAILS_IN_A_ROW - (tries or 1)
+        with (
+            mock.patch.object(sender, "scroll_to_top"),
+            mock.patch.object(sender, "wanted_on_screen", return_value=[("@mia", 0)]),
+            mock.patch.object(sender, "send_in_open_chat", side_effect=send),
+            mock.patch("builtins.print") as printed,
+        ):
+            sender.sweep(
+                page,
+                mock.MagicMock(),
+                {"@mia"},
+                False,
+                lambda: False,
+                True,
+                out,
+                state,
+            )
+        self.assertTrue(all(c.kwargs == {"flush": True} for c in printed.mock_calls))
+        return out, [c.args[0] for c in printed.mock_calls]
+
+    def test_each_kind_of_failure_gives_its_fixed_reason(self):
+        from playwright.sync_api import Error, TimeoutError
+
+        page_text = "@mia Mia page text"
+        cases = (
+            ({"click": Error(page_text)}, "The chat could not be clicked."),
+            ({"send": sender.SendError(self.STAYED)}, self.STAYED),
+            (
+                {"send": TimeoutError(page_text)},
+                "The browser could not finish a step (TimeoutError).",
+            ),
+            (
+                {"send": Error(page_text)},
+                "The browser could not finish a step (Error).",
+            ),
+        )
+        for kwargs, why in cases:
+            with self.subTest(why=why):
+                out, lines = self.run_sweep(**kwargs)
+                self.assertEqual(lines, [f"Nyro send try failed: {why}"])
+                self.assertEqual(
+                    out["problem"],
+                    f"Stopped after {sender.MAX_FAILS_IN_A_ROW} tries in a row "
+                    f"failed. Last problem: {why} The chats not tried are still "
+                    "to send.",
+                )
+
+    def test_every_try_is_logged_and_the_stop_names_the_last_reason(self):
+        out, lines = self.run_sweep(
+            send=[sender.SendError("First."), sender.SendError("Second.")], tries=2
+        )
+        self.assertEqual(
+            lines,
+            ["Nyro send try failed: First.", "Nyro send try failed: Second."],
+        )
+        self.assertIn("Last problem: Second. ", out["problem"])
+
+
+class NeverSendTwiceTests(unittest.TestCase):
+    """After the send action a chat is not tried again. No browser needed."""
+
+    UNCONFIRMED = "Nyro could not confirm a send; counted as sent."
+
+    def sweep_one(
+        self, *, emoji_only, click=None, press=None, grew=False, box_text=("", "")
+    ):
+        """A sweep over one chat with the real send code on a mock page."""
+        page = mock.MagicMock()
+        page.click.side_effect = click
+        page.keyboard.press.side_effect = press
+        box = page.wait_for_selector.return_value
+        box.inner_text.side_effect = list(box_text)
+        out = fresh_out()
+        state = sender.new_state()
+        state["in_a_row"] = 3
+        wanted = {"@mia"}
+        raises = isinstance(grew, BaseException)
+        counted = {"side_effect": grew} if raises else {"return_value": grew}
+        with (
+            mock.patch.object(sender, "scroll_to_top"),
+            mock.patch.object(sender, "scroll_step", return_value={"end": True}),
+            mock.patch.object(sender, "last_row_text", return_value=""),
+            mock.patch.object(sender, "wanted_on_screen") as on_screen,
+            mock.patch.object(sender, "settled_count", return_value=0),
+            mock.patch.object(sender, "count_grew", **counted),
+            mock.patch("builtins.print") as printed,
+        ):
+            on_screen.side_effect = lambda p, s, want, st: [
+                (key, 0) for key in sorted(want)
+            ]
+            sender.sweep(
+                page,
+                mock.MagicMock(),
+                wanted,
+                False,
+                lambda: False,
+                emoji_only,
+                out,
+                state,
+            )
+        self.assertEqual((wanted, state["retried"]), (set(), set()))
+        self.assertEqual(
+            (state["in_a_row"], out["failed"], out["problem"]), (0, [], "")
+        )
+        self.assertEqual(page.locator.return_value.nth.return_value.click.call_count, 1)
+        return page, out, [c.args[0] for c in printed.mock_calls]
+
+    def test_an_unconfirmed_emoji_is_not_sent_again(self):
+        from playwright.sync_api import Error
+
+        for grew in (False, Error("closed")):
+            with self.subTest(grew=grew):
+                page, out, lines = self.sweep_one(emoji_only=True, grew=grew)
+                page.keyboard.press.assert_called_once_with("Enter")
+                self.assertEqual((out["sent"], lines), (["@mia"], [self.UNCONFIRMED]))
+
+    def test_a_box_that_cannot_be_read_after_enter_is_not_sent_again(self):
+        from playwright.sync_api import Error
+
+        page, out, _ = self.sweep_one(
+            emoji_only=True, grew=True, box_text=("", Error("gone"))
+        )
+        page.keyboard.press.assert_called_once_with("Enter")
+        self.assertEqual(out["sent"], ["@mia"])
+
+    def test_an_unconfirmed_sticker_gets_no_flame_and_no_retry(self):
+        from playwright.sync_api import TimeoutError
+
+        def times_out_on_the_click(selector, **kwargs):
+            if not kwargs.get("trial") and clicks.append(selector) is None:
+                if len(clicks) == 2:  # the button, then the sticker itself
+                    raise TimeoutError("after the click")
+
+        for click in (None, times_out_on_the_click):
+            with self.subTest(click=click):
+                clicks = []
+                page, out, lines = self.sweep_one(emoji_only=False, click=click)
+                # the button, the trial and one real click on the sticker
+                self.assertEqual(page.click.call_count, 3)
+                page.keyboard.insert_text.assert_not_called()
+                page.keyboard.press.assert_not_called()
+                self.assertEqual((out["sent"], out["emoji"]), (["@mia"], []))
+                self.assertEqual(lines, [self.UNCONFIRMED])
+
+    def test_an_unconfirmed_fallback_emoji_is_reported_as_emoji_once(self):
+        from playwright.sync_api import TimeoutError
+
+        def no_sticker(selector, **kwargs):
+            if kwargs.get("trial"):
+                raise TimeoutError("no sticker")
+
+        page, out, lines = self.sweep_one(emoji_only=False, click=no_sticker)
+        self.assertEqual(page.click.call_count, 2)  # no real click on a sticker
+        page.keyboard.press.assert_called_once_with("Enter")
+        self.assertEqual((out["sent"], out["emoji"]), ([], ["@mia"]))
+        self.assertEqual(lines, [self.UNCONFIRMED])
+
+    def test_a_sticker_click_that_errors_gets_no_flame_and_no_retry(self):
+        from playwright.sync_api import Error
+
+        def errors_on_the_click(selector, **kwargs):
+            if not kwargs.get("trial"):
+                clicks.append(selector)
+                if len(clicks) == 2:  # the button, then the sticker itself
+                    raise Error("detached")
+
+        clicks = []
+        page, out, lines = self.sweep_one(emoji_only=False, click=errors_on_the_click)
+        page.keyboard.press.assert_not_called()
+        self.assertEqual((out["sent"], out["emoji"]), (["@mia"], []))
+        self.assertEqual(lines, [self.UNCONFIRMED])
+
+    def test_an_enter_that_errors_with_an_emptied_box_is_not_sent_again(self):
+        from playwright.sync_api import Error
+
+        page, out, _ = self.sweep_one(emoji_only=True, press=Error("navigated"))
+        page.keyboard.press.assert_called_once_with("Enter")
+        self.assertEqual(out["sent"], ["@mia"])
+
+    def test_a_box_that_empties_a_moment_late_is_sent(self):
+        flame = sender.EMOJI_TEXT
+        page, out, _ = self.sweep_one(
+            emoji_only=True, grew=True, box_text=("", flame, flame, "")
+        )
+        page.keyboard.press.assert_called_once_with("Enter")
+        self.assertEqual(out["sent"], ["@mia"])
 
 
 class LaunchTests(unittest.TestCase):
