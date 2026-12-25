@@ -196,21 +196,77 @@ def count_grew(page, sel, before, poll_ms=100):
         waited += poll_ms
 
 
+def confirmed(page, sel, before):
+    """True when a new message showed; False when not, or it could not be read."""
+    from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
+
+    try:
+        return count_grew(page, sel, before)
+    except PlaywrightError:
+        return False
+
+
+def say_unconfirmed():
+    # No names: stdout goes to helper.log.
+    print("Nyro could not confirm a send; counted as sent.", flush=True)
+
+
 def send_sticker(page, sel, box):
+    """Once the sticker may have been clicked this returns, so that it is never
+    sent twice. Anything it raises means nothing was sent."""
+    from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
+
     before = settled_count(page, sel)
     page.click(sel.STICKER_BUTTON, timeout=STEP_WAIT_MS)
-    page.click(sel.STICKER_ITEM, timeout=STEP_WAIT_MS)
-    if not count_grew(page, sel, before):
-        raise SendError("TikTok did not send the sticker.")
+    # Every check a click makes, without clicking: a failure here sent nothing.
+    page.click(sel.STICKER_ITEM, timeout=STEP_WAIT_MS, trial=True)
+    try:
+        page.click(sel.STICKER_ITEM, timeout=STEP_WAIT_MS)
+    except PlaywrightError:
+        pass  # it can fail after the click landed
+    if not confirmed(page, sel, before):
+        say_unconfirmed()
+
+
+def left_in_box(page, box, poll_ms=100, max_ms=1_500):
+    """The text still in the box, given a moment to empty. "" when the box cannot
+    be read: after Enter that must never lead to sending twice."""
+    from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
+
+    waited = 0
+    try:
+        while True:
+            left = box.inner_text().strip()
+            if not left or waited >= max_ms:
+                return left
+            page.wait_for_timeout(poll_ms)
+            waited += poll_ms
+    except PlaywrightError:
+        return ""
 
 
 def send_emoji(page, sel, box):
+    """Raises SendError only when the message was not sent: it could not be typed,
+    or it is still in the box. After Enter with an empty box it counts as sent."""
+    from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
+
     before = settled_count(page, sel)
-    box.click()
-    page.keyboard.insert_text(EMOJI_TEXT)
-    page.keyboard.press("Enter")
-    if not count_grew(page, sel, before) or box.inner_text().strip():
-        raise SendError("TikTok did not send the message.")
+    try:
+        box.click()
+        # A flame left by an earlier try is sent as it is, not typed again.
+        if EMOJI_TEXT not in box.inner_text():
+            page.keyboard.insert_text(EMOJI_TEXT)
+    except PlaywrightError as exc:
+        raise SendError("Could not type the message in the message box.") from exc
+    try:
+        page.keyboard.press("Enter")
+    except PlaywrightError:
+        pass  # it may have gone through: the box check below decides
+    grew = confirmed(page, sel, before)
+    if left_in_box(page, box):
+        raise SendError("The message stayed in the box.")
+    if not grew:
+        say_unconfirmed()
 
 
 def send_in_open_chat(page, sel, dry_run, emoji_only, state=None):
@@ -224,30 +280,30 @@ def send_in_open_chat(page, sel, dry_run, emoji_only, state=None):
 
     try:
         box = page.wait_for_selector(sel.MESSAGE_INPUT, timeout=STEP_WAIT_MS)
-        if dry_run:
-            if emoji_only:
-                return "sent"  # the message box is there; nothing else is needed
-            if page.query_selector(sel.STICKER_BUTTON) is None:
-                raise SendError("The sticker button was not found.")
-            return "sent"
-        if emoji_only:
-            send_emoji(page, sel, box)
-            return "sent"
-        if state is not None and state.get("sticker_fails", 0) >= STICKER_GIVE_UP:
-            send_emoji(page, sel, box)
-            return "emoji"
-        try:
-            send_sticker(page, sel, box)
-        except SendError, PlaywrightTimeout:
-            if state is not None:
-                state["sticker_fails"] = state.get("sticker_fails", 0) + 1
-            send_emoji(page, sel, box)
-            return "emoji"
-        if state is not None:
-            state["sticker_fails"] = 0
-        return "sent"
     except PlaywrightTimeout as exc:
         raise SendError("The message box did not open.") from exc
+    if dry_run:
+        if emoji_only:
+            return "sent"  # the message box is there; nothing else is needed
+        if page.query_selector(sel.STICKER_BUTTON) is None:
+            raise SendError("The sticker button was not found.")
+        return "sent"
+    if emoji_only:
+        send_emoji(page, sel, box)
+        return "sent"
+    if state is not None and state.get("sticker_fails", 0) >= STICKER_GIVE_UP:
+        send_emoji(page, sel, box)
+        return "emoji"
+    try:
+        send_sticker(page, sel, box)
+    except PlaywrightTimeout:
+        if state is not None:
+            state["sticker_fails"] = state.get("sticker_fails", 0) + 1
+        send_emoji(page, sel, box)
+        return "emoji"
+    if state is not None:
+        state["sticker_fails"] = 0
+    return "sent"
 
 
 def handle_chat(page, sel, handle, dry_run, emoji_only=False):
@@ -385,10 +441,23 @@ def sweep(
             state["tried"] += 1
             state["pause"] = True
             began = now_ms()
+            # Why the try failed, in fixed words only: never a chat's name, page
+            # text or the exception's message.
+            why, clicked = "", False
             try:
                 page.locator(sel.CHAT_ROW).nth(index).click()
+                clicked = True
                 kind = send_in_open_chat(page, sel, dry_run, emoji_only, state)
-            except SendError, PlaywrightError:
+            except SendError as exc:
+                why = str(exc)
+            except PlaywrightError as exc:
+                why = (
+                    f"The browser could not finish a step ({type(exc).__name__})."
+                    if clicked
+                    else "The chat could not be clicked."
+                )
+            if why:
+                print(f"Nyro send try failed: {why}", flush=True)
                 if key in state["retried"]:
                     out["failed"].append(key)
                 else:  # a slow page can fail once: try again after the pause
@@ -398,6 +467,7 @@ def sweep(
                 if state["in_a_row"] >= MAX_FAILS_IN_A_ROW:
                     out["problem"] = (
                         f"Stopped after {state['in_a_row']} tries in a row failed. "
+                        f"Last problem: {why} "
                         "The chats not tried are still to send."
                     )
             else:
