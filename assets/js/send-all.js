@@ -140,16 +140,21 @@
     changed(on ? "start" : "end");
   }
   function say(text, bad) { window.showToast(text, bad); }
-  // The run nyroSendFor started is over: {ok, kind, sent, failed}.
+  // A result carries `why` (Nyro's own words) only when there is something to say.
+  function withWhy(result, why) {
+    if (why) result.why = why;
+    return result;
+  }
+  // The run nyroSendFor started is over: {ok, kind, sent, failed, why}.
   function endRun(result) {
     var done = onEnd;
     onEnd = null;
     if (done) done(result);
   }
-  function give(kind, text) {
+  function give(kind, text, why) {
     busy(false);
     if (text) say(text, true);
-    endRun({ ok: false, kind: kind, sent: 0, failed: 0 });
+    endRun(withWhy({ ok: false, kind: kind, sent: 0, failed: 0 }, why || text));
   }
   function fail(text) { give("error", text); }
 
@@ -415,7 +420,7 @@
       var kind = kindOf(last);
       // A stop this page asked for because the run took too long is not the owner's Stop.
       if (kind === "stopped" && box && box.stopped) kind = "check";
-      endRun({ ok: kind === "", kind: kind, sent: sent, failed: failed });
+      endRun(withWhy({ ok: kind === "", kind: kind, sent: sent, failed: failed }, last.problem));
       if (!box) return; // another tab's run: nothing to announce here
       if (last.problem && !sent) say(last.problem, true);
       else if (last.problem) say("Sent to " + sent + (failed ? ", " + failed + " could not be sent" + which : "") + ". " + last.problem, true);
@@ -589,14 +594,14 @@
     };
   }
   // A job that ended without a log (refused, lost or stuck).
-  function dropJob(job, kind) {
+  function dropJob(job, kind, why) {
     var at = jobs.indexOf(job);
     if (at === -1) return;
     jobs.splice(at, 1);
     saveJobs();
     paint();
     changed("end");
-    if (job.resolve) job.resolve({ ok: false, kind: kind, sent: 0, failed: 0 });
+    if (job.resolve) job.resolve(withWhy({ ok: false, kind: kind, sent: 0, failed: 0 }, why));
   }
   function completeJob(job, last) {
     var sent = (last.sent_handles || []).length + (last.emoji_handles || []).length;
@@ -620,13 +625,13 @@
       saveJobs();
       paint();
       changed("end");
-      if (job.resolve) job.resolve({ ok: kind === "", kind: kind, sent: sent, failed: failed });
+      if (job.resolve) job.resolve(withWhy({ ok: kind === "", kind: kind, sent: sent, failed: failed }, last.problem));
       if (!jobs.length && (sent || failed)) refresh().catch(function () { /* the page note is missing only */ }).then(paint);
     });
   }
   function lostJob(job, tok) {
     job.misses += 1;
-    if (job.misses >= 3) dropJob(job, "error");
+    if (job.misses >= 3) dropJob(job, "error", "Lost contact with Nyro");
     else watchJob(job, tok);
   }
   function watchJob(job, tok) {
@@ -634,14 +639,14 @@
     setTimeout(function () {
       if (jobs.indexOf(job) === -1) return;
       if (Date.now() > job.deadline) {
-        if (job.stopped) { dropJob(job, "error"); return; }
+        if (job.stopped) { dropJob(job, "error", "The send is stuck. Close the TikTok window"); return; }
         job.stopped = true;
         job.deadline = Date.now() + SECONDS_AFTER_STOP * 1000;
         call(job.base, "POST", "/stop", tok, { profile: job.profile }).catch(function () { /* the next poll reports it */ });
       }
       call(job.base, "GET", "/status", tok).then(function (res) {
         if (jobs.indexOf(job) === -1) return;
-        if (res.status === 403) { save(""); dropJob(job, "error"); return; }
+        if (res.status === 403) { save(""); dropJob(job, "error", "Nyro no longer trusts this browser. Press Read chats on Settings"); return; }
         var entry = null;
         if (res.status === 200 && res.data && Array.isArray(res.data.runs)) {
           res.data.runs.forEach(function (x) { if (x && x.id === job.id) entry = x; });
@@ -716,8 +721,8 @@
           return;
         }
         if (res.status === 403) save("");
-        dropJob(job, res.status === 409 ? "busy" : "error");
-      }, function () { dropJob(job, "error"); });
+        dropJob(job, res.status === 409 ? "busy" : "error", res.status === 403 ? "Nyro no longer trusts this browser. Press Read chats on Settings" : (res.data && res.data.error) || "Nyro refused the request");
+      }, function () { dropJob(job, "error", "Cannot reach Nyro on this laptop"); });
     });
   }
 

@@ -65,6 +65,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-25-say-why-send-all-paused.md](changes/2026/2026-12-25-say-why-send-all-paused.md): a paused Send all says what Nyro reported, not only "did not finish".
 - [changes/2026/2026-12-20-dashboard-minimal-week-first.md](changes/2026/2026-12-20-dashboard-minimal-week-first.md): the dashboard drops Next up, Top streaks and the Nyro box; the Today box with the weekly tracker leads the right column.
 - [changes/2026/2026-12-19-dashboard-button-cleanup.md](changes/2026/2026-12-19-dashboard-button-cleanup.md): dashboard buttons cleaned up: "See your streaks" is a text link in the sentence, "Send to" chips on one row, Send all filled, equal button grid, short Read all hint, slim Background row.
 - [changes/2026/2026-12-19-stop-background-activity.md](changes/2026/2026-12-19-stop-background-activity.md): a "Background" box on the dashboard with Stop/Start background activity, sharing the Settings `nyroWarm` switch and `nyro:warm` event.

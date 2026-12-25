@@ -289,6 +289,19 @@ class RunAllBrowserTests(SimpleTestCase):
         self.assertEqual(row, "Paused: check TikTok")
         self.assertEqual(order, [1])
 
+    def test_a_failed_send_pauses_and_says_what_nyro_reported(self):
+        def go(page):
+            page.click("[data-send-all-accounts]")
+            settle(page)
+            return page.inner_text("[data-run-all-status]")
+
+        why = "Stopped after 5 tries in a row failed."
+        script = {"send": {"1": [{"ok": False, "kind": "error", "why": why}]}}
+        self.assertIn(
+            "Ana did not finish: Stopped after 5 tries in a row failed. Press Resume",
+            drive(go, script=script),
+        )
+
     def test_resume_starts_from_the_paused_account(self):
         def go(page):
             page.click("[data-send-all-accounts]")
@@ -1068,6 +1081,18 @@ class TogetherTests(SimpleTestCase):
         self.assertEqual(held, [1])
         self.assertEqual(after[:2], [1, 2])
         self.assertEqual(flags, [False] * len(flags))
+
+    def test_a_together_pause_keeps_what_nyro_reported(self):
+        def go(page):
+            start_held(page)
+            release(page, 1, {"ok": False, "kind": "error", "why": "No browser"})
+            tick(page, 5000)
+            return page.inner_text("[data-run-all-status]")
+
+        self.assertIn(
+            "Ana did not finish: No browser. Press Resume",
+            drive(go, status=TOGETHER_STATUS),
+        )
 
     def test_a_pause_lets_the_other_account_finish_then_pauses(self):
         def go(page):
