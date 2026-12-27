@@ -66,6 +66,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-27-instant-dashboard-answers.md](changes/2026/2026-12-27-instant-dashboard-answers.md): the dashboard's "Same person?" and "New chats" buttons answer at once and save in the background.
 - [changes/2026/2026-12-25-say-why-a-send-try-failed.md](changes/2026/2026-12-25-say-why-a-send-try-failed.md): the laptop helper says why a send try failed, and never re-sends a chat whose send could not be confirmed (helper version 38).
 - [changes/2026/2026-12-25-say-why-send-all-paused.md](changes/2026/2026-12-25-say-why-send-all-paused.md): a paused Send all says what Nyro reported, not only "did not finish".
 - [changes/2026/2026-12-20-dashboard-minimal-week-first.md](changes/2026/2026-12-20-dashboard-minimal-week-first.md): the dashboard drops Next up, Top streaks and the Nyro box; the Today box with the weekly tracker leads the right column.

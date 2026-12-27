@@ -168,20 +168,50 @@ def _back_to_list(request):
     return redirect(f"{url}?tab={tab}" if tab in ("all", "other") else url)
 
 
+def _in_background(request):
+    """The dashboard saves an answer behind a card it has already taken away
+    (assets/js/answers.js) and wants no page back."""
+    return request.headers.get("X-Background") == "1"
+
+
+def _answer_account(request):
+    """The account an answer is for. A background answer names the account its
+    card was drawn for, so a switch right after the click cannot move it."""
+    if not _in_background(request):
+        return services.current_account(request)
+    raw = request.POST.get("account", "")
+    ok = raw.isascii() and raw.isdigit() and len(raw) <= 18
+    return services.account_named_in(request, {"account": int(raw)} if ok else {})
+
+
+def _saved(request):
+    """The empty "saved" answer. The session is deliberately not written back: this
+    request may end after the owner has switched account, and saving the copy it
+    read at the start would undo that switch."""
+    del request.session
+    return HttpResponse(status=204)
+
+
 @require_POST
 @login_required
 def mark_streak(request, pk):
     """The Streak / Not a streak button on a chat in the list."""
-    account = services.current_account(request)
+    account = _answer_account(request)
     chat = services.mark_streak(account, pk, request.POST.get("streak") == "1")
     if chat is None:
         raise Http404
+    if _in_background(request):
+        return _saved(request)
     return _back_to_list(request)
 
 
 def _stale_suggestion(request):
     """The suggestion is gone (already merged, dismissed or refreshed by a newer
-    read, e.g. a stale page or a double click): go back to the list, not a 404."""
+    read, e.g. a stale page or a double click): go back to the list, not a 404.
+    A background answer gets 409, so the page can say so."""
+    if _in_background(request):
+        del request.session  # as in _saved: do not undo an account switch
+        return HttpResponse(status=409)
     messages.info(
         request, "That suggestion is no longer there. The list is up to date."
     )
@@ -192,9 +222,11 @@ def _stale_suggestion(request):
 @login_required
 def confirm_rename(request, pk):
     """The Merge button on "is this chat the same one renamed?"."""
-    chat = services.confirm_rename(services.current_account(request), pk)
+    chat = services.confirm_rename(_answer_account(request), pk)
     if chat is None:
         return _stale_suggestion(request)
+    if _in_background(request):
+        return _saved(request)
     messages.success(request, f"{chat.name}: kept the streak and history.")
     return _back_to_list(request)
 
@@ -203,8 +235,10 @@ def confirm_rename(request, pk):
 @login_required
 def dismiss_rename(request, pk):
     """The Not the same button: it is a different chat."""
-    if not services.dismiss_rename(services.current_account(request), pk):
+    if not services.dismiss_rename(_answer_account(request), pk):
         return _stale_suggestion(request)
+    if _in_background(request):
+        return _saved(request)
     return _back_to_list(request)
 
 

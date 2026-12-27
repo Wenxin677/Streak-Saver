@@ -94,7 +94,7 @@
       {% if account.linked %}<div class="read-progress" data-read-progress data-known="{{ chat_count }}" hidden role="status" aria-live="polite"><p class="read-progress-line"><span data-read-progress-text>Nyro is reading your chats&hellip;</span><b data-read-progress-count></b></p><progress max="100" aria-label="Nyro is reading your chats" data-read-progress-bar></progress></div>{% endif %}
       {% if account.linked and renames %}
         {% with pair=renames.0 %}{% with old=pair.0 new=pair.1 %}
-        <section class="next rename rise" aria-labelledby="rename-h">
+        <section class="next rename rise" aria-labelledby="rename-h" data-answer="{{ new.pk }}" data-account="{{ account.pk }}" data-name="{{ new.name }}">
           <h2 id="rename-h" class="sec">Same person?</h2>
           <div class="rename-card">
             <span class="avatar" aria-hidden="true">{{ old.name|slice:":1" }}{% if old.avatar_url %}<img src="{{ old.avatar_url }}" alt="" width="56" height="56" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span>
@@ -105,8 +105,8 @@
           </div>
           <p class="rename-ask">Is {{ new.name }} the same person as {{ old.name }}? Same {% if new.rename_reason == "picture" %}profile picture{% else %}last message{% endif %}, new name.{% if old.streak_days %} Their streak moves over.{% endif %}</p>
           <div class="rename-actions">
-            <form method="post" action="{% url 'inbox:confirm_rename' new.pk %}">{% csrf_token %}<input type="hidden" name="back" value="home"><button type="submit" class="btn sm">Yes, same person</button></form>
-            <form method="post" action="{% url 'inbox:dismiss_rename' new.pk %}">{% csrf_token %}<input type="hidden" name="back" value="home"><button type="submit" class="btn sm line">No</button></form>
+            <form method="post" action="{% url 'inbox:confirm_rename' new.pk %}" data-answer-form data-merged>{% csrf_token %}<input type="hidden" name="back" value="home"><button type="submit" class="btn sm">Yes, same person</button></form>
+            <form method="post" action="{% url 'inbox:dismiss_rename' new.pk %}" data-answer-form>{% csrf_token %}<input type="hidden" name="back" value="home"><button type="submit" class="btn sm line">No</button></form>
           </div>
           {% if rename_more %}<a class="more" href="{% url 'inbox:inbox' %}">{{ rename_more }} more to check</a>{% endif %}
         </section>
@@ -153,14 +153,14 @@
       {% endif %}
 
       {% if account.linked and new_chats %}
-        <section class="next rise" aria-labelledby="new-h">
+        <section class="next rise" aria-labelledby="new-h" data-answer-list>
           <h2 id="new-h" class="sec">New chats</h2>
           {% for chat in new_chats %}
-            <div>
+            <div data-answer="{{ chat.pk }}" data-account="{{ account.pk }}" data-name="{{ chat.name }}">
               <p class="rename-ask"><b>{{ chat.name }}</b> is a new chat. Do you have a streak with them?</p>
               <div class="rename-actions">
-                <form method="post" action="{% url 'inbox:mark_streak' chat.pk %}">{% csrf_token %}<input type="hidden" name="back" value="home"><input type="hidden" name="streak" value="1"><button type="submit" class="btn sm" aria-label="Has a streak: {{ chat.name }}">Has a streak</button></form>
-                <form method="post" action="{% url 'inbox:mark_streak' chat.pk %}">{% csrf_token %}<input type="hidden" name="back" value="home"><input type="hidden" name="streak" value="0"><button type="submit" class="btn sm line" aria-label="Not a streak: {{ chat.name }}">Not a streak</button></form>
+                <form method="post" action="{% url 'inbox:mark_streak' chat.pk %}" data-answer-form>{% csrf_token %}<input type="hidden" name="back" value="home"><input type="hidden" name="streak" value="1"><button type="submit" class="btn sm" aria-label="Has a streak: {{ chat.name }}">Has a streak</button></form>
+                <form method="post" action="{% url 'inbox:mark_streak' chat.pk %}" data-answer-form>{% csrf_token %}<input type="hidden" name="back" value="home"><input type="hidden" name="streak" value="0"><button type="submit" class="btn sm line" aria-label="Not a streak: {{ chat.name }}">Not a streak</button></form>
               </div>
             </div>
           {% endfor %}
