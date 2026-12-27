@@ -148,9 +148,9 @@ class ScanTests(CoreCase):
         self.assertEqual(response.body["error"], "Send a JSON body.")
         self.assertFalse(self.fake.started.is_set())
 
-    def test_status_version_is_38(self):
+    def test_status_version_is_39(self):
         self.make_scan()
-        self.assertEqual(self.call("GET", "/status").body["version"], 38)
+        self.assertEqual(self.call("GET", "/status").body["version"], 39)
 
     def read_with_stats(self, stats):
         self.make_scan()
@@ -1367,6 +1367,22 @@ class WarmTests(CoreCase):
         last = self.call("GET", "/result").body
         self.assertEqual((last["sent"], last["ok"]), (1, True))
 
+    def test_a_sign_out_found_mid_send_is_reported_with_the_sends(self):
+        out = {
+            "sent": ["@mia"],
+            "emoji": [],
+            "failed": [],
+            "missing": [],
+            "problem": sender.SIGN_IN_AGAIN,
+            "problem_kind": "signin",
+        }
+        self.make_warm(FakePool(result=out))
+        body = json.dumps({"dry_run": False, "handles": ["@mia", "@sam"]}).encode()
+        self.call("POST", "/run", post_headers(body), body)
+        self.core.wait(5)
+        last = self.call("GET", "/result").body
+        self.assertEqual((last["sent"], last["problem_kind"]), (1, "signin"))
+
     def test_the_send_job_works_on_the_open_page_without_loading_it(self):
         self.make_warm(FakePool(call_job=True))
         body = json.dumps({"dry_run": True, "handles": ["@mia"]}).encode()
@@ -1745,8 +1761,8 @@ class TogetherTests(CoreCase):
         for secret in (A, B, "@mia", "@sam"):
             self.assertNotIn(secret, text)
 
-    def test_status_version_is_38(self):
-        self.assertEqual(self.status()["version"], 38)
+    def test_status_version_is_39(self):
+        self.assertEqual(self.status()["version"], 39)
 
 
 class SendTimesTests(CoreCase):

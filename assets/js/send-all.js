@@ -231,6 +231,30 @@
   document.body.addEventListener("htmx:afterSwap", function () { paint(); adopt(); });
   document.body.addEventListener("htmx:afterSettle", function () { paint(); relabel(); });
 
+  var LOG_WAITS = [1000, 3000, 9000]; // before each new try of the send log
+  var LOG_LOST = "The site could not save the send log, so the Streaks page may not show what was just sent. Check TikTok before sending again.";
+  // Posts what was sent. A network error or a 5xx is tried again. Resolves to the
+  // site's answer; rejects when the log was not saved.
+  function postSends(url, csrf, body, tries) {
+    tries = tries || 0;
+    function again() {
+      if (tries >= LOG_WAITS.length) throw new Error("send log not saved");
+      return new Promise(function (resolve) { setTimeout(resolve, LOG_WAITS[tries]); })
+        .then(function () { return postSends(url, csrf, body, tries + 1); });
+    }
+    return fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": csrf },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      if (r.status >= 500) return again();
+      if (!r.ok) throw new Error("send log refused");
+      return r.json(); // a sign-in page instead of JSON rejects here
+    }, again);
+  }
+  window.nyroPostSends = postSends; // Settings (laptop.js) posts the same log
+
   function call(base, method, path, token, body, seconds) {
     var controller = new AbortController();
     var stop = setTimeout(function () { controller.abort(); }, (seconds || 6) * 1000);
@@ -401,16 +425,13 @@
     var recorded = Promise.resolve();
     // Only the tab that started the run records it; one that merely watched does not.
     if (box && (sent || failed)) {
-      recorded = fetch(box.sends, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-CSRFToken": box.csrf },
-        body: JSON.stringify({ account: box.account, sent: last.sent_handles || [], emoji: last.emoji_handles || [], failed: last.failed_handles || [], missing: missingHandles(last) })
-      }).then(function (r) { return r.json(); }).then(function (data) {
+      recorded = postSends(box.sends, box.csrf,
+        { account: box.account, sent: last.sent_handles || [], emoji: last.emoji_handles || [], failed: last.failed_handles || [], missing: missingHandles(last) }
+      ).then(function (data) {
         var list = data && Array.isArray(data.failed_names) ? data.failed_names : [];
         if (list.length) which = " (" + names(list) + ")";
         missing = cleanMissing(data);
-      }).catch(function () { /* sent; only the page note is missing */ });
+      }).catch(function () { say(LOG_LOST, true); });
     }
     // Still working (busy button, panel) until recorded and the page is refreshed.
     saveRun(null); // recorded below; a reload from here on must not record it twice
@@ -562,8 +583,8 @@
   // ---- Send all together: several accounts at once, one job each ----
   // A job never touches the single-run state above (working, run, onEnd). It starts
   // its send with together: true, finds its own entry in /status "runs" by the id the
-  // helper gave, and posts its own send log. It shows no toast: the account list
-  // announces, and the dashboard shows what was not found from the stored state.
+  // helper gave, and posts its own send log. It shows no toast unless the log could
+  // not be saved: the account list announces, and the dashboard shows what was not found from the stored state.
   function boxOf(job) {
     return { base: job.base, sends: job.sends, csrf: job.csrf, account: job.account, profile: job.profile, count: job.count, id: job.id };
   }
@@ -612,12 +633,9 @@
     saveJobs();
     var recorded = Promise.resolve();
     if (sent || failed) {
-      recorded = fetch(job.sends, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-CSRFToken": job.csrf },
-        body: JSON.stringify({ account: job.account, sent: last.sent_handles || [], emoji: last.emoji_handles || [], failed: last.failed_handles || [], missing: missingHandles(last) })
-      }).then(function (r) { return r.json(); }).catch(function () { /* sent; only the page note is missing */ });
+      recorded = postSends(job.sends, job.csrf,
+        { account: job.account, sent: last.sent_handles || [], emoji: last.emoji_handles || [], failed: last.failed_handles || [], missing: missingHandles(last) }
+      ).catch(function () { say(LOG_LOST, true); });
     }
     recorded.then(function () {
       var at = jobs.indexOf(job);

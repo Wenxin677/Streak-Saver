@@ -10,6 +10,7 @@ not lost. A dry run opens each chat and looks for the message box and the
 sticker button, and sends nothing.
 """
 
+import contextlib
 import time
 import traceback
 from pathlib import Path
@@ -22,6 +23,12 @@ except ImportError:  # run as `python laptop/helper.py`
 
 EMOJI_TEXT = "\U0001f525"
 STEP_WAIT_MS = 6_000
+# After the flame left the box it counts as sent, so the new message is only
+# waited for this long.
+EMOJI_CONFIRM_MS = 1_000
+# Times per run the Messages page is loaded again after a browser error.
+MAX_RECOVERIES = 2
+STOPPED = "Stopped from the Settings page."
 MAX_HANDLES = 200
 # A pause between chats, so a long list is not sent as one burst.
 PAUSE_MS = 1_500
@@ -185,23 +192,24 @@ def settled_count(page, sel, poll_ms=250, quiet_ms=1_000, max_ms=3_000):
     return count
 
 
-def count_grew(page, sel, before, poll_ms=100):
+def count_grew(page, sel, before, poll_ms=100, *, wait_ms=None):
+    limit = STEP_WAIT_MS if wait_ms is None else wait_ms
     waited = 0
     while True:
         if page.locator(sel.MESSAGE_ITEM).count() > before:
             return True
-        if waited >= STEP_WAIT_MS:
+        if waited >= limit:
             return False
         page.wait_for_timeout(poll_ms)
         waited += poll_ms
 
 
-def confirmed(page, sel, before):
+def confirmed(page, sel, before, wait_ms=None):
     """True when a new message showed; False when not, or it could not be read."""
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
 
     try:
-        return count_grew(page, sel, before)
+        return count_grew(page, sel, before, wait_ms=wait_ms)
     except PlaywrightError:
         return False
 
@@ -262,10 +270,11 @@ def send_emoji(page, sel, box):
         page.keyboard.press("Enter")
     except PlaywrightError:
         pass  # it may have gone through: the box check below decides
-    grew = confirmed(page, sel, before)
-    if left_in_box(page, box):
+    # A slow box gets the full step wait: calling it unsent too early could
+    # send a second flame on the retry.
+    if left_in_box(page, box, max_ms=STEP_WAIT_MS + 1_500):
         raise SendError("The message stayed in the box.")
-    if not grew:
+    if not confirmed(page, sel, before, EMOJI_CONFIRM_MS):
         say_unconfirmed()
 
 
@@ -431,7 +440,7 @@ def sweep(
             add_ms(out, "pause_ms", began)
             state["pause"] = False
         if should_stop():
-            out["problem"] = "Stopped from the Settings page."
+            out["problem"] = STOPPED
             return
         hits = wanted_on_screen(page, sel, wanted, state)
         if hits:
@@ -511,7 +520,16 @@ def new_state(chats=None):
 
 
 def send_loop(
-    page, sel, handles, dry_run, should_stop, emoji_only, out, *, reload=None
+    page,
+    sel,
+    handles,
+    dry_run,
+    should_stop,
+    emoji_only,
+    out,
+    *,
+    reload=None,
+    recover=None,
 ):
     """Send to every handle (see `pass_down`) and record out["times"]["chat_ms"],
     the median time from a chat's click to its send being confirmed (0 if none),
@@ -519,7 +537,16 @@ def send_loop(
     chats = []
     try:
         pass_down(
-            page, sel, handles, dry_run, should_stop, emoji_only, out, chats, reload
+            page,
+            sel,
+            handles,
+            dry_run,
+            should_stop,
+            emoji_only,
+            out,
+            chats,
+            reload,
+            recover,
         )
     finally:
         ordered = sorted(chats)
@@ -534,7 +561,9 @@ def send_loop(
         times_of(out)["chat_ms"] = int(median)
 
 
-def pass_down(page, sel, handles, dry_run, should_stop, emoji_only, out, chats, reload):
+def pass_down(
+    page, sel, handles, dry_run, should_stop, emoji_only, out, chats, reload, recover
+):
     """Send to every handle in one pass down the inbox, filling `out`.
 
     The chats are not looked up one by one: the inbox is read from the top and a
@@ -548,27 +577,49 @@ def pass_down(page, sel, handles, dry_run, should_stop, emoji_only, out, chats, 
 
     Before chats are given up as missing, `reload()` (when given) reloads the
     Messages page and one more full sweep looks for them; those found are sent
-    to. A stop or problem during that sweep reports no chat as missing."""
+    to. A stop or problem during that sweep reports no chat as missing.
+
+    When a sweep hits a browser error, `recover()` (when given) returns a freshly
+    loaded Messages page, or None to let the error end the run. The sweep then
+    starts again from the top with the same `wanted` and state, so a chat that
+    was sent to (or may have been) is not sent to again."""
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
 
     wanted = set(handles)
     state = new_state(chats)
     lost = set()  # not met in sweeps that reached the real end of the list
+
+    def swept(looking, state, max_steps=None):
+        nonlocal page
+        while True:
+            try:
+                sweep(
+                    page,
+                    sel,
+                    looking,
+                    dry_run,
+                    should_stop,
+                    emoji_only,
+                    out,
+                    state,
+                    max_steps=max_steps,
+                )
+                return
+            except PlaywrightError:
+                fresh = None if recover is None or should_stop() else recover()
+                if fresh is None:
+                    if not should_stop():
+                        raise
+                    out["problem"] = STOPPED
+                    return
+                page = fresh
+                print("Nyro reloaded TikTok after a browser problem.", flush=True)
+
     for _ in range(MAX_PASSES):
         tried = state["tried"]
         # Only never-met chats left: they can only be at the top, so look there.
         hunting = bool(wanted) and wanted <= state["hunted"]
-        sweep(
-            page,
-            sel,
-            wanted,
-            dry_run,
-            should_stop,
-            emoji_only,
-            out,
-            state,
-            max_steps=hunt_steps(tried) if hunting else None,
-        )
+        swept(wanted, state, hunt_steps(tried) if hunting else None)
         if out["problem"]:
             # failed once, and the run ended before they could be tried again
             out["failed"].extend(
@@ -609,7 +660,7 @@ def pass_down(page, sel, handles, dry_run, should_stop, emoji_only, out, chats, 
         if ready:
             again = new_state(chats)
             looking = set(gone)
-            sweep(page, sel, looking, dry_run, should_stop, emoji_only, out, again)
+            swept(looking, again)
             state["met"] |= again["met"]
             wanted -= again["met"]
             lost -= again["met"]
@@ -645,12 +696,15 @@ def send_on_page(
     background=False,
     out,
     navigate=True,
+    on_new_page=None,
 ):
     """Send to `handles` on a page that is open in a signed-in window.
 
     Fills and returns `out`. With `navigate` false the page is already on the
     Messages page: it is scrolled to the top instead of loaded again. The caller
-    owns the window and closes it. Raises scan.ScanError (text safe to show)."""
+    owns the window and closes it. A crashed tab is replaced by a new one in the
+    same window, and `on_new_page(page)` (when given) is told. Raises
+    scan.ScanError (text safe to show)."""
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
 
     started = now_ms()
@@ -660,22 +714,56 @@ def send_on_page(
         if background and phase == "login" and not scan._signed_in(context, sel):
             raise scan.SignInNeeded(SIGN_IN_AGAIN)
 
+    def load():
+        page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000)
+        scan.wait_for_chats(page, context, sel, should_stop, say)
+
+    recoveries = 0
+
+    def recover():
+        """The Messages page loaded again, or None when the run has to end."""
+        nonlocal page, recoveries
+        # A closed tab or window is the owner's doing: it is never reopened.
+        while recoveries < MAX_RECOVERIES and not (page.is_closed() or should_stop()):
+            recoveries += 1
+            try:
+                try:
+                    load()
+                except PlaywrightError:
+                    # A crashed tab cannot load again: take a new one.
+                    fresh = context.new_page()  # raises when the window is gone
+                    with contextlib.suppress(PlaywrightError):
+                        page.close()
+                    page = fresh
+                    page.set_default_timeout(STEP_TIMEOUT_MS)
+                    if on_new_page is not None:
+                        on_new_page(page)
+                    load()
+                return page
+            except scan.SignInNeeded:
+                raise
+            except PlaywrightError, scan.ScanError:
+                pass  # try once more while the limit allows
+        return None
+
     try:
         page.set_default_timeout(STEP_TIMEOUT_MS)
         opened = now_ms()
         if navigate:
-            page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000)
-            scan.wait_for_chats(page, context, sel, should_stop, say)
+            load()
         else:
             scroll_to_top(page, sel)
         add_ms(out, "open_ms", opened)
-
-        def reload():
-            page.goto(sel.MESSAGES_URL, wait_until="domcontentloaded", timeout=45_000)
-            scan.wait_for_chats(page, context, sel, should_stop, say)
-
         send_loop(
-            page, sel, handles, dry_run, should_stop, emoji_only, out, reload=reload
+            page,
+            sel,
+            handles,
+            dry_run,
+            should_stop,
+            emoji_only,
+            out,
+            reload=load,
+            recover=recover,
         )
     except PlaywrightError as exc:
         if not (out["sent"] or out["emoji"] or out["failed"]):
@@ -684,6 +772,10 @@ def send_on_page(
             ) from exc
         # Keep what already went out, so the site can record it.
         out["problem"] = "The browser window was closed or TikTok stopped loading."
+    except scan.SignInNeeded as exc:
+        if not (out["sent"] or out["emoji"] or out["failed"]):
+            raise
+        out["problem"], out["problem_kind"] = str(exc), "signin"
     except scan.ScanError:
         raise
     except Exception:  # noqa: BLE001 - a crash must not lose the sends so far

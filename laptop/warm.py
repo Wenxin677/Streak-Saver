@@ -372,6 +372,12 @@ class WarmWindow:
             self._reload_asked = True
         self._queue.put(_WAKE)
 
+    def use_page(self, page):
+        """Owner thread only: a send replaced a crashed tab with `page`."""
+        self._page = page
+        page.on("response", self._collector.on_response)
+        self.drop_kept()
+
     def join(self, timeout=None):
         thread = self._thread
         if thread is not None:

@@ -150,6 +150,35 @@ class SenderPageTests(unittest.TestCase):
         # typing keeps its 250 ms polls)
         self.assertEqual(sender.count_grew.__defaults__, (100,))
 
+    def test_an_unconfirmed_emoji_is_sent_once_and_waited_for_only_briefly(self):
+        waits, entered = [], []
+
+        def action(page, sel):
+            real_wait, real_press = page.wait_for_timeout, page.keyboard.press
+
+            def press(key):
+                entered.append(len(waits))
+                real_press(key)
+
+            page.wait_for_timeout = lambda ms: (waits.append(ms), real_wait(ms))
+            page.keyboard.press = press
+            with mock.patch.object(sender, "STEP_WAIT_MS", 6_000):
+                return sender.handle_chat(page, sel, "@mia", False, emoji_only=True)
+
+        kind, messages = self.run_page(action, flags=("silent",))
+        self.assertEqual((kind, messages, len(entered)), ("sent", [], 1))
+        self.assertEqual(sum(waits[entered[0] :]), sender.EMOJI_CONFIRM_MS)
+        self.assertEqual(sender.EMOJI_CONFIRM_MS, 1_000)
+
+    def test_text_left_in_the_box_is_a_failure(self):
+        def action(page, sel):
+            page.evaluate("window.stuck = true")
+            with self.assertRaisesRegex(sender.SendError, "stayed in the box"):
+                sender.handle_chat(page, sel, "@mia", False, emoji_only=True)
+
+        _, messages = self.run_page(action)
+        self.assertEqual(messages, [])
+
     def test_after_two_sticker_failures_the_emoji_is_sent_at_once(self):
         state = {"sticker_fails": sender.STICKER_GIVE_UP}
 
@@ -986,7 +1015,7 @@ class PartialResultTests(unittest.TestCase):
             )
 
     def test_the_window_closes_once_every_chat_is_sent(self):
-        def loop(page, sel, handles, dry, stop, emoji, out, reload=None):
+        def loop(page, sel, handles, dry, stop, emoji, out, reload=None, recover=None):
             out["sent"].extend(handles)
 
         out = self.send(loop, background=True)
@@ -1001,7 +1030,7 @@ class PartialResultTests(unittest.TestCase):
     def test_send_chats_gives_the_loop_a_reload_that_reloads_the_messages_page(self):
         seen = {}
 
-        def loop(page, sel, handles, dry, stop, emoji, out, reload=None):
+        def loop(page, sel, handles, dry, stop, emoji, out, reload=None, recover=None):
             seen["reload"] = reload
             reload()
 
@@ -1057,7 +1086,7 @@ class PartialResultTests(unittest.TestCase):
         def wait(page, context, sel, should_stop, say):
             say("login")  # no rows yet, but the login is there
 
-        def loop(page, sel, handles, dry, stop, emoji, out, reload=None):
+        def loop(page, sel, handles, dry, stop, emoji, out, reload=None, recover=None):
             out["sent"].extend(handles)
 
         out = self.send(loop, wait=wait, background=True, signed_in=True)
@@ -1067,7 +1096,7 @@ class PartialResultTests(unittest.TestCase):
         def wait(page, context, sel, should_stop, say):
             say("login")
 
-        def loop(page, sel, handles, dry, stop, emoji, out, reload=None):
+        def loop(page, sel, handles, dry, stop, emoji, out, reload=None, recover=None):
             out["sent"].extend(handles)
 
         out = self.send(loop, wait=wait, background=False, signed_in=False)
@@ -1075,7 +1104,7 @@ class PartialResultTests(unittest.TestCase):
         self.assertFalse(self.launched_in_background)
 
     def test_a_crash_after_some_sends_keeps_them(self):
-        def loop(page, sel, handles, dry, stop, emoji, out, reload=None):
+        def loop(page, sel, handles, dry, stop, emoji, out, reload=None, recover=None):
             out["sent"].append("a")
             raise RuntimeError("boom")
 
@@ -1087,7 +1116,7 @@ class PartialResultTests(unittest.TestCase):
     def test_a_closed_window_after_some_sends_keeps_them(self):
         from playwright.sync_api import Error as PlaywrightError
 
-        def loop(page, sel, handles, dry, stop, emoji, out, reload=None):
+        def loop(page, sel, handles, dry, stop, emoji, out, reload=None, recover=None):
             out["sent"].append("a")
             raise PlaywrightError("closed")
 
@@ -1098,7 +1127,7 @@ class PartialResultTests(unittest.TestCase):
     def test_a_closed_window_before_any_send_is_an_error(self):
         from playwright.sync_api import Error as PlaywrightError
 
-        def loop(page, sel, handles, dry, stop, emoji, out, reload=None):
+        def loop(page, sel, handles, dry, stop, emoji, out, reload=None, recover=None):
             raise PlaywrightError("closed")
 
         with self.assertRaises(scan.ScanError):
@@ -1357,3 +1386,194 @@ class LaunchTests(unittest.TestCase):
         kwargs = self.launch(False)
         self.assertFalse(kwargs["headless"])
         self.assertFalse(set(scan.BACKGROUND_ARGS) & set(kwargs["args"]))
+
+
+# A short inbox served at TikTok's address, so that a reload draws it again.
+# Every message is reported to Python, which outlives the page.
+INBOX_PAGE = """
+<div data-e2e="chat-list" id="list" style="height:200px;overflow:auto"></div>
+<div id="msgs"></div>
+<div data-e2e="message-input-area"><div contenteditable="true" id="box"></div></div>
+<script>
+  let open = null;
+  for (let i = 0; i < 6; i++) {
+    const d = document.createElement('div');
+    d.setAttribute('data-e2e', 'chat-list-item');
+    d.style.height = '60px';
+    d.innerHTML = '<a href="/@user' + i + '">x</a>'
+      + '<span data-e2e="chat-nickname">U' + i + '</span>';
+    d.onclick = () => { open = '@user' + i; };
+    document.getElementById('list').appendChild(d);
+  }
+  const box = document.getElementById('box');
+  box.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    window.record(open);
+    const m = document.createElement('div');
+    m.setAttribute('data-e2e', 'chat-item');
+    m.textContent = box.textContent;
+    document.getElementById('msgs').appendChild(m);
+    box.textContent = '';
+  });
+</script>
+"""
+
+EVERYONE = [f"@user{i}" for i in range(6)]
+
+
+class RecoveryTests(unittest.TestCase):
+    """send_on_page when the browser fails in the middle of a run."""
+
+    def run_send(self, hooked, at, action, *, stop=None, extra=()):
+        """Run `action(page, context)` just before call number `at` (every call
+        from then on when `at` is negative) of sender.<hooked>."""
+        from playwright.sync_api import sync_playwright
+
+        sel = scan.load_selectors()
+        sent, loads, new_pages = [], [], []
+        with sync_playwright() as pw:
+            try:
+                try:
+                    browser = pw.chromium.launch()
+                except Exception:  # noqa: BLE001
+                    browser = pw.chromium.launch(
+                        executable_path="/opt/pw-browsers/chromium"
+                    )
+            except Exception as exc:  # noqa: BLE001
+                raise unittest.SkipTest(f"no Chromium: {type(exc).__name__}") from exc
+            try:
+                context = browser.new_context()
+                context.expose_function("record", lambda key: sent.append(key))
+
+                def serve(route):
+                    loads.append(1)
+                    route.fulfill(content_type="text/html", body=INBOX_PAGE)
+
+                context.route("**/*", serve)
+                page = context.new_page()
+                real, calls = getattr(sender, hooked), []
+
+                def hook(target, *a, **k):
+                    calls.append(1)
+                    if len(calls) == at or (at < 0 and len(calls) >= -at):
+                        action(target, context)
+                    return real(target, *a, **k)
+
+                out = fresh_out()
+                patches = [
+                    mock.patch.object(sender, hooked, hook),
+                    mock.patch.object(sender, "PAUSE_MS", 0),
+                    mock.patch.object(scan, "SCROLL_WAIT_MS", 50),
+                    *extra,
+                ]
+                error = None
+                for patch in patches:
+                    patch.start()
+                try:
+                    sender.send_on_page(
+                        page,
+                        context,
+                        sel,
+                        EVERYONE,
+                        False,
+                        stop or (lambda: False),
+                        emoji_only=True,
+                        out=out,
+                        on_new_page=new_pages.append,
+                    )
+                except scan.ScanError as exc:
+                    error = exc
+                finally:
+                    for patch in reversed(patches):
+                        patch.stop()
+                return out, sent, len(loads), new_pages, error
+            finally:
+                browser.close()
+
+    def assert_all_sent_once(self, out, sent):
+        self.assertEqual(sorted(sent), EVERYONE)
+        self.assertEqual(sorted(out["sent"]), EVERYONE)
+        self.assertEqual((out["failed"], out["problem"]), ([], ""))
+
+    def test_a_page_error_mid_run_reloads_and_sends_every_chat_once(self):
+        out, sent, loads, new_pages, _ = self.run_send("wanted_on_screen", 3, hiccup)
+        self.assert_all_sent_once(out, sent)
+        self.assertEqual((loads, new_pages), (2, []))
+
+    def test_a_crashed_tab_mid_run_is_replaced_and_every_chat_is_sent_once(self):
+        out, sent, _, new_pages, _ = self.run_send("wanted_on_screen", 3, crash)
+        self.assert_all_sent_once(out, sent)
+        self.assertEqual(len(new_pages), 1)
+
+    def test_a_crash_right_after_enter_does_not_send_that_chat_again(self):
+        out, sent, _, new_pages, _ = self.run_send("left_in_box", 3, crash)
+        self.assert_all_sent_once(out, sent)
+        self.assertEqual(len(new_pages), 1)
+
+    def test_a_closed_window_still_ends_the_run(self):
+        out, sent, loads, new_pages, _ = self.run_send(
+            "wanted_on_screen", 3, lambda _p, context: context.close()
+        )
+        self.assertEqual((out["sent"], sent), (EVERYONE[:2], EVERYONE[:2]))
+        self.assertIn("window was closed", out["problem"])
+        self.assertEqual((loads, new_pages), (1, []))
+
+    def test_the_page_is_loaded_again_at_most_twice(self):
+        out, sent, loads, _, _ = self.run_send("wanted_on_screen", -3, hiccup)
+        self.assertEqual(sent, EVERYONE[:2])
+        self.assertIn("stopped loading", out["problem"])
+        self.assertEqual(loads, 1 + sender.MAX_RECOVERIES)
+
+    def test_stop_is_honoured_instead_of_reloading(self):
+        stopped = []
+
+        def stop_and_fail(page, context):
+            stopped.append(1)
+            hiccup(page, context)
+
+        out, _, loads, _, _ = self.run_send(
+            "wanted_on_screen", 3, stop_and_fail, stop=lambda: bool(stopped)
+        )
+        self.assertEqual((out["problem"], loads), (sender.STOPPED, 1))
+
+    def test_a_sign_out_found_while_reloading_keeps_the_sends(self):
+        real, waits = scan.wait_for_chats, []
+
+        def signed_out_later(*a, **k):
+            waits.append(1)
+            if len(waits) > 1:
+                raise scan.SignInNeeded(sender.SIGN_IN_AGAIN)
+            return real(*a, **k)
+
+        out, sent, _, _, error = self.run_send(
+            "wanted_on_screen",
+            3,
+            hiccup,
+            extra=(mock.patch.object(scan, "wait_for_chats", signed_out_later),),
+        )
+        self.assertIsNone(error)
+        self.assertEqual(out["sent"], sent)
+        self.assertEqual(
+            (out["problem"], out["problem_kind"]), (sender.SIGN_IN_AGAIN, "signin")
+        )
+
+
+def hiccup(_page, _context):
+    from playwright.sync_api import Error as PlaywrightError
+
+    raise PlaywrightError("Execution context was destroyed")
+
+
+def crash(page, _context):
+    """Kill the tab's renderer: every later step on this page fails."""
+    from playwright.sync_api import Error as PlaywrightError
+
+    try:
+        page.goto("chrome://crash", timeout=3_000)
+    except PlaywrightError:
+        pass
+
+
+if __name__ == "__main__":
+    unittest.main()

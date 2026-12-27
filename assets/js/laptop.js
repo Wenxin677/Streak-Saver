@@ -210,14 +210,11 @@
 
   // Tell the site what was sent, so the Streaks page shows "Sent today".
   function record(r) {
-    fetch(box.dataset.sends, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-CSRFToken": box.dataset.csrf },
-      body: JSON.stringify({
-        account: ACCOUNT, sent: r.sent_handles || [], emoji: r.emoji_handles || [], failed: r.failed_handles || []
-      })
-    }).catch(function () { /* the sticker was sent; only the page note is missing */ });
+    window.nyroPostSends(box.dataset.sends, box.dataset.csrf, {
+      account: ACCOUNT, sent: r.sent_handles || [], emoji: r.emoji_handles || [], failed: r.failed_handles || []
+    }).catch(function () {
+      window.showToast("The site could not save the send log, so the Streaks page may not show what was just sent. Check TikTok before sending again.", true);
+    });
   }
 
   function streakHandles() {

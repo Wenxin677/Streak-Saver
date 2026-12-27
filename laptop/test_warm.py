@@ -817,6 +817,19 @@ def full_stats(**extra):
     }
 
 
+class ReplacedPageTests(unittest.TestCase):
+    def test_a_replaced_tab_is_the_windows_page_from_then_on(self):
+        window = warm.WarmWindow("", "unused")
+        listened = []
+        window._collector = types.SimpleNamespace(on_response=object())
+        window.kept = [{"name": "Mia"}]
+        page = types.SimpleNamespace(on=lambda *a: listened.append(a))
+        window.use_page(page)
+        self.assertIs(window._page, page)
+        self.assertEqual(listened, [("response", window._collector.on_response)])
+        self.assertIsNone(window.kept)
+
+
 class WindowCase(unittest.TestCase):
     """A real owner thread with a fake browser: no wait for real rows, and
     scan.read_page and sender.scroll_to_top stand in for the page work."""

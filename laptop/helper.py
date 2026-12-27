@@ -61,7 +61,7 @@ except ImportError:  # run as `python laptop/helper.py`
 
 # Bumped whenever the helper changes in a way the site needs. The Settings page
 # compares it with the copy the site hands out, to say "update the helper".
-HELPER_VERSION = 38
+HELPER_VERSION = 39
 # CREATE_NO_WINDOW. Never add DETACHED_PROCESS (0x8) to it: that cancels this flag
 # and the new helper's child python opens a visible console.
 WINDOWS_NO_WINDOW = 0x08000000
@@ -1062,6 +1062,7 @@ class HelperCore:
                 background=True,
                 out=live,
                 navigate=False,
+                on_new_page=window.use_page,
             )
 
         try:
@@ -1144,7 +1145,7 @@ class HelperCore:
             "sent": len(out["sent"]) + len(out["emoji"]),
             "skipped": len(out["failed"]),
             "problem": out["problem"],
-            "problem_kind": "",
+            "problem_kind": out.get("problem_kind", ""),
             "sent_handles": out["sent"],
             "emoji_handles": out["emoji"],
             "failed_handles": out["failed"],
