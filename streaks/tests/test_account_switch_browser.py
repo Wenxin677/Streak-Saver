@@ -1072,7 +1072,8 @@ class SendForTests(SimpleTestCase):
                 "(o) => { window.nyroSendFor(o).then((r) => { window.result = r; }); }",
                 {"account": 2, "profile": "p2", "handles": ["a"]},
             )
-            for _ in range(60):  # past the 80 seconds one chat is given
+            for _ in range(60):  # past 10 minutes with no chat finished
+                page.clock.run_for(15_000)
                 tick(page, 1)
                 if page.evaluate("window.result"):
                     break
