@@ -238,6 +238,9 @@
   // site's answer; rejects when the log was not saved.
   function postSends(url, csrf, body, tries) {
     tries = tries || 0;
+    // Every try of one log carries the same id, so the site saves it only once
+    // even when its answer to an earlier try was lost.
+    if (!tries) body.run = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
     function again() {
       if (tries >= LOG_WAITS.length) throw new Error("send log not saved");
       return new Promise(function (resolve) { setTimeout(resolve, LOG_WAITS[tries]); })

@@ -348,6 +348,38 @@ class RecordLaptopSendsTests(TestCase):
             self.url, json.dumps(payload), content_type="application/json"
         )
 
+    def test_a_log_posted_again_is_saved_once(self):
+        payload = {"sent": ["@mia"], "failed": ["@sam"], "run": "abc-1"}
+        first = self.post(payload).json()
+        again = self.post(payload).json()
+        self.assertEqual(again, first)
+        self.assertEqual(self.Send.objects.count(), 2)
+
+    def test_another_run_or_no_run_id_is_saved_again(self):
+        for run in ("abc-1", "abc-2", None, None):
+            payload = {"failed": ["@sam"]} | ({"run": run} if run else {})
+            self.assertEqual(self.post(payload).json()["count"], 1)
+        self.assertEqual(self.Send.objects.count(), 4)
+
+    def test_a_log_that_failed_to_save_can_be_posted_again(self):
+        payload = {"sent": ["@mia"], "run": "abc-1"}
+        with (
+            mock.patch(
+                "streaks.services.Send.objects.create", side_effect=RuntimeError
+            ),
+            self.assertRaises(RuntimeError),
+        ):
+            self.post(payload)
+        self.assertEqual(self.post(payload).json()["count"], 1)
+        self.assertEqual(self.Send.objects.count(), 1)
+
+    def test_a_bad_run_id_is_refused(self):
+        for run in (5, "a b", "x" * 65, ["a"]):
+            with self.subTest(run=run):
+                response = self.post({"sent": ["@mia"], "run": run})
+                self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.Send.objects.count(), 0)
+
     def test_logs_each_result_and_it_shows_as_sent_today(self):
         response = self.post({"sent": ["@mia"], "emoji": ["@sam"], "failed": []})
         self.assertEqual(
