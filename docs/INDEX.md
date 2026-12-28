@@ -66,6 +66,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-28-send-log-saved-once.md](changes/2026/2026-12-28-send-log-saved-once.md): a send log posted again after a lost answer is saved once (a `run` id on `POST /inbox/sends/`).
 - [changes/2026/2026-12-28-send-all-finishes-its-run.md](changes/2026/2026-12-28-send-all-finishes-its-run.md): a send waits out a short internet drop, loads the page once after 5 failed tries, is stopped only after 10 minutes with no chat finished, and waits longer for a silent helper or site (helper version 40).
 - [changes/2026/2026-12-28-buttons-respond-at-once.md](changes/2026/2026-12-28-buttons-respond-at-once.md): the Streaks page buttons and filters, All chats Save, "Chat not found" Dismiss and the Settings account buttons respond at once.
 - [changes/2026/2026-12-28-nyro-update-bar.md](changes/2026/2026-12-28-nyro-update-bar.md): the Nyro update pop-up is now a bar that stays on every page except Settings until Nyro is current, also in tabs left open across a deploy.

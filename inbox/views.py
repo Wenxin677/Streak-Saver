@@ -4,6 +4,7 @@ import re
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.db import transaction
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
@@ -279,6 +280,10 @@ def _string_list(value):
     return value if ok else None
 
 
+RUN_ID = re.compile(r"[A-Za-z0-9-]{0,64}")
+RUN_ID_SECONDS = 3600  # far longer than the page goes on trying
+
+
 @require_POST
 @login_required
 @transaction.atomic
@@ -297,11 +302,21 @@ def record_laptop_sends(request):
         if (isinstance(data, dict))
         else [None]
     )
-    if None in lists:
+    run = data.get("run", "") if isinstance(data, dict) else ""
+    if None in lists or not (isinstance(run, str) and RUN_ID.fullmatch(run)):
         return JsonResponse({"error": "Bad request."}, status=400)
     schedule = streak_services.schedule_for(account)
     day = streak_services.local_now(schedule).date()
-    made = streak_services.record_laptop_sends(account, day, *lists[:3])
+    # The page posts a log again when it got no answer, which may be after the log
+    # was saved. The claim is a row of the database cache, so it commits or rolls
+    # back together with the sends. A page from before the id sends none.
+    key = f"sendlog:{account.pk}:{run}"
+    if run and not cache.add(key, 0, RUN_ID_SECONDS):
+        made = cache.get(key, 0)
+    else:
+        made = streak_services.record_laptop_sends(account, day, *lists[:3])
+        if run:
+            cache.set(key, made, RUN_ID_SECONDS)
     # The names of the chats that were not sent, for the page to show. Only this
     # account's own chats; the page has no names for chats it does not list.
     named = dict(

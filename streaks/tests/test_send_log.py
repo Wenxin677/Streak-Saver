@@ -2,6 +2,7 @@
 site is briefly away, and the owner is told when it could not be saved. Driven in
 a real Chromium with a fake fetch and a fake clock."""
 
+import json
 from pathlib import Path
 from unittest import SkipTest
 
@@ -88,6 +89,7 @@ class SendLogTests(SimpleTestCase):
                 posts, toasts, enabled = run([first, 200])
                 self.assertEqual(len(posts), 2)
                 self.assertEqual(posts[0], posts[1])
+                self.assertTrue(json.loads(posts[0])["run"])
                 self.assertFalse([t for t in toasts if LOST in t])
                 self.assertTrue(enabled)
 
