@@ -12,6 +12,9 @@
 (() => {
   if (!window.streakNav) return; // nav.js did not load: the tabs are plain links
   const TABS = ".tabs[data-tabs] a";
+  // Fetched when the owner reaches for them, not ahead of time: the tabs and the
+  // Streaks page's filters.
+  const LINKS = TABS + ", #main [data-filter] a";
   const FRESH_MS = 20000; // a preloaded page older than this is not shown
   const STAGGER_MS = 400; // one background page render at a time, not a burst
   const HOVER_MS = 20; // just enough to skip a pointer sweeping past a tab
@@ -70,19 +73,19 @@
   document.addEventListener("htmx:afterSettle", preloadAll);
 
   document.addEventListener("mouseover", (event) => {
-    const link = event.target.closest(TABS);
+    const link = event.target.closest(LINKS);
     if (!link || (event.relatedTarget && link.contains(event.relatedTarget))) return;
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => preload(link), HOVER_MS);
   });
   document.addEventListener("mouseout", (event) => {
-    const link = event.target.closest(TABS);
+    const link = event.target.closest(LINKS);
     if (link && !(event.relatedTarget && link.contains(event.relatedTarget))) clearTimeout(hoverTimer);
   });
-  document.addEventListener("focusin", (event) => preload(event.target.closest(TABS)));
+  document.addEventListener("focusin", (event) => preload(event.target.closest(LINKS)));
   // The press comes before the click: start at once, never wait for the hover.
-  document.addEventListener("pointerdown", (event) => preload(event.target.closest(TABS)));
-  document.addEventListener("touchstart", (event) => preload(event.target.closest(TABS)), { passive: true });
+  document.addEventListener("pointerdown", (event) => preload(event.target.closest(LINKS)));
+  document.addEventListener("touchstart", (event) => preload(event.target.closest(LINKS)), { passive: true });
 
   // Any write (send results, chat import, remove, settings) makes the preloaded
   // pages stale, both when it starts and when it ends: a preload that began in
