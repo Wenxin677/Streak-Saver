@@ -148,9 +148,9 @@ class ScanTests(CoreCase):
         self.assertEqual(response.body["error"], "Send a JSON body.")
         self.assertFalse(self.fake.started.is_set())
 
-    def test_status_version_is_39(self):
+    def test_status_version_is_40(self):
         self.make_scan()
-        self.assertEqual(self.call("GET", "/status").body["version"], 39)
+        self.assertEqual(self.call("GET", "/status").body["version"], 40)
 
     def read_with_stats(self, stats):
         self.make_scan()
@@ -1761,8 +1761,8 @@ class TogetherTests(CoreCase):
         for secret in (A, B, "@mia", "@sam"):
             self.assertNotIn(secret, text)
 
-    def test_status_version_is_39(self):
-        self.assertEqual(self.status()["version"], 39)
+    def test_status_version_is_40(self):
+        self.assertEqual(self.status()["version"], 40)
 
 
 class SendTimesTests(CoreCase):

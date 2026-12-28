@@ -1464,6 +1464,7 @@ class RecoveryTests(unittest.TestCase):
                 patches = [
                     mock.patch.object(sender, hooked, hook),
                     mock.patch.object(sender, "PAUSE_MS", 0),
+                    mock.patch.object(sender, "RECOVERY_WAITS_MS", (100, 200, 400)),
                     mock.patch.object(scan, "SCROLL_WAIT_MS", 50),
                     *extra,
                 ]
@@ -1557,6 +1558,67 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(
             (out["problem"], out["problem_kind"]), (sender.SIGN_IN_AGAIN, "signin")
         )
+
+    def test_a_short_internet_drop_does_not_use_up_the_reloads(self):
+        from playwright.sync_api import Error as PlaywrightError
+
+        real, down = scan.wait_for_chats, []
+
+        def drop(_page, _context):
+            down.append(2)  # the next two loads fail too
+            raise PlaywrightError("net::ERR_INTERNET_DISCONNECTED")
+
+        def offline(*a, **k):
+            if down and down[0]:
+                down[0] -= 1
+                raise PlaywrightError("net::ERR_INTERNET_DISCONNECTED")
+            return real(*a, **k)
+
+        out, sent, _, _, _ = self.run_send(
+            "wanted_on_screen",
+            3,
+            drop,
+            extra=(mock.patch.object(scan, "wait_for_chats", offline),),
+        )
+        self.assert_all_sent_once(out, sent)
+
+    def test_chats_that_stop_opening_get_one_reload_and_are_all_sent(self):
+        out, sent, loads, _, _ = self.run_send(
+            "wanted_on_screen", 3, no_message_box, extra=quick_steps()
+        )
+        self.assert_all_sent_once(out, sent)
+        self.assertEqual(loads, 2)
+
+    def test_chats_that_stop_opening_again_after_the_reload_end_the_run(self):
+        real = scan.wait_for_chats
+
+        def broken_after_reload(page, *a, **k):
+            real(page, *a, **k)
+            if waits:
+                no_message_box(page, None)
+            waits.append(1)
+
+        waits = []
+        out, sent, loads, _, _ = self.run_send(
+            "wanted_on_screen",
+            3,
+            no_message_box,
+            extra=(
+                *quick_steps(),
+                mock.patch.object(scan, "wait_for_chats", broken_after_reload),
+            ),
+        )
+        self.assertEqual((sent, loads), (EVERYONE[:2], 2))
+        self.assertIn("tries in a row failed", out["problem"])
+        self.assertEqual(out["failed"], EVERYONE[2:5])
+
+
+def quick_steps():
+    return (mock.patch.object(sender, "STEP_WAIT_MS", 300),)
+
+
+def no_message_box(page, _context):
+    page.evaluate("document.querySelector('[data-e2e=message-input-area]')?.remove()")
 
 
 def hiccup(_page, _context):

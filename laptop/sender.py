@@ -28,6 +28,9 @@ STEP_WAIT_MS = 6_000
 EMOJI_CONFIRM_MS = 1_000
 # Times per run the Messages page is loaded again after a browser error.
 MAX_RECOVERIES = 2
+# Within one of those, waits between tries to load the page, so a short internet
+# drop does not use the tries up at once.
+RECOVERY_WAITS_MS = (5_000, 15_000, 30_000)
 STOPPED = "Stopped from the Settings page."
 MAX_HANDLES = 200
 # A pause between chats, so a long list is not sent as one burst.
@@ -108,6 +111,14 @@ TOP_JS = """
 
 class SendError(Exception):
     """One chat could not be sent to."""
+
+
+class PageStuck(Exception):
+    """MAX_FAILS_IN_A_ROW tries in a row failed: load the page again."""
+
+    def __init__(self, problem):
+        super().__init__(problem)
+        self.problem = problem
 
 
 def find_row(page, sel, handle):
@@ -414,7 +425,9 @@ def sweep(
     Reads the rows on screen; a row whose key is in `wanted` is sent to and taken
     out of `wanted`, anything else is scrolled past. Ends when `wanted` is empty,
     at the end of the list, after `max_steps` scroll steps (when given), on Stop,
-    or when `out["problem"]` is set. `state` is {"in_a_row": failures in a row,
+    or when `out["problem"]` is set. After MAX_FAILS_IN_A_ROW failures in a row
+    it raises PageStuck when `state["can_reload"]`, else sets that problem.
+    `state` is {"in_a_row": failures in a row, "streak": the chats they were,
     "tried": chats tried, "patient": wait for names, "who": picture of each
     name-only chat, "retried": chats that failed once, "pause": wait before the
     next read}.
@@ -473,15 +486,20 @@ def sweep(
                     state["retried"].add(key)
                     wanted.add(key)
                 state["in_a_row"] += 1
+                state["streak"].add(key)
                 if state["in_a_row"] >= MAX_FAILS_IN_A_ROW:
-                    out["problem"] = (
+                    problem = (
                         f"Stopped after {state['in_a_row']} tries in a row failed. "
                         f"Last problem: {why} "
                         "The chats not tried are still to send."
                     )
+                    if state["can_reload"]:
+                        raise PageStuck(problem)
+                    out["problem"] = problem
             else:
                 state["chat_ms"].append(max(0, now_ms() - began))
                 state["in_a_row"] = 0
+                state["streak"].clear()
                 out["sent" if kind == "sent" else "emoji"].append(key)
             last, same = None, 0
             continue  # read again from here: a sent chat may have moved up
@@ -506,6 +524,8 @@ def new_state(chats=None):
     return {
         "chat_ms": [] if chats is None else chats,
         "in_a_row": 0,
+        "streak": set(),
+        "can_reload": False,
         "tried": 0,
         "patient": True,
         "who": {},
@@ -582,15 +602,20 @@ def pass_down(
     When a sweep hits a browser error, `recover()` (when given) returns a freshly
     loaded Messages page, or None to let the error end the run. The sweep then
     starts again from the top with the same `wanted` and state, so a chat that
-    was sent to (or may have been) is not sent to again."""
+    was sent to (or may have been) is not sent to again. The first time
+    MAX_FAILS_IN_A_ROW tries in a row fail, `recover()` loads the page the same
+    way and the chats of those tries (nothing was sent to them) are tried
+    again; the second time the run ends."""
     from playwright.sync_api import Error as PlaywrightError  # noqa: PLC0415
 
     wanted = set(handles)
     state = new_state(chats)
+    state["can_reload"] = recover is not None
+    reloaded = False  # a page is loaded for failures in a row once per run
     lost = set()  # not met in sweeps that reached the real end of the list
 
     def swept(looking, state, max_steps=None):
-        nonlocal page
+        nonlocal page, reloaded
         while True:
             try:
                 sweep(
@@ -605,14 +630,29 @@ def pass_down(
                     max_steps=max_steps,
                 )
                 return
-            except PlaywrightError:
+            except (PlaywrightError, PageStuck) as exc:
+                stuck = isinstance(exc, PageStuck)
                 fresh = None if recover is None or should_stop() else recover()
                 if fresh is None:
-                    if not should_stop():
+                    if should_stop():
+                        out["problem"] = STOPPED
+                    elif stuck:
+                        out["problem"] = exc.problem
+                    else:
                         raise
-                    out["problem"] = STOPPED
                     return
                 page = fresh
+                if stuck:
+                    reloaded = True
+                    state["can_reload"] = False
+                    again_to_try = state["streak"]
+                    out["failed"][:] = [
+                        h for h in out["failed"] if h not in again_to_try
+                    ]
+                    looking |= again_to_try
+                    state["retried"] -= again_to_try
+                    again_to_try.clear()
+                    state["in_a_row"] = 0
                 print("Nyro reloaded TikTok after a browser problem.", flush=True)
 
     for _ in range(MAX_PASSES):
@@ -659,6 +699,7 @@ def pass_down(
                 ready = False  # the page would not reload: keep what we know
         if ready:
             again = new_state(chats)
+            again["can_reload"] = recover is not None and not reloaded
             looking = set(gone)
             swept(looking, again)
             state["met"] |= again["met"]
@@ -682,6 +723,14 @@ SIGN_IN_AGAIN = (
     "TikTok wants you to sign in again. Press Connect on the Settings page, "
     "sign in in the window that opens, then send again."
 )
+
+
+def pause_unless(should_stop, wait_ms, step_ms=500):
+    """Wait `wait_ms`, ending early on Stop. Not through the page: it may be dead."""
+    for _ in range(0, wait_ms, step_ms):
+        if should_stop():
+            return
+        time.sleep(step_ms / 1000)
 
 
 def send_on_page(
@@ -724,8 +773,13 @@ def send_on_page(
         """The Messages page loaded again, or None when the run has to end."""
         nonlocal page, recoveries
         # A closed tab or window is the owner's doing: it is never reopened.
-        while recoveries < MAX_RECOVERIES and not (page.is_closed() or should_stop()):
-            recoveries += 1
+        if recoveries >= MAX_RECOVERIES:
+            return None
+        recoveries += 1
+        for wait_ms in (0, *RECOVERY_WAITS_MS):
+            pause_unless(should_stop, wait_ms)
+            if page.is_closed() or should_stop():
+                break
             try:
                 try:
                     load()
@@ -743,7 +797,7 @@ def send_on_page(
             except scan.SignInNeeded:
                 raise
             except PlaywrightError, scan.ScanError:
-                pass  # try once more while the limit allows
+                pass  # try again after the next wait
         return None
 
     try:
