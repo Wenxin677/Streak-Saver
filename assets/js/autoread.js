@@ -4,10 +4,12 @@
 // the switch on Settings is not off, and the last read is older than 30 minutes.
 // A site cannot look into another tab, so the helper's own TikTok window does the
 // reading; nothing here ever starts the Allow prompt or a first sign-in.
-// The same helper check also warns, on any page but Settings, when the helper on
-// this laptop is older than the one the site hands out, so nobody has to open
-// Settings to find out. The warning shows once per tab, whatever the 30 minute
-// clock or the Settings switch say.
+// The same helper check also shows a bar, on any page but Settings, while the
+// helper on this laptop is older than the one the site hands out, so nobody has to
+// open Settings to find out. The bar stays until the helper is current, whatever
+// the 30 minute clock or the Settings switch say. It checks again on a tab change
+// and on coming back to the tab, and asks the site for its version then, so a tab
+// left open while the site was updated notices too.
 // Everything is written with textContent; nothing from the helper becomes HTML.
 (function () {
   "use strict";
@@ -15,11 +17,12 @@
   if (!root) return;
   // The page may be opened on an account that is not linked yet and then switched
   // (no reload) to one that is, so this script always stays alive. Only the
-  // automatic read and the update warning at load are limited to a linked page;
-  // Read now and nyroReadFor work whenever the account at hand is linked.
+  // automatic read at load is limited to a linked page; Read now and nyroReadFor
+  // work whenever the account at hand is linked, and the update bar needs only
+  // the saved token.
   var linkedAtLoad = root.dataset.linked === "1";
   // Settings has its own Connect button and status line. It is left to those for
-  // the automatic read and the update warning (checked when /status answers), but
+  // the automatic read and the update bar (checked when /status answers), but
   // this script still shows a read in progress and answers Read now there.
 
   var TOKEN = "laptopHelperToken";
@@ -31,7 +34,7 @@
   function PROFILE() { return root.dataset.profile || ""; } // its browser folder on the laptop
   function LAST(account) { return "autoReadAt" + account; } // each account has its own 30 minute clock
   var WANT = parseInt(root.dataset.version, 10) || 0; // the helper version the site hands out
-  var NOTICE = "helperUpdateNoticed"; // sessionStorage: warned already in this tab
+  var RECHECK_MS = 30 * 1000; // the least time between two checks on coming back
   var QUICK_HELPER = 30; // the first helper version that takes the known chats for a quick read
   var QUICK_WARM = 35; // the first helper version that reads quickly in a ready warm window
   function FULL(account) { return "nyroFullReadAt" + account; } // when this account was last read in full
@@ -95,20 +98,78 @@
     setTimeout(function () { box.remove(); }, (seconds || 6) * 1000);
   }
 
-  // The helper is older than the site expects: say so once per tab.
-  function warnOutdated(version) {
-    if (!WANT || version >= WANT) return;
-    try {
-      if (window.sessionStorage.getItem(NOTICE)) return;
-      window.sessionStorage.setItem(NOTICE, "1");
-    } catch (e) { /* no storage: warn on every page load */ }
-    toast(
-      "Nyro on your laptop needs an update. Open Settings, press Check Nyro, then Update.",
-      true,
-      { href: root.dataset.settings, text: "Open Settings" },
-      15
-    );
+  // The update bar. It sits beside #main, so a tab change leaves it in place.
+  var seenVersion = null; // the helper's version from its last answer; null: none yet
+  var checkedAt = 0;
+
+  function onSettings() { return !!document.getElementById("helper-connect"); }
+
+  function paintOutdated() {
+    var bar = document.querySelector("[data-nyro-old]");
+    var show = seenVersion !== null && seenVersion < WANT && !!get(TOKEN) && !onSettings();
+    if (!show) { if (bar) bar.remove(); return; }
+    if (bar) return;
+    bar = document.createElement("div");
+    bar.className = "nyro-old";
+    bar.setAttribute("data-nyro-old", "");
+    bar.setAttribute("role", "status");
+    var label = document.createElement("span");
+    label.textContent = "Nyro on your laptop needs an update. Open Settings and press Update Nyro now.";
+    var link = document.createElement("a");
+    link.className = "btn sm line";
+    link.href = root.dataset.settings;
+    link.textContent = "Open Settings";
+    bar.appendChild(label);
+    bar.appendChild(link);
+    var main = document.getElementById("main");
+    if (main) main.before(bar); else root.before(bar);
   }
+
+  function noteVersion(status) {
+    seenVersion = status.version || 0; // a helper without a version is the oldest
+    paintOutdated();
+  }
+
+  // The version the site hands out now; the page may be older than the last deploy.
+  // The profile card carries it. A signed-out or failed answer changes nothing.
+  function latestVersion() {
+    if (!root.dataset.latest) return Promise.resolve();
+    return fetch(root.dataset.latest, { credentials: "same-origin", headers: { "HX-Request": "true" } })
+      .then(function (r) { return r.ok && !r.redirected ? r.text() : ""; })
+      .then(function (html) {
+        var line = new DOMParser().parseFromString(html, "text/html").querySelector("[data-card-nyro]");
+        var version = line ? parseInt(line.getAttribute("data-version"), 10) || 0 : 0;
+        if (version) WANT = version;
+      })
+      .catch(function () { /* offline: keep the version the page came with */ });
+  }
+
+  // A helper that does not answer leaves the bar as it is.
+  function askHelper() {
+    if (!get(TOKEN)) return;
+    call("GET", "/status").then(function (res) {
+      if (res.status === 200 && res.data) noteVersion(res.data);
+    }, function () {});
+  }
+
+  function recheck() {
+    paintOutdated();
+    if (document.visibilityState === "hidden" || !get(TOKEN) || onSettings()) return;
+    if (Date.now() - checkedAt < RECHECK_MS) return;
+    checkedAt = Date.now();
+    latestVersion().then(askHelper);
+  }
+  document.addEventListener("visibilitychange", recheck);
+  window.addEventListener("focus", recheck);
+  // A tab change: hide the bar on Settings, and after leaving it ask Nyro again at
+  // once, as it may have just been updated there.
+  var wasSettings = onSettings();
+  document.addEventListener("htmx:afterSettle", function (event) {
+    if (!event.target || event.target.id !== "main") return;
+    if (wasSettings && !onSettings()) { seenVersion = null; checkedAt = 0; }
+    wasSettings = onSettings();
+    recheck();
+  });
 
   // The page the owner is on shows the new chats without a reload.
   function refreshPage() {
@@ -520,15 +581,16 @@
     }, fail);
     paintRead();
   });
-  if (!linkedAtLoad || !get(TOKEN)) return;
+  if (!linkedAtLoad) { if (!onSettings()) askHelper(); return; }
+  if (!get(TOKEN)) return;
   // Read at load: pairing on Settings then changing tab must work without a reload.
   var due = get(OFF) !== "off" && Date.now() - Number(get(LAST(ACCOUNT())) || 0) >= EVERY;
   call("GET", "/status").then(function (res) {
     var s = res.data;
     if (res.status !== 200 || !s) return;
     // Settings has its own status line, Connect button and read; leave those to it.
-    var settings = !!document.getElementById("helper-connect");
-    if (!settings) warnOutdated(s.version || 0); // a helper without a version is the oldest
+    var settings = onSettings();
+    noteVersion(s);
     return resume(s).then(function (taken) {
       if (taken || settings || !due || busyRead) return;
       busyRead = true;
