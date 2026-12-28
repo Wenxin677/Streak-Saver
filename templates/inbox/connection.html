@@ -136,12 +136,12 @@
                 </p>
                 <div class="set-actions">
                   {% if item.pk != account.pk %}
-                    <form method="post" action="{% url 'inbox:account_switch' item.pk %}">{% csrf_token %}<button type="submit" class="set-btn set-btn-secondary">Use this account</button></form>
+                    <form method="post" action="{% url 'inbox:account_switch' item.pk %}" data-busy="Switching…">{% csrf_token %}<button type="submit" class="set-btn set-btn-secondary">Use this account</button></form>
                   {% endif %}
                   {% if accounts|length > 1 %}
                     <details class="set-more">
                       <summary>Remove</summary>
-                      <form method="post" action="{% url 'inbox:account_remove' item.pk %}">{% csrf_token %}
+                      <form method="post" action="{% url 'inbox:account_remove' item.pk %}" data-busy="Removing…">{% csrf_token %}
                         <p class="set-meta">This deletes {{ item.label }}'s saved chats and send history from this site. Its TikTok login stays on your laptop.</p>
                         <button type="submit" class="set-btn set-btn-danger">Yes, remove {{ item.label }}</button>
                       </form>
@@ -151,7 +151,7 @@
               </div>
             {% endfor %}
             {% if accounts|length < max_accounts %}
-              <form method="post" action="{% url 'inbox:account_add' %}" class="set-card set-add">
+              <form method="post" action="{% url 'inbox:account_add' %}" class="set-card set-add" data-busy="Adding…">
                 {% csrf_token %}
                 <label class="set-card-title" for="account-label">Add another account</label>
                 <p class="set-meta">Leave the name empty: after you Connect, Nyro names it after your TikTok @name. Then press Connect under Nyro and sign in to that account in the window that opens. Needs Nyro version 4 or later: press Check Nyro if unsure.</p>
@@ -166,7 +166,7 @@
 
         <section id="set-sending" class="set-panel" aria-labelledby="set-sending-title">
           <h2 id="set-sending-title" class="sr-only" tabindex="-1">What to send</h2>
-          <form method="post" action="{% url 'streaks:send_settings' %}" class="set-card">
+          <form method="post" action="{% url 'streaks:send_settings' %}" class="set-card" data-busy="Saving…">
             {% csrf_token %}
             {% for field in settings_form %}
               <div class="set-tile set-field">

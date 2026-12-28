@@ -68,12 +68,17 @@ def edit_streaks(request):
     and goes to the tab, keeping the numbers the Connect page adds to the link."""
     tab = reverse("inbox:inbox") + "?tab=all"
     if request.method == "POST":
-        account = services.current_account(request)
+        account = _answer_account(request)
         try:
             services.set_streaks(account, request.POST)
         except ValueError as exc:
+            if _in_background(request):
+                del request.session  # as in _saved
+                return JsonResponse({"error": str(exc)}, status=400)
             messages.error(request, str(exc))
         else:
+            if _in_background(request):
+                return _saved(request)
             messages.success(request, "Streaks saved.")
         return redirect(tab)
     query = request.GET.urlencode()
@@ -169,8 +174,8 @@ def _back_to_list(request):
 
 
 def _in_background(request):
-    """The dashboard saves an answer behind a card it has already taken away
-    (assets/js/answers.js) and wants no page back."""
+    """The page saves in the background (assets/js/answers.js and busy.js) and
+    wants no page back."""
     return request.headers.get("X-Background") == "1"
 
 
@@ -255,8 +260,12 @@ def dismiss_change(request, pk):
 @login_required
 def dismiss_not_found(request, pk):
     """The Dismiss button on "Chat not found"."""
-    if not services.dismiss_not_found(services.current_account(request), pk):
+    if not services.dismiss_not_found(_answer_account(request), pk):
+        if _in_background(request):
+            return _stale_suggestion(request)
         raise Http404
+    if _in_background(request):
+        return _saved(request)
     return _back_to_list(request)
 
 

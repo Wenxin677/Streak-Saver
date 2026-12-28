@@ -21,7 +21,7 @@
     {% endfor %}
   </ul>
   {% if accounts|length < max_accounts %}
-    <form method="post" action="{% url 'inbox:account_add' %}" class="acct-add" data-card-add>{% csrf_token %}<button type="submit" class="btn line" aria-label="Add account"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add account</span></button></form>
+    <form method="post" action="{% url 'inbox:account_add' %}" class="acct-add" data-card-add data-busy="Adding…">{% csrf_token %}<button type="submit" class="btn line" aria-label="Add account"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add account</span></button></form>
   {% endif %}
 </section>
 {% endif %}

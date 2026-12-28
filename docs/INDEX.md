@@ -66,6 +66,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-28-buttons-respond-at-once.md](changes/2026/2026-12-28-buttons-respond-at-once.md): the Streaks page buttons and filters, All chats Save, "Chat not found" Dismiss and the Settings account buttons respond at once.
 - [changes/2026/2026-12-27-send-recovers-and-keeps-its-log.md](changes/2026/2026-12-27-send-recovers-and-keeps-its-log.md): a send goes on after a browser error or crashed tab, the send log is tried again and a lost one is said, and emoji sends wait less (helper version 39).
 - [changes/2026/2026-12-27-instant-dashboard-answers.md](changes/2026/2026-12-27-instant-dashboard-answers.md): the dashboard's "Same person?" and "New chats" buttons answer at once and save in the background.
 - [changes/2026/2026-12-25-say-why-a-send-try-failed.md](changes/2026/2026-12-25-say-why-a-send-try-failed.md): the laptop helper says why a send try failed, and never re-sends a chat whose send could not be confirmed (helper version 38).

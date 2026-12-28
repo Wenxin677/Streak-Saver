@@ -2,6 +2,7 @@
 {% load static %}
 {% block title %}Streaks - Streak Saver{% endblock %}
 {% block content %}
+  <div hidden data-streaks-page data-account="{{ account.pk }}"></div>
   <header class="page-head compact">
     <div class="page-title">
       <h1>Your chats</h1>
@@ -14,7 +15,7 @@
     {% for a in accounts %}{% if a.pk == account.pk %}<button type="button" class="acct-seg-item" aria-current="true" aria-disabled="true" tabindex="-1" title="{{ a.label }}"><span class="acct-seg-text">{{ a.label }}</span><span class="sr-only"> (In use)</span></button>{% else %}<form method="post" action="{% url 'inbox:account_switch' a.pk %}" hx-post="{% url 'inbox:account_switch' a.pk %}" hx-vals='{"inline": "1"}' hx-swap="none" data-switch-account="{{ a.pk }}" data-switch-profile="{{ a.profile }}" data-switch-linked="{{ a.linked|yesno:'1,' }}" data-switch-label="{{ a.label }}">{% csrf_token %}<button type="submit" class="acct-seg-item" aria-label="Use {{ a.label }}" title="{{ a.label }}"><span class="acct-seg-text">{{ a.label }}</span></button></form>{% endif %}{% endfor %}
   </nav>
   {% endif %}
-  <nav class="seg tall" aria-label="Filter">
+  <nav class="seg tall" aria-label="Filter" data-filter>
     <a href="{% url 'inbox:inbox' %}"{% if tab == 'streaks' %} aria-current="page"{% endif %}>Streaks <span class="n">{{ streak_total }}</span></a>
     <a href="?tab=other"{% if tab == 'other' %} aria-current="page"{% endif %}>No streak <span class="n">{{ other_total }}</span></a>
     <a href="?tab=all"{% if tab == 'all' %} aria-current="page"{% endif %}>All chats <span class="n">{{ all_total }}</span></a>
@@ -26,13 +27,13 @@
     {% if tab == 'streaks' and send_handles %}<p class="help toolbar-hint">Send now sends {% if emoji_only %}&#128293;{% else %}today's message{% endif %} to your {{ send_handles|length }} streak chat{{ send_handles|length|pluralize }}. Tick cards to send to only those.</p>{% endif %}
   {% endif %}
   {% if renames or new_total %}
-    <section class="attention" aria-label="Needs your attention">
+    <section class="attention" aria-label="Needs your attention" data-answer-list="attention">
       <h2 class="sr-only">Needs your attention</h2>
-      {% for old, new in renames %}<div class="alert-new" role="status"><p><b>Is {{ new.name }} the same chat as {{ old.name }}?</b> Same picture or last message, new name.</p>
+      {% for old, new in renames %}<div class="alert-new" role="status" data-answer="{{ new.pk }}" data-account="{{ account.pk }}" data-name="{{ new.name }}"><p><b>Is {{ new.name }} the same chat as {{ old.name }}?</b> Same picture or last message, new name.</p>
         <div class="alert-actions">
-        <form method="post" action="{% url 'inbox:confirm_rename' new.pk %}" class="mark-streak">{% csrf_token %}<input type="hidden" name="tab" value="{{ tab }}"><button type="submit" class="btn sm">Yes, keep the streak</button></form>
-        <form method="post" action="{% url 'inbox:dismiss_rename' new.pk %}" class="mark-streak">{% csrf_token %}<input type="hidden" name="tab" value="{{ tab }}"><button type="submit" class="btn sm line">Not the same</button></form></div></div>{% endfor %}
-      {% if new_total %}<div class="alert-new" role="status"><p><b>{{ new_total }} new chat{{ new_total|pluralize }}</b> since the last read. <a href="?tab=all">Pick which {{ new_total|pluralize:"has,have" }} a streak</a>.</p></div>{% endif %}
+        <form method="post" action="{% url 'inbox:confirm_rename' new.pk %}" class="mark-streak" data-answer-form data-merged>{% csrf_token %}<input type="hidden" name="tab" value="{{ tab }}"><button type="submit" class="btn sm">Yes, keep the streak</button></form>
+        <form method="post" action="{% url 'inbox:dismiss_rename' new.pk %}" class="mark-streak" data-answer-form>{% csrf_token %}<input type="hidden" name="tab" value="{{ tab }}"><button type="submit" class="btn sm line">Not the same</button></form></div></div>{% endfor %}
+      {% if new_total %}<div class="alert-new" role="status" data-keep><p><b>{{ new_total }} new chat{{ new_total|pluralize }}</b> since the last read. <a href="?tab=all">Pick which {{ new_total|pluralize:"has,have" }} a streak</a>.</p></div>{% endif %}
     </section>
   {% endif %}
   {% if tab == 'all' and scan %}<details class="scan-more"><summary>Last read details</summary><p class="help scan-details">Last read: {{ scan.rows }} row{{ scan.rows|pluralize }} seen, {{ scan.chats }} chat{{ scan.chats|pluralize }} kept{% if scan.same_name %} ({{ scan.same_name }} with a name already used by another chat, kept apart){% endif %}{% if scan.skipped %}, {{ scan.skipped }} nameless row{{ scan.skipped|pluralize }} left out{% endif %}{% if scan.ids is not None %}, {{ scan.ids }} with a TikTok number{% endif %}. {% if scan.stop == "end" %}The list stopped growing after {{ scan.rounds }} scroll{{ scan.rounds|pluralize }}: TikTok showed no more chats.{% elif scan.stop == "limit" %}Stopped at the limit of 1000 chats.{% else %}Stopped after the maximum number of scrolls.{% endif %}</p></details>{% endif %}
@@ -42,7 +43,7 @@
       {% else %}
         <section class="chat-grid" id="chat-list" aria-label="{% if tab == 'other' %}Chats without a streak{% elif tab == 'all' %}All chats{% else %}Chats with a streak{% endif %}">
       {% for chat in chats %}
-        <div class="chat-card rise{% if chat.unread %} unread{% endif %}">
+        <div class="chat-card rise{% if chat.unread %} unread{% endif %}" data-answer="{{ chat.pk }}:{{ tab }}" data-account="{{ account.pk }}" data-name="{{ chat.name }}" data-handle="{{ chat.handle }}">
           {% if chat.handle in send_handles %}<input type="checkbox" class="pick-send" data-pick-send value="{{ chat.handle }}" aria-label="Send only to {{ chat.name }}">{% endif %}
           {% if chat.send_paused %}{% firstof "dim" as ring %}{% elif not chat.has_streak %}{% firstof "none" as ring %}{% elif chat.pk in done %}{% firstof "ok" as ring %}{% elif chat.awaiting_reply %}{% firstof "dim" as ring %}{% else %}{% firstof "todo" as ring %}{% endif %}
           <span class="ring {{ ring }}"{% if chat.has_streak and chat.awaiting_reply and chat.pk not in done %} title="They sent something. Reply to light it up."{% endif %}><span class="avatar" aria-hidden="true">{{ chat.name|slice:":1" }}{% if chat.avatar_url %}<img src="{{ chat.avatar_url }}" alt="" width="56" height="56" loading="lazy" referrerpolicy="no-referrer" data-avatar>{% endif %}</span></span>
@@ -58,7 +59,7 @@
           <div class="chat-actions">
             {% if chat.has_streak %}
             {% endif %}
-            <form method="post" action="{% url 'inbox:mark_streak' chat.pk %}" class="mark-streak">{% csrf_token %}<input type="hidden" name="tab" value="{{ tab }}"><input type="hidden" name="streak" value="{% if chat.has_streak %}0{% else %}1{% endif %}"><button type="submit" class="btn sm {% if chat.has_streak %}quiet{% else %}line{% endif %}" aria-label="{% if chat.has_streak %}Not a streak: {{ chat.name }}{% else %}Has a streak: {{ chat.name }}{% endif %}">{% if chat.has_streak %}Not a streak{% else %}<svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg> Has a streak{% endif %}</button></form>
+            <form method="post" action="{% url 'inbox:mark_streak' chat.pk %}" class="mark-streak" data-answer-form{% if chat.has_streak %} data-unsend{% endif %}>{% csrf_token %}<input type="hidden" name="tab" value="{{ tab }}"><input type="hidden" name="streak" value="{% if chat.has_streak %}0{% else %}1{% endif %}"><button type="submit" class="btn sm {% if chat.has_streak %}quiet{% else %}line{% endif %}" aria-label="{% if chat.has_streak %}Not a streak: {{ chat.name }}{% else %}Has a streak: {{ chat.name }}{% endif %}">{% if chat.has_streak %}Not a streak{% else %}<svg class="ic ic-flame" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flame"/></svg> Has a streak{% endif %}</button></form>
             {% if not chat.has_streak %}<button type="button" class="btn sm quiet remove-chat" data-remove-chat data-url="{% url 'inbox:remove_chat' chat.pk %}" data-csrf="{{ csrf_token }}" data-name="{{ chat.name }}" aria-label="Remove {{ chat.name }} (no streak)">Remove</button>{% endif %}
           </div>
         </div>

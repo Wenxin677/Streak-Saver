@@ -114,14 +114,14 @@
       {% endif %}
 
       {% if account.linked and not_found_chats %}
-        <section class="next rise" aria-labelledby="notfound-h">
+        <section class="next rise" aria-labelledby="notfound-h" data-answer-list="notfound">
           <h2 id="notfound-h" class="sec">Chat not found</h2>
           {% for chat in not_found_chats %}
-            <div>
+            <div data-answer="{{ chat.pk }}:notfound" data-account="{{ account.pk }}" data-name="{{ chat.name }}">
               <p class="rename-ask">Nyro could not find {{ chat.name }} in your TikTok inbox. Did they change their username or picture?{% if chat.candidates %} Possible matches: {% for c in chat.candidates %}<b>{{ c.name }}</b>{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}</p>
               <div class="rename-actions">
                 <button type="button" class="btn sm" data-read-now>Read my chats</button>
-                <form method="post" action="{% url 'inbox:dismiss_not_found' chat.pk %}">{% csrf_token %}<input type="hidden" name="back" value="home"><button type="submit" class="btn sm line" aria-label="Dismiss: {{ chat.name }} not found">Dismiss</button></form>
+                <form method="post" action="{% url 'inbox:dismiss_not_found' chat.pk %}" data-answer-form>{% csrf_token %}<input type="hidden" name="back" value="home"><button type="submit" class="btn sm line" aria-label="Dismiss: {{ chat.name }} not found">Dismiss</button></form>
               </div>
             </div>
           {% endfor %}
@@ -153,7 +153,7 @@
       {% endif %}
 
       {% if account.linked and new_chats %}
-        <section class="next rise" aria-labelledby="new-h" data-answer-list>
+        <section class="next rise" aria-labelledby="new-h" data-answer-list="new">
           <h2 id="new-h" class="sec">New chats</h2>
           {% for chat in new_chats %}
             <div data-answer="{{ chat.pk }}" data-account="{{ account.pk }}" data-name="{{ chat.name }}">
