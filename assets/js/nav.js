@@ -9,6 +9,7 @@
 // script (or when anything goes wrong) a click loads the page the usual way.
 (() => {
   const TABS = ".tabs[data-tabs] a";
+  const FILTERS = "#main [data-filter] a"; // the Streaks page's own tabs
   const PROGRESS_MS = 150; // a page that arrives sooner never shows the bar
   const root = document.documentElement;
   const hasTransition = typeof document.startViewTransition === "function";
@@ -206,13 +207,18 @@
 
   // A tab click: the same address and the same page go through here too.
   document.addEventListener("click", (event) => {
-    const link = event.target.closest(TABS);
+    const link = event.target.closest(TABS + ", " + FILTERS);
     if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if ((link.target && link.target !== "_self") || link.hasAttribute("download")) return;
     const url = new URL(link.href, location.href);
     if (url.origin !== location.origin) return;
     event.preventDefault();
     const path = url.pathname + url.search;
+    if (link.matches(FILTERS)) {
+      // The pressed filter lights up at once; the list follows.
+      link.parentNode.querySelectorAll("a").forEach((a) => a.removeAttribute("aria-current"));
+      link.setAttribute("aria-current", "page");
+    }
     go(path, { push: path !== location.pathname + location.search, y: 0 });
   });
 

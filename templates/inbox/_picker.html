@@ -1,5 +1,5 @@
 {% load static %}
-<form method="post" action="{% url 'inbox:edit' %}" class="pick-form" aria-label="Streaks by chat" data-picker>
+<form method="post" action="{% url 'inbox:edit' %}" class="pick-form" aria-label="Streaks by chat" data-picker data-account="{{ account.pk }}">
   {% csrf_token %}
   <input type="hidden" name="picker" value="1">
   <div class="pick-tools">
