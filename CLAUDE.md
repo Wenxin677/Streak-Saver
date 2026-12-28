@@ -21,6 +21,8 @@ If two rules conflict, the higher one wins. If still unclear, stop and ask.
 - Never force-push, rewrite published history, or run destructive commands without explicit confirmation.
 - Ask before: adding dependencies, changing public APIs, modifying CI/CD, altering database schemas, or deleting files.
 - Never claim something works without having run it. Report what was skipped or couldn't be verified.
+- Clarification first: ask before coding, building or editing, and wait for approval before substantial changes.
+- Do only what was asked. Report other problems instead of fixing them.
 - Non-trivial change: plan before code. Trivial change: one sentence is enough.
 - Delegation: heavy models research, design, and verify; light models implement the plan. Builders escalate instead of guessing. Read the subagents file before delegating.
 
@@ -30,6 +32,7 @@ Read the matching file before starting that kind of work.
 
 | When you are... | Read |
 |---|---|
+| Starting any task, reporting a result, or learning a new preference | [docs/rules/working-with-owner.md](docs/rules/working-with-owner.md) |
 | Choosing a standard, linter, or convention | [docs/rules/standards.md](docs/rules/standards.md) |
 | Writing code touching input, auth, secrets, crypto, dependencies, performance, or structure | [docs/rules/security-optimization-architecture.md](docs/rules/security-optimization-architecture.md) |
 | Starting any non-trivial task | [docs/rules/workflow.md](docs/rules/workflow.md) |
