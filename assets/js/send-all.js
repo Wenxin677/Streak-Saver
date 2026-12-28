@@ -232,6 +232,7 @@
   document.body.addEventListener("htmx:afterSettle", function () { paint(); relabel(); });
 
   var LOG_WAITS = [1000, 3000, 9000]; // before each new try of the send log
+  var REQUEST_MS = 60000; // a send log request with no answer by then is given up
   var LOG_LOST = "The site could not save the send log, so the Streaks page may not show what was just sent. Check TikTok before sending again.";
   // Posts what was sent. A network error or a 5xx is tried again. Resolves to the
   // site's answer; rejects when the log was not saved.
@@ -242,16 +243,20 @@
       return new Promise(function (resolve) { setTimeout(resolve, LOG_WAITS[tries]); })
         .then(function () { return postSends(url, csrf, body, tries + 1); });
     }
+    var controller = new AbortController();
+    var stop = setTimeout(function () { controller.abort(); }, REQUEST_MS);
     return fetch(url, {
       method: "POST",
+      signal: controller.signal,
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-CSRFToken": csrf },
       body: JSON.stringify(body)
     }).then(function (r) {
+      clearTimeout(stop); // it answered
       if (r.status >= 500) return again();
       if (!r.ok) throw new Error("send log refused");
       return r.json(); // a sign-in page instead of JSON rejects here
-    }, again);
+    }, function () { clearTimeout(stop); return again(); });
   }
   window.nyroPostSends = postSends; // Settings (laptop.js) posts the same log
 
@@ -451,9 +456,26 @@
     });
   }
 
-  // A run that goes on far longer than its chats need is stuck: ask the helper to
-  // stop, and if it still does not end, tell the owner instead of waiting forever.
-  var SECONDS_BASE = 60, SECONDS_PER_CHAT = 20, SECONDS_AFTER_STOP = 60;
+  // A run with no chat finished for this long is stuck: ask the helper to stop,
+  // and if it still does not end, tell the owner instead of waiting forever.
+  var STALL_MS = 10 * 60000, AFTER_STOP_MS = 60000;
+  // Two looks this far apart mean the page or the laptop slept: that time is not
+  // counted. (A hidden tab's timers can be a minute apart.)
+  var ASLEEP_MS = 3 * 60000;
+  // /status calls in a row with no answer before the run is given up: a minute or more.
+  var MISS_LIMIT = 30;
+
+  // Called on each "still running" answer. `at` is the box or job being watched.
+  // True when it has gone STALL_MS with no chat finished.
+  function stalled(at, p) {
+    var now = Date.now();
+    var done = p && typeof p.done === "number" ? p.done : 0;
+    var moved = done > (at.reached || 0);
+    if (moved) at.reached = done;
+    if (!at.stopped && (moved || !at.deadline || now - (at.seen || now) > ASLEEP_MS)) at.deadline = now + STALL_MS;
+    at.seen = now;
+    return now > at.deadline;
+  }
 
   function progress(p) {
     // Nyro version 20 and later reports how far it is
@@ -464,24 +486,13 @@
 
   function miss(box, tok) {
     misses += 1;
-    if (misses >= 3) fail("Lost contact with Nyro. Is the laptop awake and Nyro still running?");
+    if (misses >= MISS_LIMIT) fail("Lost contact with Nyro. Is the laptop awake and Nyro still running?");
     else poll(box, tok);
   }
 
   // `box` is null for a run another tab (or Settings) started: watched, not recorded.
   function poll(box, tok) {
     polling = true;
-    if (box && box.count) {
-      if (!box.deadline) { box.deadline = Date.now() + (SECONDS_BASE + SECONDS_PER_CHAT * box.count) * 1000; saveRun(box); }
-      if (Date.now() > box.deadline) {
-        if (box.stopped) { fail("The send is stuck. Close the TikTok window, then press Send now again."); return; }
-        box.stopped = true;
-        box.deadline = Date.now() + SECONDS_AFTER_STOP * 1000;
-        saveRun(box);
-        say("This is taking too long. Stopping.", true);
-        call(box.base, "POST", "/stop", tok).catch(function () { /* the next poll reports it */ });
-      }
-    }
     var base = box ? box.base : watching;
     setTimeout(function () {
       call(base, "GET", "/status", tok).then(function (res) {
@@ -490,6 +501,17 @@
           progress(res.data.progress);
           paint();
           changed("progress");
+          if (box && box.count) { // only a run this tab started is ever stopped
+            var stuck = stalled(box, res.data.progress);
+            if (stuck && box.stopped) { fail("The send is stuck. Close the TikTok window, then press Send now again."); return; }
+            if (stuck) {
+              box.stopped = true;
+              box.deadline = Date.now() + AFTER_STOP_MS;
+              say("No chat has finished for 10 minutes. Stopping.", true);
+              call(box.base, "POST", "/stop", tok).catch(function () { /* the next poll reports it */ });
+            }
+            saveRun(box);
+          }
           poll(box, tok);
           return;
         }
@@ -611,7 +633,7 @@
     return {
       base: box.base, sends: box.sends, csrf: box.csrf || "", account: box.account, profile: typeof box.profile === "string" ? box.profile : "",
       count: box.count, id: typeof box.id === "number" ? box.id : null, total: box.count, done: 0, known: false,
-      misses: 0, deadline: 0, stopped: false, recording: false, resolve: null
+      misses: 0, deadline: 0, reached: 0, seen: 0, stopped: false, recording: false, resolve: null
     };
   }
   // A job that ended without a log (refused, lost or stuck).
@@ -649,19 +671,12 @@
   }
   function lostJob(job, tok) {
     job.misses += 1;
-    if (job.misses >= 3) dropJob(job, "error", "Lost contact with Nyro");
+    if (job.misses >= MISS_LIMIT) dropJob(job, "error", "Lost contact with Nyro");
     else watchJob(job, tok);
   }
   function watchJob(job, tok) {
-    if (!job.deadline) job.deadline = Date.now() + (SECONDS_BASE + SECONDS_PER_CHAT * job.count) * 1000;
     setTimeout(function () {
       if (jobs.indexOf(job) === -1) return;
-      if (Date.now() > job.deadline) {
-        if (job.stopped) { dropJob(job, "error", "The send is stuck. Close the TikTok window"); return; }
-        job.stopped = true;
-        job.deadline = Date.now() + SECONDS_AFTER_STOP * 1000;
-        call(job.base, "POST", "/stop", tok, { profile: job.profile }).catch(function () { /* the next poll reports it */ });
-      }
       call(job.base, "GET", "/status", tok).then(function (res) {
         if (jobs.indexOf(job) === -1) return;
         if (res.status === 403) { save(""); dropJob(job, "error", "Nyro no longer trusts this browser. Press Read chats on Settings"); return; }
@@ -678,6 +693,13 @@
           }
           paint();
           changed("progress");
+          var stuck = stalled(job, p);
+          if (stuck && job.stopped) { dropJob(job, "error", "The send is stuck. Close the TikTok window"); return; }
+          if (stuck) {
+            job.stopped = true;
+            job.deadline = Date.now() + AFTER_STOP_MS;
+            call(job.base, "POST", "/stop", tok, { profile: job.profile }).catch(function () { /* the next poll reports it */ });
+          }
           watchJob(job, tok);
           return;
         }

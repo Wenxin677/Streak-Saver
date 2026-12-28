@@ -13,6 +13,8 @@
   var BUSY_RETRIES = 3;
   var IDLE_POLL_MS = 10000; // /status while nothing of ours runs
   var RUN_POLL_MS = 2000; // /status while our list runs
+  var LIST_WAITS = [1000, 3000, 9000]; // before each new try of an account's chat list
+  var LIST_TIMEOUT_MS = 60000; // one with no answer by then is given up
   var MAX_AGE_MS = 12 * 60 * 60 * 1000; // an older saved list is dropped
   var TOKEN_KEY = "laptopHelperToken";
   var STORE_KEY = "nyroRunAll";
@@ -289,9 +291,22 @@
     var template = node ? node.dataset.sendList || "" : "";
     if (!template) return Promise.resolve(null);
     var url = template.replace(/\/0\/$/, "/" + pk + "/");
-    return fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (data) { return data && Array.isArray(data.handles) ? data : null; }, function () { return null; });
+    // A network error, no answer or a 5xx is tried again; a refusal is not.
+    function ask(tries) {
+      function again() {
+        if (tries >= LIST_WAITS.length) return null;
+        return sleep(LIST_WAITS[tries]).then(function () { return ask(tries + 1); });
+      }
+      var controller = new AbortController();
+      var stop = setTimeout(function () { controller.abort(); }, LIST_TIMEOUT_MS);
+      return fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" }, signal: controller.signal })
+        .then(function (r) {
+          clearTimeout(stop);
+          if (r.status >= 500) return again();
+          return r.ok ? r.json().catch(function () { return null; }) : null;
+        }, function () { clearTimeout(stop); return again(); });
+    }
+    return ask(0).then(function (data) { return data && Array.isArray(data.handles) ? data : null; });
   }
 
   function pause(r, kind, label, detail) {
