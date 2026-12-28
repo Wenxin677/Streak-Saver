@@ -4,6 +4,7 @@ Read this first, then open only the files relevant to the task. Directory layout
 
 ## Operating rules (`rules/`)
 
+- [rules/working-with-owner.md](rules/working-with-owner.md): ask first, scope control, completion report, recording preferences.
 - [rules/standards.md](rules/standards.md): standards table; linter and convention rules.
 - [rules/security-optimization-architecture.md](rules/security-optimization-architecture.md): security, optimization and architecture rules.
 - [rules/workflow.md](rules/workflow.md): Understand, Plan, Simulate, Stress test, Implement, Verify, Document.
