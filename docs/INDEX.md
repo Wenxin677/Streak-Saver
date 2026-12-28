@@ -66,6 +66,7 @@ These rules were carried over from the Computer Science A project, with its agen
 
 ## Changes (`changes/`)
 
+- [changes/2026/2026-12-28-send-all-finishes-its-run.md](changes/2026/2026-12-28-send-all-finishes-its-run.md): a send waits out a short internet drop, loads the page once after 5 failed tries, is stopped only after 10 minutes with no chat finished, and waits longer for a silent helper or site (helper version 40).
 - [changes/2026/2026-12-27-send-recovers-and-keeps-its-log.md](changes/2026/2026-12-27-send-recovers-and-keeps-its-log.md): a send goes on after a browser error or crashed tab, the send log is tried again and a lost one is said, and emoji sends wait less (helper version 39).
 - [changes/2026/2026-12-27-instant-dashboard-answers.md](changes/2026/2026-12-27-instant-dashboard-answers.md): the dashboard's "Same person?" and "New chats" buttons answer at once and save in the background.
 - [changes/2026/2026-12-25-say-why-a-send-try-failed.md](changes/2026/2026-12-25-say-why-a-send-try-failed.md): the laptop helper says why a send try failed, and never re-sends a chat whose send could not be confirmed (helper version 38).
