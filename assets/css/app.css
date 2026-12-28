@@ -344,6 +344,8 @@ p a:hover, .help a:hover, .lead a:hover, .sub a:hover { text-decoration-thicknes
 .empty b { font-size: 20px; font-weight: 700; color: var(--ink); }
 .alert-new { display: grid; gap: 12px; padding: 16px 18px; border-radius: var(--r); background: var(--accent-soft); font-size: 14.5px; color: var(--ink); }
 .alert-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Nyro is older than the site: stays above the page until it is updated. */
+.nyro-old { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; width: min(1368px, 100% - 72px); margin: 8px auto; padding: 10px 16px; border-radius: var(--r); background: var(--accent-soft); color: var(--ink); font-size: 14.5px; }
 .mark-streak { margin: 0; }
 
 /* ---- Toasts: top right, in line with the page's edge ---- */
@@ -718,6 +720,7 @@ button.acct-chip:disabled { opacity: .5; }
   .profile-chip { padding: 4px; }
   .side { position: static; }
   .main { padding: 20px 16px 40px; }
+  .nyro-old { width: calc(100% - 32px); }
   .dash, .auth { grid-template-columns: minmax(0, 1fr); }
   .pet-stage { position: relative; top: 0; }
   .pet-stage { height: auto; grid-template-rows: auto 380px auto; }
